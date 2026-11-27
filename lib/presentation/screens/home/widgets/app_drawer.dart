@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 /// Modelo de dados para um destino no Drawer de navegação.
 class DrawerDestinationItem {
@@ -64,14 +65,25 @@ class AppDrawer extends StatelessWidget {
   ];
 
   static void abrirConfiguracoes(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     showAboutDialog(
       context: context,
-      applicationName: 'T20 - Criador de heróis',
+      applicationName: 'Sábio de Arton',
       applicationVersion: '1.0.0',
-      applicationIcon: const Icon(
-        Icons.shield,
-        size: 40,
-        color: Color(0xFFD32F2F), // Vermelho Tormenta
+      applicationIcon: Container(
+        width: 44,
+        height: 44,
+        padding: const EdgeInsets.all(7),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF6E1423) : const Color(0xFFF6F5F2),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: SvgPicture.asset(
+          isDark
+              ? 'assets/branding/sabio-symbol-dark.svg'
+              : 'assets/branding/sabio-symbol-light.svg',
+          semanticsLabel: 'Sábio de Arton',
+        ),
       ),
       children: const [
         SizedBox(height: 12),
@@ -103,6 +115,7 @@ class AppDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final colorScheme = theme.colorScheme;
     final textTheme = theme.textTheme;
 
@@ -117,14 +130,18 @@ class AppDrawer extends StatelessWidget {
               Container(
                 width: 44,
                 height: 44,
+                padding: const EdgeInsets.all(7),
                 decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer,
+                  color: isDark
+                      ? const Color(0xFF6E1423)
+                      : colorScheme.primaryContainer,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(
-                  Icons.shield,
-                  color: colorScheme.onPrimaryContainer,
-                  size: 26,
+                child: SvgPicture.asset(
+                  isDark
+                      ? 'assets/branding/sabio-symbol-dark.svg'
+                      : 'assets/branding/sabio-symbol-light.svg',
+                  semanticsLabel: 'Sábio de Arton',
                 ),
               ),
               const SizedBox(width: 12),
@@ -134,15 +151,17 @@ class AppDrawer extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'T20',
-                      style: textTheme.titleSmall?.copyWith(
-                        color: colorScheme.primary,
-                        fontWeight: FontWeight.w900,
+                      'TORMENTA 20',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: isDark
+                            ? const Color(0xFFF2C230)
+                            : colorScheme.primary,
+                        fontWeight: FontWeight.w800,
                         letterSpacing: 1.2,
                       ),
                     ),
                     Text(
-                      'Criador de heróis',
+                      'Sábio de Arton',
                       style: textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),

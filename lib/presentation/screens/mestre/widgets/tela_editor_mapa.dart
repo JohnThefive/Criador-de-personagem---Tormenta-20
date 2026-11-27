@@ -27,6 +27,19 @@ class TelaEditorMapa extends StatefulWidget {
 }
 
 class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProviderStateMixin {
+  static const List<({String nome, int argb})> _paletaCoresBloco = [
+    (nome: 'Pedra', argb: 0xFF64748B),
+    (nome: 'Grama', argb: 0xFF22C55E),
+    (nome: 'Água', argb: 0xFF0EA5E9),
+    (nome: 'Terra', argb: 0xFF92400E),
+    (nome: 'Areia', argb: 0xFFD97706),
+    (nome: 'Lava', argb: 0xFFEF4444),
+    (nome: 'Arcano', argb: 0xFF9333EA),
+    (nome: 'Gelo', argb: 0xFF22D3EE),
+    (nome: 'Escuro', argb: 0xFF111827),
+    (nome: 'Claro', argb: 0xFFE2E8F0),
+  ];
+
   late TabController _tabController;
   late TextEditingController _nomeController;
   late TextEditingController _notasController;
@@ -34,7 +47,6 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
   late int _largura;
   late int _altura;
   late double _opacidadeGrid;
-  late bool _gridVisivel;
   late PresetFundoMapa _presetFundo;
   String? _imagemCaminhoLocal;
   late double _ajusteOffsetX;
@@ -43,19 +55,27 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
   late double _ajusteRotacaoGraus;
   late String _corFundoHex;
   late bool _comecarComTudoOculto;
+  late Map<Posicao2D, TipoTerreno> _terrenos;
+  late Map<Posicao2D, int> _coresCelulas;
+  bool _modoGrupo = false;
+  bool _modoNavegar = false;
+  Posicao2D? _inicioGrupo;
+  Posicao2D? _ultimaCelulaArrastada;
+  bool _pintandoCor = false;
+  TipoTerreno _terrenoPincel = TipoTerreno.obstaculo;
+  int? _corPincel = 0xFF0EA5E9;
   bool _houveAlteracoes = false;
   bool _imagemGrandeAlerta = false;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
     final m = widget.mapaOriginal;
 
     _largura = m?.largura ?? 16;
     _altura = m?.altura ?? 12;
     _opacidadeGrid = m?.opacidadeGrid ?? 0.4;
-    _gridVisivel = m?.gridVisivel ?? true;
     _presetFundo = m?.presetFundo ?? PresetFundoMapa.masmorraPedra;
     _imagemCaminhoLocal = m?.imagemCaminhoLocal;
     _ajusteOffsetX = m?.ajusteOffsetX ?? 0.0;
@@ -64,6 +84,8 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
     _ajusteRotacaoGraus = m?.ajusteRotacaoGraus ?? 0.0;
     _corFundoHex = m?.corFundoHex ?? '#1E1E24';
     _comecarComTudoOculto = m != null ? m.celulasReveladas.isEmpty : false;
+    _terrenos = Map<Posicao2D, TipoTerreno>.from(m?.terrenos ?? const {});
+    _coresCelulas = Map<Posicao2D, int>.from(m?.coresCelulas ?? const {});
 
     _nomeController = TextEditingController(text: m?.nome ?? 'Novo Mapa Tático');
     _notasController = TextEditingController(text: m?.notas ?? '');
@@ -83,10 +105,90 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
     }
   }
 
+  void _aplicarPincelNaCelula(Posicao2D pos) {
+    if (_pintandoCor) {
+      if (_corPincel == null) {
+        _coresCelulas.remove(pos);
+      } else {
+        _coresCelulas[pos] = _corPincel!;
+      }
+    } else {
+      if (_terrenoPincel == TipoTerreno.normal) {
+        _terrenos.remove(pos);
+      } else {
+        _terrenos[pos] = _terrenoPincel;
+      }
+    }
+  }
+
+  void _aoArrastarCelulaCanvas(Posicao2D pos) {
+    if (_ultimaCelulaArrastada == pos) return;
+    _ultimaCelulaArrastada = pos;
+    setState(() {
+      _terrenos = Map<Posicao2D, TipoTerreno>.from(_terrenos);
+      _coresCelulas = Map<Posicao2D, int>.from(_coresCelulas);
+      _aplicarPincelNaCelula(pos);
+      _houveAlteracoes = true;
+    });
+  }
+
+  void _aoTocarCelulaCanvas(Posicao2D pos) {
+    setState(() {
+      if (!_modoGrupo) {
+        _terrenos = Map<Posicao2D, TipoTerreno>.from(_terrenos);
+        _coresCelulas = Map<Posicao2D, int>.from(_coresCelulas);
+        _aplicarPincelNaCelula(pos);
+        _houveAlteracoes = true;
+        return;
+      }
+
+      final inicio = _inicioGrupo;
+      if (inicio == null) {
+        _inicioGrupo = pos;
+        return;
+      }
+
+      final minX = inicio.x < pos.x ? inicio.x : pos.x;
+      final maxX = inicio.x > pos.x ? inicio.x : pos.x;
+      final minY = inicio.y < pos.y ? inicio.y : pos.y;
+      final maxY = inicio.y > pos.y ? inicio.y : pos.y;
+
+      _terrenos = Map<Posicao2D, TipoTerreno>.from(_terrenos);
+      _coresCelulas = Map<Posicao2D, int>.from(_coresCelulas);
+      for (int y = minY; y <= maxY; y++) {
+        for (int x = minX; x <= maxX; x++) {
+          _aplicarPincelNaCelula(Posicao2D(x, y));
+        }
+      }
+      _inicioGrupo = null;
+      _houveAlteracoes = true;
+    });
+  }
+
   void _salvar() {
     final nome = _nomeController.text.trim().isEmpty
         ? 'Mapa Sem Nome'
         : _nomeController.text.trim();
+
+    final terrenosAjustados = Map<Posicao2D, TipoTerreno>.fromEntries(
+      _terrenos.entries.where(
+        (e) =>
+            e.value != TipoTerreno.normal &&
+            e.key.x >= 0 &&
+            e.key.x < _largura &&
+            e.key.y >= 0 &&
+            e.key.y < _altura,
+      ),
+    );
+    final coresAjustadas = Map<Posicao2D, int>.fromEntries(
+      _coresCelulas.entries.where(
+        (e) =>
+            e.key.x >= 0 &&
+            e.key.x < _largura &&
+            e.key.y >= 0 &&
+            e.key.y < _altura,
+      ),
+    );
 
     if (widget.mapaOriginal != null) {
       final original = widget.mapaOriginal!;
@@ -116,16 +218,6 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
           )
           .toList();
 
-      final terrenosAjustados = Map<Posicao2D, TipoTerreno>.fromEntries(
-        original.terrenos.entries.where(
-          (e) =>
-              e.key.x >= 0 &&
-              e.key.x < _largura &&
-              e.key.y >= 0 &&
-              e.key.y < _altura,
-        ),
-      );
-
       final mapaEditado = original.copyWith(
         nome: nome,
         largura: _largura,
@@ -134,7 +226,7 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
         imagemCaminhoLocal: _imagemCaminhoLocal,
         limparImagemCustomizada: _imagemCaminhoLocal == null,
         opacidadeGrid: _opacidadeGrid,
-        gridVisivel: _gridVisivel,
+        gridVisivel: true,
         ajusteOffsetX: _ajusteOffsetX,
         ajusteOffsetY: _ajusteOffsetY,
         ajusteEscala: _ajusteEscala,
@@ -144,6 +236,7 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
         celulasReveladas: celulasReveladas,
         tokens: tokensAjustados,
         terrenos: terrenosAjustados,
+        coresCelulas: coresAjustadas,
       );
       widget.cubit.salvarConfiguracoesMapaCompleto(mapaEditado);
     } else {
@@ -154,7 +247,7 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
         preset: _presetFundo,
         imagemCaminhoLocal: _imagemCaminhoLocal,
         opacidadeGrid: _opacidadeGrid,
-        gridVisivel: _gridVisivel,
+        gridVisivel: true,
         ajusteOffsetX: _ajusteOffsetX,
         ajusteOffsetY: _ajusteOffsetY,
         ajusteEscala: _ajusteEscala,
@@ -162,6 +255,8 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
         corFundoHex: _corFundoHex,
         notas: _notasController.text.trim(),
         comecarComTudoOculto: _comecarComTudoOculto,
+        terrenos: terrenosAjustados,
+        coresCelulas: coresAjustadas,
       );
     }
     widget.onSalvo();
@@ -269,91 +364,211 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
   }
 
   // ---------------------------------------------------------------------------
-  // CANVAS DE PRÉ-VISUALIZAÇÃO (PINCH-ZOOM & PAN)
+  // CANVAS DE PRÉ-VISUALIZAÇÃO (PINCH-ZOOM, PAN E PINTURA DE BLOCOS)
   // ---------------------------------------------------------------------------
 
   Widget _buildCanvasPreview() {
+    final statusTexto = _modoNavegar
+        ? 'Modo Mover/Zoom • Arraste ou faça pinça para aproximar'
+        : (_inicioGrupo != null
+              ? '1º canto (${_inicioGrupo!.x}, ${_inicioGrupo!.y}) — toque no canto oposto'
+              : '$_largura×$_altura (${(_largura * 1.5).toStringAsFixed(1)}m × ${(_altura * 1.5).toStringAsFixed(1)}m) • ${_modoGrupo ? "Toque 2 cantos" : "Toque ou arraste para pintar"}');
+
     return Container(
       color: Colors.black,
-      child: Stack(
-        alignment: Alignment.center,
+      child: Column(
         children: [
-          InteractiveViewer(
-            minScale: 0.5,
-            maxScale: 3.5,
-            boundaryMargin: const EdgeInsets.all(80),
-            child: Center(
-              child: Container(
-                width: _largura * 36.0,
-                height: _altura * 36.0,
-                decoration: BoxDecoration(
-                  color: MestreCores.corFundoPreset(_presetFundo),
-                  border: Border.all(
-                    color: MestreCores.escuroOuro.withValues(alpha: 0.6),
-                    width: 1.5,
-                  ),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Colors.black87,
-                      blurRadius: 10,
-                      spreadRadius: 2,
-                    ),
-                  ],
-                ),
-                child: Stack(
-                  children: [
-                    // Imagem de fundo ajustável
-                    if (_imagemCaminhoLocal != null)
-                      Positioned.fill(
-                        child: ClipRect(
-                          child: RepaintBoundary(
-                            child: Transform.translate(
-                              offset: Offset(_ajusteOffsetX, _ajusteOffsetY),
-                              child: Transform.rotate(
-                                angle:
-                                    _ajusteRotacaoGraus * (3.1415926535 / 180),
-                                child: Transform.scale(
-                                  scale: _ajusteEscala,
-                                  child: _construirImagemFundo(),
+          Expanded(
+            child: InteractiveViewer(
+              panEnabled: _modoNavegar,
+              scaleEnabled: _modoNavegar,
+              minScale: 0.5,
+              maxScale: 4.0,
+              boundaryMargin: const EdgeInsets.all(80),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: AspectRatio(
+                    aspectRatio: _largura / _altura,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: MestreCores.corFundoPreset(_presetFundo),
+                        border: Border.all(
+                          color: MestreCores.escuroOuro.withValues(alpha: 0.6),
+                          width: 1.5,
+                        ),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Colors.black87,
+                            blurRadius: 10,
+                            spreadRadius: 2,
+                          ),
+                        ],
+                      ),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final cellW = constraints.maxWidth / _largura;
+                          final cellH = constraints.maxHeight / _altura;
+
+                          Posicao2D posFromLocal(Offset p) => Posicao2D(
+                            (p.dx / cellW).floor().clamp(0, _largura - 1),
+                            (p.dy / cellH).floor().clamp(0, _altura - 1),
+                          );
+
+                          return Listener(
+                            behavior: HitTestBehavior.opaque,
+                            onPointerDown: (!_modoNavegar && !_modoGrupo)
+                                ? (e) {
+                                    _ultimaCelulaArrastada = null;
+                                    _aoArrastarCelulaCanvas(
+                                      posFromLocal(e.localPosition),
+                                    );
+                                  }
+                                : null,
+                            onPointerMove: (!_modoNavegar && !_modoGrupo)
+                                ? (e) => _aoArrastarCelulaCanvas(
+                                    posFromLocal(e.localPosition),
+                                  )
+                                : null,
+                            onPointerUp: (!_modoNavegar && !_modoGrupo)
+                                ? (_) => _ultimaCelulaArrastada = null
+                                : null,
+                            child: GestureDetector(
+                              key: const Key('canvas_editor_mapa'),
+                              behavior: HitTestBehavior.opaque,
+                              onTapUp: (!_modoNavegar && _modoGrupo)
+                                  ? (d) => _aoTocarCelulaCanvas(
+                                      posFromLocal(d.localPosition),
+                                    )
+                                  : null,
+                              child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                // Imagem de fundo ajustável
+                                if (_imagemCaminhoLocal != null)
+                                  Positioned.fill(
+                                    child: ClipRect(
+                                      child: RepaintBoundary(
+                                        child: Transform.translate(
+                                          offset: Offset(
+                                            _ajusteOffsetX,
+                                            _ajusteOffsetY,
+                                          ),
+                                          child: Transform.rotate(
+                                            angle:
+                                                _ajusteRotacaoGraus *
+                                                (3.1415926535 / 180),
+                                            child: Transform.scale(
+                                              scale: _ajusteEscala,
+                                              child: _construirImagemFundo(),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+
+                                // Blocos (Cores + Terrenos) e Grid Tático
+                                Positioned.fill(
+                                  child: RepaintBoundary(
+                                    child: CustomPaint(
+                                      painter: _GridEditorPainter(
+                                        largura: _largura,
+                                        altura: _altura,
+                                        opacidade: _opacidadeGrid,
+                                        terrenos: _terrenos,
+                                        coresCelulas: _coresCelulas,
+                                        inicioGrupo: _inicioGrupo,
+                                      ),
+                                    ),
+                                  ),
                                 ),
+                                ],
                               ),
                             ),
-                          ),
-                        ),
+                          );
+                        },
                       ),
-
-                    // Grid Tático Customizado
-                    if (_gridVisivel)
-                      Positioned.fill(
-                        child: RepaintBoundary(
-                          child: CustomPaint(
-                            painter: _GridEditorPainter(
-                              largura: _largura,
-                              altura: _altura,
-                              opacidade: _opacidadeGrid,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-          Positioned(
-            bottom: 12,
-            left: 12,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.black87,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: Colors.white24),
-              ),
-              child: Text(
-                '$_largura×$_altura (${(_largura * 1.5).toStringAsFixed(1)}m × ${(_altura * 1.5).toStringAsFixed(1)}m) • Use dois dedos para zoom/pan',
-                style: const TextStyle(color: Colors.white70, fontSize: 11),
-              ),
+          // Barra inferior do canvas: status + alternador Pintar / Mover-Zoom (nunca cobre o grid)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            color: const Color(0xFF110C0E),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    statusTexto,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: _inicioGrupo != null
+                          ? MestreCores.escuroOuro
+                          : Colors.white70,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    key: const Key('btn_editor_alternar_navegar'),
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => setState(() {
+                      _modoNavegar = !_modoNavegar;
+                      _ultimaCelulaArrastada = null;
+                    }),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _modoNavegar
+                            ? MestreCores.escuroSurface
+                            : MestreCores.escuroVinho,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: _modoNavegar
+                              ? Colors.cyanAccent
+                              : MestreCores.escuroOuro,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _modoNavegar
+                                ? Icons.pan_tool_outlined
+                                : Icons.brush_outlined,
+                            size: 14,
+                            color: _modoNavegar
+                                ? Colors.cyanAccent
+                                : MestreCores.escuroOuro,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            _modoNavegar ? 'Mover/Zoom' : 'Pintar',
+                            style: TextStyle(
+                              color: _modoNavegar
+                                  ? Colors.cyanAccent
+                                  : MestreCores.escuroOuro,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -380,7 +595,7 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
   }
 
   // ---------------------------------------------------------------------------
-  // PAINEL DE CONTROLES COM ABAS (GRID, IMAGEM, OPÇÕES)
+  // PAINEL DE CONTROLES COM ABAS (BLOCOS, GRID, IMAGEM, OPÇÕES)
   // ---------------------------------------------------------------------------
 
   Widget _buildPainelControles() {
@@ -393,7 +608,9 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
             labelColor: MestreCores.escuroOuro,
             unselectedLabelColor: MestreCores.escuroOnSurfaceVariant,
             indicatorColor: MestreCores.escuroOuro,
+            labelPadding: const EdgeInsets.symmetric(horizontal: 6),
             tabs: const [
+              Tab(icon: Icon(Icons.brush_outlined, size: 18), text: 'Blocos'),
               Tab(icon: Icon(Icons.grid_on, size: 18), text: 'Grid'),
               Tab(icon: Icon(Icons.image_outlined, size: 18), text: 'Imagem'),
               Tab(icon: Icon(Icons.settings_outlined, size: 18), text: 'Opções'),
@@ -403,6 +620,7 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
             child: TabBarView(
               controller: _tabController,
               children: [
+                _buildAbaBlocos(),
                 _buildAbaGrid(),
                 _buildAbaImagem(),
                 _buildAbaOpcoes(),
@@ -414,27 +632,162 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
     );
   }
 
-  // ABA 1: GRID
+  // ABA 1: BLOCOS (TERRENOS T20 + COR INDIVIDUAL OU EM GRUPO)
+  Widget _buildAbaBlocos() {
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        const Text(
+          'Modo de pintura',
+          style: TextStyle(
+            color: MestreCores.escuroOnSurface,
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            ChoiceChip(
+              key: const Key('chip_editor_modo_individual'),
+              label: const Text('Individual (1 bloco)', style: TextStyle(fontSize: 11)),
+              selected: !_modoGrupo,
+              selectedColor: MestreCores.escuroOuro,
+              visualDensity: VisualDensity.compact,
+              onSelected: (_) => setState(() {
+                _modoGrupo = false;
+                _inicioGrupo = null;
+              }),
+            ),
+            ChoiceChip(
+              key: const Key('chip_editor_modo_grupo'),
+              label: const Text('Grupo (área)', style: TextStyle(fontSize: 11)),
+              selected: _modoGrupo,
+              selectedColor: MestreCores.escuroOuro,
+              visualDensity: VisualDensity.compact,
+              onSelected: (_) => setState(() {
+                _modoGrupo = true;
+                _inicioGrupo = null;
+              }),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        const Text(
+          'Tipo de bloco (Terreno T20)',
+          style: TextStyle(
+            color: MestreCores.escuroOnSurface,
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            ChoiceChip(
+              key: const Key('chip_editor_terreno_obstaculo'),
+              label: const Text('Obstáculo (×)', style: TextStyle(fontSize: 11)),
+              selected: !_pintandoCor && _terrenoPincel == TipoTerreno.obstaculo,
+              selectedColor: MestreCores.escuroOuro,
+              visualDensity: VisualDensity.compact,
+              onSelected: (_) => setState(() {
+                _pintandoCor = false;
+                _terrenoPincel = TipoTerreno.obstaculo;
+              }),
+            ),
+            ChoiceChip(
+              key: const Key('chip_editor_terreno_dificil'),
+              label: const Text('Terreno Difícil (△)', style: TextStyle(fontSize: 11)),
+              selected: !_pintandoCor && _terrenoPincel == TipoTerreno.dificil,
+              selectedColor: MestreCores.escuroOuro,
+              visualDensity: VisualDensity.compact,
+              onSelected: (_) => setState(() {
+                _pintandoCor = false;
+                _terrenoPincel = TipoTerreno.dificil;
+              }),
+            ),
+            ChoiceChip(
+              key: const Key('chip_editor_terreno_normal'),
+              label: const Text('Normal (limpar)', style: TextStyle(fontSize: 11)),
+              selected: !_pintandoCor && _terrenoPincel == TipoTerreno.normal,
+              selectedColor: MestreCores.escuroOuro,
+              visualDensity: VisualDensity.compact,
+              onSelected: (_) => setState(() {
+                _pintandoCor = false;
+                _terrenoPincel = TipoTerreno.normal;
+              }),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        const Text(
+          'Cor do bloco',
+          style: TextStyle(
+            color: MestreCores.escuroOnSurface,
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (final cor in _paletaCoresBloco)
+              Tooltip(
+                message: cor.nome,
+                child: InkWell(
+                  key: Key('cor_bloco_${cor.nome}'),
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: () => setState(() {
+                    _pintandoCor = true;
+                    _corPincel = cor.argb;
+                  }),
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: Color(cor.argb),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: _pintandoCor && _corPincel == cor.argb
+                            ? MestreCores.escuroOuro
+                            : Colors.white30,
+                        width: _pintandoCor && _corPincel == cor.argb ? 3 : 1.2,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ChoiceChip(
+              key: const Key('chip_editor_limpar_cor'),
+              label: const Text('Limpar cor', style: TextStyle(fontSize: 11)),
+              selected: _pintandoCor && _corPincel == null,
+              selectedColor: MestreCores.escuroOuro,
+              visualDensity: VisualDensity.compact,
+              onSelected: (_) => setState(() {
+                _pintandoCor = true;
+                _corPincel = null;
+              }),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // ABA 2: GRID
   Widget _buildAbaGrid() {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text('Exibir Linhas do Grid', style: TextStyle(color: MestreCores.escuroOnSurface, fontSize: 13, fontWeight: FontWeight.bold)),
-            Switch(
-              value: _gridVisivel,
-              activeThumbColor: MestreCores.escuroOuro,
-              onChanged: (val) {
-                setState(() => _gridVisivel = val);
-                _marcarAlteracao();
-              },
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-
         // Steppers Largura e Altura (Máx 30x30)
         _buildStepperLinha('Colunas (Largura)', _largura, (v) {
           setState(() => _largura = v.clamp(4, 30));
@@ -708,18 +1061,89 @@ class _GridEditorPainter extends CustomPainter {
   final int largura;
   final int altura;
   final double opacidade;
+  final Map<Posicao2D, TipoTerreno> terrenos;
+  final Map<Posicao2D, int> coresCelulas;
+  final Posicao2D? inicioGrupo;
 
-  _GridEditorPainter({required this.largura, required this.altura, required this.opacidade});
+  _GridEditorPainter({
+    required this.largura,
+    required this.altura,
+    required this.opacidade,
+    this.terrenos = const {},
+    this.coresCelulas = const {},
+    this.inicioGrupo,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
+    final cellW = size.width / largura;
+    final cellH = size.height / altura;
+    final minDim = cellW < cellH ? cellW : cellH;
+
+    // 1. Cores customizadas por bloco
+    if (coresCelulas.isNotEmpty) {
+      final corPaint = Paint()..style = PaintingStyle.fill;
+      for (final entry in coresCelulas.entries) {
+        final p = entry.key;
+        if (p.x < 0 || p.x >= largura || p.y < 0 || p.y >= altura) continue;
+        corPaint.color = Color(entry.value).withValues(alpha: 0.72);
+        canvas.drawRect(
+          Rect.fromLTWH(p.x * cellW, p.y * cellH, cellW, cellH),
+          corPaint,
+        );
+      }
+    }
+
+    // 2. Terrenos T20 (Obstáculo × e Terreno Difícil △)
+    if (terrenos.isNotEmpty) {
+      final obstFill = Paint()..color = Colors.black.withValues(alpha: 0.72);
+      final obstMark = Paint()
+        ..color = Colors.white54
+        ..strokeWidth = 1.4
+        ..style = PaintingStyle.stroke;
+      final difFill = Paint()
+        ..color = const Color(0xFFD97706).withValues(alpha: 0.34);
+      final difMark = Paint()
+        ..color = Colors.amberAccent.withValues(alpha: 0.9)
+        ..strokeWidth = 1.3
+        ..style = PaintingStyle.stroke;
+
+      for (final entry in terrenos.entries) {
+        final p = entry.key;
+        if (p.x < 0 || p.x >= largura || p.y < 0 || p.y >= altura) continue;
+        final rect = Rect.fromLTWH(p.x * cellW, p.y * cellH, cellW, cellH);
+        if (entry.value == TipoTerreno.obstaculo) {
+          canvas.drawRect(rect, obstFill);
+          final pad = minDim * 0.28;
+          canvas.drawLine(
+            Offset(rect.left + pad, rect.top + pad),
+            Offset(rect.right - pad, rect.bottom - pad),
+            obstMark,
+          );
+          canvas.drawLine(
+            Offset(rect.right - pad, rect.top + pad),
+            Offset(rect.left + pad, rect.bottom - pad),
+            obstMark,
+          );
+        } else if (entry.value == TipoTerreno.dificil) {
+          canvas.drawRect(rect, difFill);
+          final iconSize = minDim * 0.24;
+          final topRight = Offset(rect.right - 3, rect.top + 3);
+          final path = Path()
+            ..moveTo(topRight.dx - iconSize, topRight.dy + iconSize)
+            ..lineTo(topRight.dx - iconSize * 0.5, topRight.dy)
+            ..lineTo(topRight.dx, topRight.dy + iconSize)
+            ..close();
+          canvas.drawPath(path, difMark);
+        }
+      }
+    }
+
+    // 3. Linhas do Grid (sempre visíveis)
     final paint = Paint()
       ..color = Colors.white.withValues(alpha: opacidade)
       ..strokeWidth = 1.0
       ..style = PaintingStyle.stroke;
-
-    final cellW = size.width / largura;
-    final cellH = size.height / altura;
 
     for (int x = 0; x <= largura; x++) {
       canvas.drawLine(Offset(x * cellW, 0), Offset(x * cellW, size.height), paint);
@@ -727,10 +1151,36 @@ class _GridEditorPainter extends CustomPainter {
     for (int y = 0; y <= altura; y++) {
       canvas.drawLine(Offset(0, y * cellH), Offset(size.width, y * cellH), paint);
     }
+
+    // 4. Destaque do 1º canto no modo Grupo
+    if (inicioGrupo != null &&
+        inicioGrupo!.x >= 0 &&
+        inicioGrupo!.x < largura &&
+        inicioGrupo!.y >= 0 &&
+        inicioGrupo!.y < altura) {
+      final rect = Rect.fromLTWH(
+        inicioGrupo!.x * cellW,
+        inicioGrupo!.y * cellH,
+        cellW,
+        cellH,
+      );
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..color = MestreCores.escuroOuro
+          ..strokeWidth = 2.4
+          ..style = PaintingStyle.stroke,
+      );
+    }
   }
 
   @override
   bool shouldRepaint(covariant _GridEditorPainter oldDelegate) {
-    return oldDelegate.largura != largura || oldDelegate.altura != altura || oldDelegate.opacidade != opacidade;
+    return oldDelegate.largura != largura ||
+        oldDelegate.altura != altura ||
+        oldDelegate.opacidade != opacidade ||
+        !identical(oldDelegate.terrenos, terrenos) ||
+        !identical(oldDelegate.coresCelulas, coresCelulas) ||
+        oldDelegate.inicioGrupo != inicioGrupo;
   }
 }

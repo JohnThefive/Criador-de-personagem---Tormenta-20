@@ -29,7 +29,7 @@ class T20App extends StatelessWidget {
         BlocProvider(create: (context) => PersonagemCubit()),
       ],
       child: MaterialApp(
-        title: 'T20 - Criador de heróis',
+        title: 'Sábio de Arton',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           primarySwatch: Colors.red,

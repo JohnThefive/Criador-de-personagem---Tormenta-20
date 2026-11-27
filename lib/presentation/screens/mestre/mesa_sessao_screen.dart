@@ -98,6 +98,62 @@ class _AbaJogadoresSessao extends StatelessWidget {
     required this.onIrParaMapa,
   });
 
+  Future<void> _editarCodigoLan(
+    BuildContext context,
+    String codigoAtual,
+  ) async {
+    final digitosIniciais = codigoAtual.replaceAll(RegExp(r'\D'), '');
+    var digitos = digitosIniciais.length >= 4
+        ? digitosIniciais.substring(digitosIniciais.length - 4)
+        : '';
+
+    final novo = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final valido = RegExp(r'^\d{4}$').hasMatch(digitos);
+          void confirmar() {
+            if (!valido) return;
+            Navigator.of(ctx).pop('T20-$digitos');
+          }
+
+          return AlertDialog(
+            title: const Text('Código da sala LAN'),
+            content: TextFormField(
+              key: const Key('campo_codigo_lan_sessao'),
+              initialValue: digitos,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              maxLength: 4,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(
+                prefixText: 'T20-',
+                hintText: '1234',
+                helperText: 'Informe 4 dígitos para o código da sessão.',
+              ),
+              onChanged: (v) => setDialogState(() => digitos = v),
+              onFieldSubmitted: (_) => confirmar(),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: valido ? confirmar : null,
+                child: const Text('Salvar'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (novo != null) {
+      cubit.definirCodigoSalaLan(novo);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -171,27 +227,45 @@ class _AbaJogadoresSessao extends StatelessWidget {
                                   : 'Sessão local ativa',
                             ),
                             trailing: codigoLan != null
-                                ? IconButton(
-                                    icon: const Icon(Icons.copy, size: 20),
-                                    tooltip: 'Copiar código e IP',
-                                    onPressed: () {
-                                      Clipboard.setData(
-                                        ClipboardData(
-                                          text:
-                                              'Código: $codigoLan | IP: $ipPorta',
+                                ? Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        key: const Key('btn_editar_codigo_lan'),
+                                        icon: const Icon(
+                                          Icons.edit_outlined,
+                                          size: 20,
                                         ),
-                                      );
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'Código e IP copiados!',
-                                          ),
-                                          behavior: SnackBarBehavior.floating,
+                                        tooltip: 'Alterar código LAN',
+                                        onPressed: () => _editarCodigoLan(
+                                          context,
+                                          codigoLan,
                                         ),
-                                      );
-                                    },
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.copy, size: 20),
+                                        tooltip: 'Copiar código e IP',
+                                        onPressed: () {
+                                          Clipboard.setData(
+                                            ClipboardData(
+                                              text:
+                                                  'Código: $codigoLan | IP: $ipPorta',
+                                            ),
+                                          );
+                                          ScaffoldMessenger.of(
+                                            context,
+                                          ).showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                'Código e IP copiados!',
+                                              ),
+                                              behavior:
+                                                  SnackBarBehavior.floating,
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ],
                                   )
                                 : null,
                           ),

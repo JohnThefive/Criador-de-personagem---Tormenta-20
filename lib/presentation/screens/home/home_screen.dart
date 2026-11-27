@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../domain/entities/personagem/personagem.dart';
 import '../../controllers/home_controller/home_cubit.dart';
@@ -257,6 +258,12 @@ class HomeScreen extends StatelessWidget {
                     systemOverlayStyle: T20SystemUi.estiloEscuro,
                     backgroundColor: Colors.transparent,
                     elevation: 0,
+                    centerTitle: true,
+                    title: SvgPicture.asset(
+                      'assets/branding/sabio-lockup-horizontal-dark.svg',
+                      height: 36,
+                      semanticsLabel: 'Sábio de Arton',
+                    ),
                     leading: Builder(
                       builder: (ctx) => IconButton(
                         icon: Icon(Icons.menu, color: colorScheme.onSurface),

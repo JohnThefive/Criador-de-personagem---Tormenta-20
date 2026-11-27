@@ -531,10 +531,15 @@ class SnapshotMesa extends Equatable {
   final int altura;
   final int rodadaCombate;
   final String? tokenTurnoAtualId;
+  final bool aguardandoIniciativaJogadores;
+  final int acoesPadraoRestantes;
+  final int acoesMovimentoRestantes;
+  final List<String> logCombateRecente;
   final PresetFundoMapa presetFundo;
   final bool gridVisivel;
   final double opacidadeGrid;
   final Map<Posicao2D, TipoTerreno> terrenos;
+  final Map<Posicao2D, int> coresCelulas;
   final Set<Posicao2D> celulasReveladas;
   final List<TokenNoMapa> tokensVisiveis;
   final List<AreaEfeitoAtivaLan> areasEfeitoVisiveis;
@@ -546,10 +551,15 @@ class SnapshotMesa extends Equatable {
     required this.altura,
     this.rodadaCombate = 1,
     this.tokenTurnoAtualId,
+    this.aguardandoIniciativaJogadores = false,
+    this.acoesPadraoRestantes = 1,
+    this.acoesMovimentoRestantes = 1,
+    this.logCombateRecente = const [],
     this.presetFundo = PresetFundoMapa.masmorraPedra,
     this.gridVisivel = true,
     this.opacidadeGrid = 0.35,
     this.terrenos = const {},
+    this.coresCelulas = const {},
     this.celulasReveladas = const {},
     this.tokensVisiveis = const [],
     this.areasEfeitoVisiveis = const [],
@@ -607,10 +617,15 @@ class SnapshotMesa extends Equatable {
       altura: mapaProjetado.altura,
       rodadaCombate: mapaProjetado.rodadaCombate,
       tokenTurnoAtualId: turnoVisivel,
+      aguardandoIniciativaJogadores: mapaProjetado.aguardandoIniciativaJogadores,
+      acoesPadraoRestantes: mapaProjetado.acoesPadraoRestantes,
+      acoesMovimentoRestantes: mapaProjetado.acoesMovimentoRestantes,
+      logCombateRecente: List.unmodifiable(mapaProjetado.logCombateRecente),
       presetFundo: mapaProjetado.presetFundo,
       gridVisivel: mapaProjetado.gridVisivel,
       opacidadeGrid: mapaProjetado.opacidadeGrid,
       terrenos: Map<Posicao2D, TipoTerreno>.from(mapaProjetado.terrenos),
+      coresCelulas: Map<Posicao2D, int>.from(mapaProjetado.coresCelulas),
       celulasReveladas: Set<Posicao2D>.from(mapaProjetado.celulasReveladas),
       tokensVisiveis: tokensSeguros,
       areasEfeitoVisiveis: List.unmodifiable(areasSeguras),
@@ -624,6 +639,12 @@ class SnapshotMesa extends Equatable {
         'altura': altura,
         'rodadaCombate': rodadaCombate,
         if (tokenTurnoAtualId != null) 'tokenTurnoAtualId': tokenTurnoAtualId,
+        if (aguardandoIniciativaJogadores)
+          'aguardandoIniciativaJogadores': true,
+        'acoesPadraoRestantes': acoesPadraoRestantes,
+        'acoesMovimentoRestantes': acoesMovimentoRestantes,
+        if (logCombateRecente.isNotEmpty)
+          'logCombateRecente': logCombateRecente,
         'presetFundo': presetFundo.name,
         'gridVisivel': gridVisivel,
         'opacidadeGrid': opacidadeGrid,
@@ -637,6 +658,10 @@ class SnapshotMesa extends Equatable {
               },
             )
             .toList(growable: false),
+        if (coresCelulas.isNotEmpty)
+          'coresCelulas': coresCelulas.entries
+              .map((e) => {'x': e.key.x, 'y': e.key.y, 'cor': e.value})
+              .toList(growable: false),
         'celulasReveladas': celulasReveladas
             .map((p) => {'x': p.x, 'y': p.y})
             .toList(growable: false),
@@ -650,6 +675,7 @@ class SnapshotMesa extends Equatable {
 
   factory SnapshotMesa.fromJson(Map<String, dynamic> json) {
     final terrenosRaw = json['terrenos'] as List<dynamic>? ?? const [];
+    final coresRaw = json['coresCelulas'] as List<dynamic>? ?? const [];
     final reveladasRaw = json['celulasReveladas'] as List<dynamic>? ?? const [];
     final tokensRaw = json['tokensVisiveis'] as List<dynamic>? ?? const [];
     final areasRaw = json['areasEfeitoVisiveis'] as List<dynamic>? ?? const [];
@@ -669,6 +695,16 @@ class SnapshotMesa extends Equatable {
       }
     }
 
+    final mapaCores = <Posicao2D, int>{};
+    for (final item in coresRaw.whereType<Map>()) {
+      final x = (item['x'] as num?)?.toInt();
+      final y = (item['y'] as num?)?.toInt();
+      final cor = (item['cor'] as num?)?.toInt();
+      if (x != null && y != null && cor != null) {
+        mapaCores[Posicao2D(x, y)] = cor;
+      }
+    }
+
     return SnapshotMesa(
       mapaId: (json['mapaId'] ?? '').toString(),
       nomeMapa: (json['nomeMapa'] ?? 'Mapa').toString(),
@@ -676,6 +712,15 @@ class SnapshotMesa extends Equatable {
       altura: (json['altura'] as num?)?.toInt() ?? 12,
       rodadaCombate: (json['rodadaCombate'] as num?)?.toInt() ?? 1,
       tokenTurnoAtualId: json['tokenTurnoAtualId']?.toString(),
+      aguardandoIniciativaJogadores:
+          json['aguardandoIniciativaJogadores'] == true,
+      acoesPadraoRestantes: (json['acoesPadraoRestantes'] as num?)?.toInt() ?? 1,
+      acoesMovimentoRestantes:
+          (json['acoesMovimentoRestantes'] as num?)?.toInt() ?? 1,
+      logCombateRecente: (json['logCombateRecente'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList(growable: false) ??
+          const [],
       presetFundo: PresetFundoMapa.values.firstWhere(
         (e) => e.name == json['presetFundo']?.toString(),
         orElse: () => PresetFundoMapa.masmorraPedra,
@@ -683,6 +728,7 @@ class SnapshotMesa extends Equatable {
       gridVisivel: json['gridVisivel'] != false,
       opacidadeGrid: (json['opacidadeGrid'] as num?)?.toDouble() ?? 0.35,
       terrenos: mapaTerrenos,
+      coresCelulas: mapaCores,
       celulasReveladas: reveladasRaw
           .whereType<Map>()
           .map(
@@ -712,10 +758,15 @@ class SnapshotMesa extends Equatable {
         altura,
         rodadaCombate,
         tokenTurnoAtualId,
+        aguardandoIniciativaJogadores,
+        acoesPadraoRestantes,
+        acoesMovimentoRestantes,
+        logCombateRecente,
         presetFundo,
         gridVisivel,
         opacidadeGrid,
         terrenos,
+        coresCelulas,
         celulasReveladas,
         tokensVisiveis,
         areasEfeitoVisiveis,

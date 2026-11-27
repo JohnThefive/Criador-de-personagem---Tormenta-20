@@ -138,7 +138,7 @@ void main() {
 
       expect(find.text('Conectado na sessão $codigoSala'), findsOneWidget);
       expect(find.byKey(const Key('mini_mapa_aba_sessao')), findsOneWidget);
-      expect(find.text('Abrir Mapa da Mesa'), findsOneWidget);
+      expect(find.text('Abrir Mesa Tática (VTT)'), findsOneWidget);
 
       // Jogador pode expandir o mini-mapa global e continuar vendo-o em outras abas (ex: Geral)
       await tester.tap(find.byKey(const Key('toggle_mini_mapa_ficha')));

@@ -107,8 +107,6 @@ class _AbaSessaoViewState extends State<AbaSessaoView> {
                       _buildCardPreviaFicha(context),
                     ] else ...[
                       _buildCardStatusConectado(context, state),
-                      const SizedBox(height: 12),
-                      _buildCardPreviaFicha(context),
                     ],
                   ],
                 ),
@@ -352,6 +350,17 @@ class _AbaSessaoViewState extends State<AbaSessaoView> {
                     ),
                   ),
                 ),
+                IconButton(
+                  key: const Key('botao_desconectar_mesa'),
+                  tooltip: 'Desconectar',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(
+                    Icons.logout_rounded,
+                    size: 18,
+                    color: Color(0xFFDC2626),
+                  ),
+                  onPressed: () => _confirmarDesconectar(context),
+                ),
               ],
             ),
           ),
@@ -442,6 +451,7 @@ class _AbaSessaoViewState extends State<AbaSessaoView> {
                 ),
               ],
             ),
+            _buildFaixaTurnoAoVivo(context, state.ultimoSnapshot!),
             const SizedBox(height: 8),
             ClipRRect(
               key: const Key('mini_mapa_aba_sessao'),
@@ -451,19 +461,19 @@ class _AbaSessaoViewState extends State<AbaSessaoView> {
                 child: MapaMesaJogadorWidget(compacto: true),
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             FilledButton.icon(
               key: const Key('botao_abrir_mapa_mesa'),
               style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xFF0F172A),
-                minimumSize: const Size.fromHeight(44),
+                minimumSize: const Size.fromHeight(46),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),
               icon: const Icon(Icons.open_in_full_rounded, size: 17),
               label: const Text(
-                'Abrir Mapa da Mesa',
+                'Abrir Mesa Tática (VTT)',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               onPressed: () {
@@ -487,19 +497,116 @@ class _AbaSessaoViewState extends State<AbaSessaoView> {
               },
             ),
           ],
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            key: const Key('botao_desconectar_mesa'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFFDC2626),
-              side: const BorderSide(color: Color(0xFFFCA5A5)),
-              minimumSize: const Size.fromHeight(42),
-            ),
-            icon: const Icon(Icons.logout_rounded, size: 18),
-            label: const Text('Desconectar'),
-            onPressed: () => _confirmarDesconectar(context),
-          ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildFaixaTurnoAoVivo(BuildContext context, SnapshotMesa snap) {
+    final meuCharId = context.select((FichaCubit c) => c.personagem.id);
+    final visiveis = snap.tokensVisiveis
+        .where((t) => t.ehHeroi || snap.celulasReveladas.contains(t.posicao))
+        .toList();
+    final comIniciativa = visiveis.where((t) => t.iniciativa != null).toList()
+      ..sort((a, b) => (b.iniciativa ?? 0).compareTo(a.iniciativa ?? 0));
+    final tokenTurno = snap.tokenTurnoAtualId == null
+        ? null
+        : visiveis.where((t) => t.id == snap.tokenTurnoAtualId).firstOrNull;
+    if (tokenTurno == null && comIniciativa.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final ehMinhaVez =
+        snap.tokenTurnoAtualId != null && snap.tokenTurnoAtualId == meuCharId;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Container(
+        key: const Key('faixa_turno_aba_sessao'),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: ehMinhaVez
+              ? const Color(0xFFF0FDF4)
+              : const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: ehMinhaVez
+                ? const Color(0xFF86EFAC)
+                : const Color(0xFFE2E8F0),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (tokenTurno != null)
+              Row(
+                children: [
+                  Icon(
+                    ehMinhaVez
+                        ? Icons.flash_on_rounded
+                        : Icons.hourglass_bottom_rounded,
+                    size: 15,
+                    color: ehMinhaVez
+                        ? const Color(0xFF15803D)
+                        : const Color(0xFFB45309),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      ehMinhaVez
+                          ? '★ É a sua vez de agir!'
+                          : 'Turno atual: ${tokenTurno.nome}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: ehMinhaVez
+                            ? const Color(0xFF166534)
+                            : const Color(0xFF92400E),
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            if (comIniciativa.isNotEmpty) ...[
+              if (tokenTurno != null) const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final tok in comIniciativa)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tok.id == snap.tokenTurnoAtualId
+                            ? const Color(0xFF0F172A)
+                            : Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: tok.id == snap.tokenTurnoAtualId
+                              ? const Color(0xFF0F172A)
+                              : const Color(0xFFCBD5E1),
+                        ),
+                      ),
+                      child: Text(
+                        '${tok.nome} (${tok.iniciativa})',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: tok.id == snap.tokenTurnoAtualId
+                              ? Colors.amberAccent
+                              : const Color(0xFF334155),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

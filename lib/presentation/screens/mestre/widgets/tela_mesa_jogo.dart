@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../domain/entities/combate/grid_tatico.dart';
+import '../../../../domain/entities/combate/monstro.dart';
 import '../../../../domain/entities/habilidades/modelos_habilidade_duracao.dart';
 import '../../../../domain/entities/mestre/modelos_mestre.dart';
 import '../../../../domain/services/combate_services/dice_roll_service.dart';
@@ -14,18 +15,65 @@ import 'tela_bestiario_mestre.dart';
 
 /// Ferramenta ativa na Mesa de Jogo (Parte 4)
 enum FerramentaMesa {
-  selecionarMover('Selecionar / Mover', Icons.near_me_outlined),
-  adicionarToken('Adicionar Token', Icons.person_add_alt_1_outlined),
-  bestiario('Bestiário', Icons.menu_book_outlined),
-  fogOfWar('Fog of War', Icons.cloud_outlined),
-  areaEfeito('Área de Efeito', Icons.crisis_alert_outlined),
-  medirDistancia('Medir Distância', Icons.straighten_outlined),
-  pings('Pings e Marcadores', Icons.place_outlined),
-  visao('Mestre ⇄ Jogador', Icons.visibility_outlined);
+  selecionarMover(
+    'Selecionar / Mover',
+    'Mover',
+    Icons.near_me_outlined,
+    'Seleciona tokens para abrir a ficha rápida, ajustar PV/PM e mover pelo grid respeitando o deslocamento.',
+  ),
+  adicionarToken(
+    'Adicionar Token',
+    'Token',
+    Icons.person_add_alt_1_outlined,
+    'Cria um novo token customizado (herói, NPC ou inimigo) e posiciona no mapa.',
+  ),
+  bestiario(
+    'Bestiário',
+    'Bestiário',
+    Icons.menu_book_outlined,
+    'Abre o bestiário de Tormenta 20 para invocar ameaças prontas com ficha completa no mapa.',
+  ),
+  fogOfWar(
+    'Fog of War',
+    'Névoa',
+    Icons.cloud_outlined,
+    'Revela ou oculta quadrados do mapa para controlar o que os jogadores conseguem enxergar.',
+  ),
+  areaEfeito(
+    'Área de Efeito',
+    'Área T20',
+    Icons.crisis_alert_outlined,
+    'Projeta cones, esferas, cilindros, cubos ou linhas no grid e aplica dano ou cura nos alvos atingidos.',
+  ),
+  medirDistancia(
+    'Medir Distância',
+    'Medir',
+    Icons.straighten_outlined,
+    'Mede a distância em metros entre dois pontos do mapa usando a regra de diagonais do T20 (1□ = 1,5m).',
+  ),
+  pings(
+    'Pings e Marcadores',
+    'Ping',
+    Icons.place_outlined,
+    'Envia um sinal visual temporário no mapa para destacar uma posição aos jogadores.',
+  ),
+  visao(
+    'Mestre ⇄ Jogador',
+    'Visão',
+    Icons.visibility_outlined,
+    'Alterna a pré-visualização entre a visão do Mestre e o que os jogadores veem (filtrando névoa e tokens ocultos).',
+  );
 
   final String rotulo;
+  final String rotuloCurto;
   final IconData icone;
-  const FerramentaMesa(this.rotulo, this.icone);
+  final String descricao;
+  const FerramentaMesa(
+    this.rotulo,
+    this.rotuloCurto,
+    this.icone,
+    this.descricao,
+  );
 }
 
 /// PARTE 4 — Tela "Mesa de jogo" (mapa selecionado) (Tormenta 20 - Android/Flutter)
@@ -45,12 +93,39 @@ class TelaMesaJogo extends StatefulWidget {
 }
 
 class _TelaMesaJogoState extends State<TelaMesaJogo> {
+  final TransformationController _mapTransformController =
+      TransformationController();
   FerramentaMesa _ferramentaAtiva = FerramentaMesa.selecionarMover;
   bool _barraMobileExpandida = false;
   bool _fogModoRevelar = true; // true: revelar, false: ocultar
   bool _painelIniciativaAberto = false;
   Offset? _posicaoMiniFicha;
   bool? _miniFichaMinimizada;
+
+  @override
+  void dispose() {
+    _mapTransformController.dispose();
+    super.dispose();
+  }
+
+  void _aplicarFatorZoomMapa(double fator) {
+    final matrix = _mapTransformController.value.clone();
+    final escalaAtual = matrix.getMaxScaleOnAxis();
+    if (escalaAtual <= 0) return;
+    final escalaAlvo = (escalaAtual * fator).clamp(0.5, 3.5);
+    final fatorEfetivo = escalaAlvo / escalaAtual;
+    if ((fatorEfetivo - 1.0).abs() < 0.001) return;
+    matrix.scaleByDouble(fatorEfetivo, fatorEfetivo, 1.0, 1.0);
+    _mapTransformController.value = matrix;
+  }
+
+  void _zoomInMapa() => _aplicarFatorZoomMapa(1.25);
+
+  void _zoomOutMapa() => _aplicarFatorZoomMapa(0.8);
+
+  void _resetZoomMapa() {
+    _mapTransformController.value = Matrix4.identity();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -87,6 +162,8 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
               builder: (context, constraints) {
                 final maxW = constraints.maxWidth;
                 final maxH = constraints.maxHeight;
+                final ehTablet = maxW >= 600;
+                final bottomSubBarra = ehTablet ? 16.0 : 66.0;
 
                 return Stack(
                   children: [
@@ -94,6 +171,9 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
                     Positioned.fill(
                       child: MestreBattlemapWidget(
                         cubit: widget.cubit,
+                        transformationController: _mapTransformController,
+                        mostrarBannerStatus: false,
+                        mostrarControlesZoom: false,
                         modoMedicao:
                             _ferramentaAtiva == FerramentaMesa.medirDistancia,
                         modoPing: _ferramentaAtiva == FerramentaMesa.pings,
@@ -104,93 +184,131 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
                     ),
 
                     // Medição de Distância (só reconstrói quando origem/destino mudarem)
-                    Positioned(
-                      bottom: 24,
-                      left: 20,
-                      right: 20,
-                      child:
-                          BlocSelector<
-                            MestreCubit,
-                            MestreState,
-                            ({Posicao2D? orig, Posicao2D? dest})
-                          >(
-                            bloc: widget.cubit,
-                            selector: (s) => (
-                              orig: s.pontoOrigemMedicao,
-                              dest: s.pontoDestinoMedicao,
+                    if (ehTablet || !_barraMobileExpandida)
+                      Positioned(
+                        bottom: bottomSubBarra,
+                        left: ehTablet ? 80 : 12,
+                        right: ehTablet ? 68 : 12,
+                        child:
+                            BlocSelector<
+                              MestreCubit,
+                              MestreState,
+                              ({Posicao2D? orig, Posicao2D? dest})
+                            >(
+                              bloc: widget.cubit,
+                              selector: (s) => (
+                                orig: s.pontoOrigemMedicao,
+                                dest: s.pontoDestinoMedicao,
+                              ),
+                              builder: (context, medicao) {
+                                if (_ferramentaAtiva !=
+                                        FerramentaMesa.medirDistancia ||
+                                    medicao.orig == null) {
+                                  return const SizedBox.shrink();
+                                }
+                                return _buildOverlayMedicaoDistancia(
+                                  context,
+                                  medicao.orig!,
+                                  medicao.dest,
+                                );
+                              },
                             ),
-                            builder: (context, medicao) {
-                              if (_ferramentaAtiva !=
-                                      FerramentaMesa.medirDistancia ||
-                                  medicao.orig == null) {
-                                return const SizedBox.shrink();
-                              }
-                              return _buildOverlayMedicaoDistancia(
-                                context,
-                                medicao.orig!,
-                                medicao.dest,
-                              );
-                            },
-                          ),
-                    ),
+                      ),
 
-                    // 2. TOPO TRANSLÚCIDO MÍNIMO
+                    // 2. TOPO EMPILHADO SEM SOBREPOSIÇÃO (BARRA, STATUS, INICIATIVA E MAGIA LAN)
                     Positioned(
                       top: 8,
                       left: 8,
                       right: 8,
-                      child: _buildBarraSuperiorTranslucida(context),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildBarraSuperiorTranslucida(
+                            context,
+                            compacto: maxW < 520,
+                          ),
+                          const SizedBox(height: 6),
+                          Padding(
+                            padding: EdgeInsets.only(left: ehTablet ? 68 : 0),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: _buildBannerModoAtivo(context),
+                            ),
+                          ),
+                          _buildBarraIniciativa(
+                            context,
+                            indentLeft: ehTablet ? 68 : 0,
+                          ),
+                          _buildCardMagiaLanPendente(
+                            context,
+                            indentLeft: ehTablet ? 68 : 0,
+                          ),
+                        ],
+                      ),
                     ),
 
-                    // 2b. RASTREADOR DE INICIATIVA / TURNOS
-                    Positioned(
-                      top: 66,
-                      left: maxW >= 600 ? 76 : 8,
-                      right: 8,
-                      child: _buildBarraIniciativa(context),
-                    ),
+                    // 3. CONTROLES DE ZOOM INDEPENDENTES DO PAINEL DE UTILIDADES
+                    if (ehTablet)
+                      Positioned(
+                        right: 12,
+                        bottom: 16,
+                        child: _buildControlesZoomMapa(horizontal: false),
+                      )
+                    else
+                      Positioned(
+                        left: 12,
+                        bottom: 16,
+                        child: _buildControlesZoomMapa(horizontal: true),
+                      ),
 
-                    // 2c. CARD DE RESOLUÇÃO 1-TOQUE DE MAGIA LAN (OPÇÃO A)
-                    Positioned(
-                      top: 118,
-                      left: maxW >= 600 ? 76 : 8,
-                      right: 8,
-                      child: _buildCardMagiaLanPendente(context),
-                    ),
-
-                    // 3. BARRA DE FERRAMENTAS RESPONSIVA
-                    if (maxW >= 600)
+                    // 4. BARRA / PAINEL DE UTILIDADES DO MESTRE (RESPONSIVA)
+                    if (ehTablet)
                       Positioned(
                         left: 12,
                         top: 80,
                         bottom: 80,
                         child: _buildBarraVerticalTablet(context),
                       )
-                    else
+                    else ...[
+                      if (_barraMobileExpandida)
+                        Positioned(
+                          bottom: 66,
+                          left: 12,
+                          right: 12,
+                          child: _buildPainelUtilidadesMobile(context),
+                        ),
                       Positioned(
                         bottom: 16,
-                        right: 16,
-                        child: _buildBarraFlutuanteMobile(context),
+                        right: 12,
+                        child: _buildBotaoUtilidadesMobile(context),
                       ),
+                    ],
 
                     // Sub-barra contextual do Fog of War
-                    if (_ferramentaAtiva == FerramentaMesa.fogOfWar)
+                    if (_ferramentaAtiva == FerramentaMesa.fogOfWar &&
+                        (ehTablet || !_barraMobileExpandida))
                       Positioned(
-                        bottom: 20,
-                        left: 20,
-                        child: _buildSubBarraFogOfWar(context),
+                        bottom: bottomSubBarra,
+                        left: ehTablet ? 80 : 12,
+                        right: ehTablet ? 68 : 12,
+                        child: Align(
+                          alignment: Alignment.bottomLeft,
+                          child: _buildSubBarraFogOfWar(context),
+                        ),
                       ),
 
                     // Sub-barra contextual de Área de Efeito T20
-                    if (_ferramentaAtiva == FerramentaMesa.areaEfeito)
+                    if (_ferramentaAtiva == FerramentaMesa.areaEfeito &&
+                        (ehTablet || !_barraMobileExpandida))
                       Positioned(
-                        bottom: 20,
-                        left: maxW >= 600 ? 76 : 12,
-                        right: maxW >= 600 ? 80 : 72,
+                        bottom: bottomSubBarra,
+                        left: ehTablet ? 80 : 12,
+                        right: ehTablet ? 68 : 12,
                         child: _buildSubBarraAreaEfeito(context),
                       ),
 
-                    // 4. MINI FICHA FLUTUANTE ARRASTÁVEL DO TOKEN SELECIONADO
+                    // 5. MINI FICHA FLUTUANTE ARRASTÁVEL DO TOKEN SELECIONADO
                     BlocSelector<MestreCubit, MestreState, TokenNoMapa?>(
                       bloc: widget.cubit,
                       selector: (s) {
@@ -231,7 +349,10 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
   // BARRA SUPERIOR TRANSLÚCIDA
   // ---------------------------------------------------------------------------
 
-  Widget _buildBarraSuperiorTranslucida(BuildContext context) {
+  Widget _buildBarraSuperiorTranslucida(
+    BuildContext context, {
+    required bool compacto,
+  }) {
     return BlocSelector<
       MestreCubit,
       MestreState,
@@ -268,190 +389,291 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
             : MestreCores.statusOffline;
         final iniciativaVisivel = _painelIniciativaAberto || info.emCombate;
 
+        final botaoEnviar = FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: info.enviando
+                ? MestreCores.escuroVinho
+                : MestreCores.escuroOuro,
+            foregroundColor: info.enviando
+                ? Colors.white
+                : MestreCores.escuroOuroTexto,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: VisualDensity.compact,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+          icon: info.enviando
+              ? const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Icon(Icons.send_rounded, size: 14),
+          label: Text(
+            info.enviando
+                ? 'Enviando…'
+                : (info.enviado ? 'Enviado!' : 'Enviar aos jogadores'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+          ),
+          onPressed: () => widget.cubit.enviarMapaAosJogadores(),
+        );
+
+        final linhaPrincipal = Row(
+          children: [
+            IconButton(
+              icon: const Icon(
+                Icons.arrow_back,
+                color: MestreCores.escuroOnSurface,
+                size: 20,
+              ),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 36),
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Biblioteca de Mapas',
+              onPressed: widget.onVoltarBiblioteca,
+            ),
+            const SizedBox(width: 2),
+            // Seletor de Mapa
+            Expanded(
+              child: InkWell(
+                onTap: () => _exibirSheetTrocarMapa(context),
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 4,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          info.nomeMapa,
+                          style: const TextStyle(
+                            fontFamily: 'serif',
+                            color: MestreCores.escuroOnSurface,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13.5,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const Icon(
+                        Icons.arrow_drop_down,
+                        color: MestreCores.escuroOuro,
+                        size: 18,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+
+            // Botão do Rastreador de Iniciativa
+            Tooltip(
+              message: 'Rastreador de Iniciativa',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => setState(
+                  () => _painelIniciativaAberto = !_painelIniciativaAberto,
+                ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: iniciativaVisivel
+                        ? MestreCores.escuroVinho
+                        : MestreCores.escuroSurfaceContainer,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: iniciativaVisivel
+                          ? MestreCores.escuroOuro
+                          : MestreCores.escuroOutline,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.sports_kabaddi_outlined,
+                        size: 14,
+                        color: iniciativaVisivel
+                            ? MestreCores.escuroOuro
+                            : MestreCores.escuroOnSurface,
+                      ),
+                      if (info.emCombate) ...[
+                        const SizedBox(width: 4),
+                        Text(
+                          'Rd ${info.rodada}',
+                          style: const TextStyle(
+                            color: MestreCores.escuroOuro,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+
+            // Indicador interativo da LAN (toque abre/encerra a sala LAN)
+            Tooltip(
+              message: info.salaAberta
+                  ? 'Sala LAN aberta (toque para encerrar)'
+                  : 'Sala LAN fechada (toque para abrir)',
+              child: InkWell(
+                key: const Key('badge_lan_mesa_jogo'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => widget.cubit.alternarServidorLan(),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: MestreCores.escuroSurfaceContainer,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: info.salaAberta
+                          ? MestreCores.statusOnlineEscuro
+                          : MestreCores.escuroOutline,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.circle, size: 7, color: corPonto),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${info.conectados}/${info.total}',
+                        style: MestreCores.estiloMono.copyWith(
+                          color: MestreCores.escuroOnSurface,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+            if (!compacto) ...[
+              const SizedBox(width: 6),
+              // Botão [Enviar mapa aos jogadores]
+              botaoEnviar,
+            ],
+          ],
+        );
+
         return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          key: const Key('barra_superior_mesa_jogo'),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           decoration: BoxDecoration(
-            color: MestreCores.escuroSurface.withValues(alpha: 0.88),
+            color: MestreCores.escuroSurface.withValues(alpha: 0.90),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: Colors.white12),
             boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)],
           ),
-          child: Row(
-            children: [
-              IconButton(
-                icon: const Icon(
-                  Icons.arrow_back,
-                  color: MestreCores.escuroOnSurface,
-                  size: 20,
-                ),
-                tooltip: 'Biblioteca de Mapas',
-                onPressed: widget.onVoltarBiblioteca,
-              ),
-              const SizedBox(width: 4),
-              // Seletor de Mapa
-              Expanded(
-                child: InkWell(
-                  onTap: () => _exibirSheetTrocarMapa(context),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 4,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            info.nomeMapa,
-                            style: const TextStyle(
-                              fontFamily: 'serif',
-                              color: MestreCores.escuroOnSurface,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const Icon(
-                          Icons.arrow_drop_down,
-                          color: MestreCores.escuroOuro,
-                          size: 18,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+          child: compacto
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    linhaPrincipal,
+                    const SizedBox(height: 6),
+                    SizedBox(height: 32, child: botaoEnviar),
+                  ],
+                )
+              : linhaPrincipal,
+        );
+      },
+    );
+  }
 
-              // Botão do Rastreador de Iniciativa
-              Tooltip(
-                message: 'Rastreador de Iniciativa',
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => setState(
-                    () => _painelIniciativaAberto = !_painelIniciativaAberto,
-                  ),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: iniciativaVisivel
-                          ? MestreCores.escuroVinho
-                          : MestreCores.escuroSurfaceContainer,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: iniciativaVisivel
-                            ? MestreCores.escuroOuro
-                            : MestreCores.escuroOutline,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.sports_kabaddi_outlined,
-                          size: 14,
-                          color: iniciativaVisivel
-                              ? MestreCores.escuroOuro
-                              : MestreCores.escuroOnSurface,
-                        ),
-                        if (info.emCombate) ...[
-                          const SizedBox(width: 4),
-                          Text(
-                            'Rd ${info.rodada}',
-                            style: const TextStyle(
-                              color: MestreCores.escuroOuro,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
+  // ---------------------------------------------------------------------------
+  // BANNER COMPACTO DE MODO ATIVO / PREVIEW (ABAIXO DA BARRA SUPERIOR)
+  // ---------------------------------------------------------------------------
+
+  Widget _buildBannerModoAtivo(BuildContext context) {
+    return BlocSelector<
+      MestreCubit,
+      MestreState,
+      ({bool emPreview, FerramentaMapaMestre ferramenta})
+    >(
+      bloc: widget.cubit,
+      selector: (s) => (
+        emPreview: s.estaEmPreviewJogador,
+        ferramenta: s.ferramentaMapa,
+      ),
+      builder: (context, info) {
+        final emPreview = info.emPreview;
+        final String texto;
+        final IconData icone;
+
+        if (emPreview) {
+          texto = 'Preview: Visão do Jogador (névoa e ocultos filtrados)';
+          icone = Icons.visibility;
+        } else if (_ferramentaAtiva == FerramentaMesa.areaEfeito) {
+          texto = 'Modo: Área de Efeito T20 — toque no mapa para posicionar';
+          icone = Icons.crisis_alert_outlined;
+        } else if (_ferramentaAtiva == FerramentaMesa.medirDistancia) {
+          texto = 'Modo: Medir Distância — toque na origem e no destino';
+          icone = Icons.straighten_outlined;
+        } else if (_ferramentaAtiva == FerramentaMesa.pings) {
+          texto = 'Modo: Pings — toque no mapa para destacar uma posição';
+          icone = Icons.place_outlined;
+        } else {
+          texto = 'Modo: ${info.ferramenta.rotulo} — ${info.ferramenta.dica}';
+          icone = _ferramentaAtiva.icone;
+        }
+
+        return Container(
+          key: const Key('banner_modo_mesa_jogo'),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: MestreCores.escuroSurface.withValues(alpha: 0.90),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: emPreview
+                  ? Colors.cyanAccent
+                  : MestreCores.escuroOuro.withValues(alpha: 0.55),
+            ),
+            boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 6)],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icone,
+                size: 14,
+                color: emPreview ? Colors.cyanAccent : MestreCores.escuroOuro,
               ),
               const SizedBox(width: 6),
-
-              // Indicador interativo da LAN (toque abre/encerra a sala LAN)
-              Tooltip(
-                message: info.salaAberta
-                    ? 'Sala LAN aberta (toque para encerrar)'
-                    : 'Sala LAN fechada (toque para abrir)',
-                child: InkWell(
-                  key: const Key('badge_lan_mesa_jogo'),
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => widget.cubit.alternarServidorLan(),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: MestreCores.escuroSurfaceContainer,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: info.salaAberta
-                            ? MestreCores.statusOnlineEscuro
-                            : MestreCores.escuroOutline,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.circle, size: 7, color: corPonto),
-                        const SizedBox(width: 5),
-                        Text(
-                          '${info.conectados}/${info.total}',
-                          style: MestreCores.estiloMono.copyWith(
-                            color: MestreCores.escuroOnSurface,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-
-              // Botão [Enviar mapa aos jogadores]
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: info.enviando
-                      ? MestreCores.escuroVinho
-                      : MestreCores.escuroOuro,
-                  foregroundColor: info.enviando
-                      ? Colors.white
-                      : MestreCores.escuroOuroTexto,
-                  visualDensity: VisualDensity.compact,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-                icon: info.enviando
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.send_rounded, size: 14),
-                label: Text(
-                  info.enviando
-                      ? 'Enviando…'
-                      : (info.enviado ? 'Enviado!' : 'Enviar aos jogadores'),
+              Flexible(
+                child: Text(
+                  texto,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
+                    color: MestreCores.escuroOnSurface,
                     fontSize: 11,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                onPressed: () => widget.cubit.enviarMapaAosJogadores(),
               ),
             ],
           ),
@@ -464,77 +686,152 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
   // RASTREADOR DE INICIATIVA E TURNOS
   // ---------------------------------------------------------------------------
 
-  Widget _buildBarraIniciativa(BuildContext context) {
+  Widget _buildBarraIniciativa(BuildContext context, {double indentLeft = 0}) {
     return BlocSelector<MestreCubit, MestreState, MapaBatalhaMestre?>(
       bloc: widget.cubit,
       selector: (s) => s.mapaAtual,
       builder: (context, mapa) {
         if (mapa == null) return const SizedBox.shrink();
         final emCombate = mapa.tokenTurnoAtualId != null;
-        if (!_painelIniciativaAberto && !emCombate) {
+        final aguardando = mapa.aguardandoIniciativaJogadores;
+        if (!_painelIniciativaAberto && !emCombate && !aguardando) {
           return const SizedBox.shrink();
         }
         final ordenados = MestreCubit.ordenarTokensPorIniciativa(mapa.tokens);
+        final herois = mapa.tokens.where((t) => t.ehHeroi).toList();
+        final heroisProntos = herois.where((t) => t.iniciativa != null).length;
 
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: MestreCores.escuroSurface.withValues(alpha: 0.92),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: emCombate
-                  ? MestreCores.escuroOuro.withValues(alpha: 0.65)
-                  : Colors.white12,
+        return Padding(
+          padding: EdgeInsets.only(top: 6, left: indentLeft),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: MestreCores.escuroSurface.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: (emCombate || aguardando)
+                    ? MestreCores.escuroOuro.withValues(alpha: 0.65)
+                    : Colors.white12,
+              ),
+              boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)],
             ),
-            boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)],
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: MestreCores.escuroVinho,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  'Rd ${mapa.rodadaCombate}',
-                  style: const TextStyle(
-                    color: MestreCores.escuroOuro,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: MestreCores.escuroOuro,
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-                icon: const Icon(Icons.casino_outlined, size: 15),
-                label: const Text(
-                  'Rolar',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                ),
-                onPressed: ordenados.isEmpty
-                    ? null
-                    : () {
-                        setState(() => _painelIniciativaAberto = true);
-                        widget.cubit.rolarIniciativaCena();
-                      },
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: ordenados.isEmpty
-                    ? const Text(
-                        'Adicione combatentes ao mapa para iniciar a fila.',
-                        style: TextStyle(
-                          color: MestreCores.escuroOnSurfaceVariant,
-                          fontSize: 11,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (aguardando) ...[
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.hourglass_top,
+                        size: 14,
+                        color: MestreCores.escuroOuro,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Aguardando iniciativa dos jogadores ($heroisProntos/${herois.length})',
+                          style: const TextStyle(
+                            color: MestreCores.escuroOuro,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        overflow: TextOverflow.ellipsis,
-                      )
+                      ),
+                      TextButton(
+                        key: const Key('btn_iniciar_turnos_agora'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: MestreCores.escuroOuro,
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: () =>
+                            widget.cubit.iniciarTurnosAposIniciativa(),
+                        child: const Text(
+                          'Começar agora',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(color: Colors.white12, height: 8),
+                ],
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: MestreCores.escuroVinho,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'Rd ${mapa.rodadaCombate}',
+                        style: const TextStyle(
+                          color: MestreCores.escuroOuro,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    TextButton.icon(
+                      key: const Key('btn_iniciar_combate_surpresa'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.amberAccent,
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                      ),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 15),
+                      label: const Text(
+                        'Iniciar',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      onPressed: ordenados.isEmpty
+                          ? null
+                          : () => _abrirDialogIniciarCombate(context, mapa),
+                    ),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        foregroundColor: MestreCores.escuroOuro,
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                      ),
+                      icon: const Icon(Icons.casino_outlined, size: 15),
+                      label: const Text(
+                        'Rolar',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      onPressed: ordenados.isEmpty
+                          ? null
+                          : () {
+                              setState(() => _painelIniciativaAberto = true);
+                              widget.cubit.rolarIniciativaCena();
+                            },
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: ordenados.isEmpty
+                          ? const Text(
+                              'Adicione combatentes ao mapa para iniciar a fila.',
+                              style: TextStyle(
+                                color: MestreCores.escuroOnSurfaceVariant,
+                                fontSize: 11,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            )
                     : SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
@@ -643,25 +940,120 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
                     ? null
                     : () => widget.cubit.avancarTurno(),
               ),
-              if (emCombate)
-                IconButton(
-                  icon: const Icon(
-                    Icons.stop_circle_outlined,
-                    size: 18,
-                    color: MestreCores.escuroOnSurfaceVariant,
-                  ),
-                  tooltip: 'Encerrar combate',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () {
-                    widget.cubit.encerrarCombate();
-                    setState(() => _painelIniciativaAberto = false);
-                  },
+                    if (emCombate || aguardando)
+                      IconButton(
+                        icon: const Icon(
+                          Icons.stop_circle_outlined,
+                          size: 18,
+                          color: MestreCores.escuroOnSurfaceVariant,
+                        ),
+                        tooltip: 'Encerrar combate',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () {
+                          widget.cubit.encerrarCombate();
+                          setState(() => _painelIniciativaAberto = false);
+                        },
+                      ),
+                  ],
                 ),
-            ],
+              ],
+            ),
           ),
         );
       },
     );
+  }
+
+  Future<void> _abrirDialogIniciarCombate(
+    BuildContext context,
+    MapaBatalhaMestre mapa,
+  ) async {
+    final surpresos = <String>{
+      for (final t in mapa.tokens)
+        if (t.condicoes.any((c) => c.toLowerCase() == 'surpreendido')) t.id,
+    };
+    final temHerois = mapa.tokens.any((t) => t.ehHeroi);
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: MestreCores.escuroSurface,
+          title: const Text(
+            'Iniciar combate',
+            style: TextStyle(color: MestreCores.escuroOnSurface, fontSize: 16),
+          ),
+          content: SizedBox(
+            width: 320,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    temHerois
+                        ? 'Marque quem foi pego Surpreendido (perde a 1ª rodada). Inimigos rolam automático e jogadores recebem o botão para rolar a iniciativa.'
+                        : 'Marque quem foi pego Surpreendido (perde a 1ª rodada).',
+                    style: const TextStyle(
+                      color: MestreCores.escuroOnSurfaceVariant,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  for (final t in mapa.tokens)
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      activeColor: MestreCores.escuroOuro,
+                      title: Text(
+                        t.nome,
+                        style: const TextStyle(
+                          color: MestreCores.escuroOnSurface,
+                          fontSize: 13,
+                        ),
+                      ),
+                      subtitle: Text(
+                        t.ehHeroi ? 'Jogador' : 'Inimigo / NPC',
+                        style: const TextStyle(
+                          color: MestreCores.escuroOnSurfaceVariant,
+                          fontSize: 11,
+                        ),
+                      ),
+                      value: surpresos.contains(t.id),
+                      onChanged: (v) => setDialogState(() {
+                        if (v == true) {
+                          surpresos.add(t.id);
+                        } else {
+                          surpresos.remove(t.id);
+                        }
+                      }),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: MestreCores.escuroOuro,
+                foregroundColor: MestreCores.escuroOuroTexto,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(temHerois ? 'Pedir iniciativa' : 'Iniciar'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmar == true) {
+      setState(() => _painelIniciativaAberto = true);
+      widget.cubit.iniciarCombateComSurpresa(idsSurpresos: surpresos);
+    }
   }
 
   Future<void> _editarIniciativaDialog(
@@ -675,6 +1067,70 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
     if (novoValor != null) {
       widget.cubit.definirIniciativaToken(token.id, novoValor);
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // CONTROLES DE ZOOM INDEPENDENTES DO PAINEL DE UTILIDADES
+  // ---------------------------------------------------------------------------
+
+  Widget _buildControlesZoomMapa({required bool horizontal}) {
+    final botoes = <Widget>[
+      IconButton(
+        icon: const Icon(
+          Icons.remove,
+          size: 18,
+          color: MestreCores.escuroOnSurface,
+        ),
+        tooltip: 'Afastar (-)',
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+        onPressed: _zoomOutMapa,
+      ),
+      horizontal
+          ? Container(width: 1, height: 20, color: Colors.white12)
+          : const Divider(color: Colors.white12, height: 1),
+      IconButton(
+        icon: const Icon(
+          Icons.center_focus_strong,
+          size: 18,
+          color: MestreCores.escuroOuro,
+        ),
+        tooltip: 'Centralizar mapa',
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+        onPressed: _resetZoomMapa,
+      ),
+      horizontal
+          ? Container(width: 1, height: 20, color: Colors.white12)
+          : const Divider(color: Colors.white12, height: 1),
+      IconButton(
+        icon: const Icon(
+          Icons.add,
+          size: 18,
+          color: MestreCores.escuroOnSurface,
+        ),
+        tooltip: 'Aproximar (+)',
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+        onPressed: _zoomInMapa,
+      ),
+    ];
+
+    return Container(
+      key: const Key('controles_zoom_mapa'),
+      decoration: BoxDecoration(
+        color: MestreCores.escuroSurface.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white12),
+        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)],
+      ),
+      child: horizontal
+          ? Row(mainAxisSize: MainAxisSize.min, children: botoes)
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: botoes.reversed.toList(),
+            ),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -699,27 +1155,44 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                children: FerramentaMesa.values.map((f) {
-                  final sel = f == FerramentaMesa.visao
-                      ? emPreviewJogador
-                      : _ferramentaAtiva == f;
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: IconButton(
-                      icon: Icon(f.icone, size: 22),
-                      color: sel
-                          ? MestreCores.escuroOuro
-                          : MestreCores.escuroOnSurfaceVariant,
-                      style: IconButton.styleFrom(
-                        backgroundColor: sel
-                            ? MestreCores.escuroVinho
-                            : Colors.transparent,
+                children: [
+                  ...FerramentaMesa.values.map((f) {
+                    final sel = f == FerramentaMesa.visao
+                        ? emPreviewJogador
+                        : _ferramentaAtiva == f;
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: GestureDetector(
+                        onLongPress: () =>
+                            _exibirPopupDetalheFerramenta(context, f),
+                        child: IconButton(
+                          icon: Icon(f.icone, size: 22),
+                          color: sel
+                              ? MestreCores.escuroOuro
+                              : MestreCores.escuroOnSurfaceVariant,
+                          style: IconButton.styleFrom(
+                            backgroundColor: sel
+                                ? MestreCores.escuroVinho
+                                : Colors.transparent,
+                          ),
+                          tooltip: f.rotulo,
+                          onPressed: () => _selecionarFerramenta(f),
+                        ),
                       ),
-                      tooltip: f.rotulo,
-                      onPressed: () => _selecionarFerramenta(f),
-                    ),
-                  );
-                }).toList(),
+                    );
+                  }),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    child: Divider(color: Colors.white12, height: 1),
+                  ),
+                  IconButton(
+                    key: const Key('btn_ajuda_utilidades_mestre'),
+                    icon: const Icon(Icons.help_outline, size: 20),
+                    color: MestreCores.escuroOuro,
+                    tooltip: 'O que faz cada ferramenta?',
+                    onPressed: () => _exibirPopupAjudaFerramentas(context),
+                  ),
+                ],
               ),
             ),
           ),
@@ -729,69 +1202,519 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
   }
 
   // ---------------------------------------------------------------------------
-  // BARRA DE FERRAMENTAS: CELULAR (BOTÃO FLUTUANTE EXPANSÍVEL)
+  // PAINEL DE UTILIDADES DO MESTRE: CELULAR (INDEPENDENTE DO ZOOM, SEM OVERFLOW)
   // ---------------------------------------------------------------------------
 
-  Widget _buildBarraFlutuanteMobile(BuildContext context) {
+  Widget _buildBotaoUtilidadesMobile(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: const Key('btn_utilidades_mestre_mobile'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: () =>
+            setState(() => _barraMobileExpandida = !_barraMobileExpandida),
+        child: Container(
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: _barraMobileExpandida
+                ? MestreCores.escuroVinho
+                : MestreCores.escuroOuro,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: _barraMobileExpandida
+                  ? MestreCores.escuroOuro
+                  : Colors.transparent,
+            ),
+            boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                _barraMobileExpandida ? Icons.close : _ferramentaAtiva.icone,
+                size: 18,
+                color: _barraMobileExpandida
+                    ? MestreCores.escuroOuro
+                    : MestreCores.escuroOuroTexto,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                _barraMobileExpandida ? 'Fechar' : 'Ferramentas',
+                style: TextStyle(
+                  color: _barraMobileExpandida
+                      ? MestreCores.escuroOuro
+                      : MestreCores.escuroOuroTexto,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPainelUtilidadesMobile(BuildContext context) {
+    final primeiraLinha = FerramentaMesa.values.sublist(0, 4);
+    final segundaLinha = FerramentaMesa.values.sublist(4, 8);
+
     return BlocSelector<MestreCubit, MestreState, bool>(
       bloc: widget.cubit,
       selector: (s) => s.estaEmPreviewJogador,
       builder: (context, emPreviewJogador) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            if (_barraMobileExpandida) ...[
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: MestreCores.escuroSurface.withValues(alpha: 0.92),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.white12),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: FerramentaMesa.values.map((f) {
-                    final sel = f == FerramentaMesa.visao
-                        ? emPreviewJogador
-                        : _ferramentaAtiva == f;
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2),
-                      child: IconButton(
-                        icon: Icon(f.icone, size: 20),
-                        color: sel
-                            ? MestreCores.escuroOuro
-                            : MestreCores.escuroOnSurfaceVariant,
-                        style: IconButton.styleFrom(
-                          backgroundColor: sel
-                              ? MestreCores.escuroVinho
-                              : Colors.transparent,
-                        ),
-                        tooltip: f.rotulo,
-                        onPressed: () {
-                          _selecionarFerramenta(f);
-                          setState(() => _barraMobileExpandida = false);
-                        },
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
-            FloatingActionButton.small(
-              backgroundColor: MestreCores.escuroOuro,
-              foregroundColor: MestreCores.escuroOuroTexto,
-              child: Icon(
-                _barraMobileExpandida ? Icons.close : _ferramentaAtiva.icone,
-              ),
-              onPressed: () => setState(
-                () => _barraMobileExpandida = !_barraMobileExpandida,
-              ),
+        return Material(
+          color: Colors.transparent,
+          child: Container(
+            key: const Key('painel_utilidades_mestre_mobile'),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+            decoration: BoxDecoration(
+              color: MestreCores.escuroSurface.withValues(alpha: 0.96),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: MestreCores.escuroOutline),
+              boxShadow: const [
+                BoxShadow(color: Colors.black87, blurRadius: 12),
+              ],
             ),
-          ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.auto_fix_high_outlined,
+                      size: 15,
+                      color: MestreCores.escuroOuro,
+                    ),
+                    const SizedBox(width: 6),
+                    const Expanded(
+                      child: Text(
+                        'Utilidades do Mestre',
+                        style: TextStyle(
+                          color: MestreCores.escuroOnSurface,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    InkWell(
+                      key: const Key('btn_ajuda_utilidades_mestre'),
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => _exibirPopupAjudaFerramentas(context),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: MestreCores.escuroSurfaceContainer,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: MestreCores.escuroOuro.withValues(
+                              alpha: 0.55,
+                            ),
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.help_outline,
+                              size: 14,
+                              color: MestreCores.escuroOuro,
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              'O que faz?',
+                              style: TextStyle(
+                                color: MestreCores.escuroOuro,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                _buildLinhaFerramentasMobile(
+                  context,
+                  primeiraLinha,
+                  emPreviewJogador,
+                ),
+                const SizedBox(height: 6),
+                _buildLinhaFerramentasMobile(
+                  context,
+                  segundaLinha,
+                  emPreviewJogador,
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Toque longo em um botão ou toque em "O que faz?" para ver detalhes.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: MestreCores.escuroOnSurfaceVariant,
+                    fontSize: 10,
+                  ),
+                ),
+              ],
+            ),
+          ),
         );
       },
+    );
+  }
+
+  Widget _buildLinhaFerramentasMobile(
+    BuildContext context,
+    List<FerramentaMesa> ferramentas,
+    bool emPreviewJogador,
+  ) {
+    return Row(
+      children: [
+        for (int i = 0; i < ferramentas.length; i++) ...[
+          if (i > 0) const SizedBox(width: 6),
+          Expanded(
+            child: _buildBotaoFerramentaMobileTile(
+              context,
+              ferramentas[i],
+              emPreviewJogador,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildBotaoFerramentaMobileTile(
+    BuildContext context,
+    FerramentaMesa f,
+    bool emPreviewJogador,
+  ) {
+    final sel = f == FerramentaMesa.visao
+        ? emPreviewJogador
+        : _ferramentaAtiva == f;
+    final corDestaque = f == FerramentaMesa.visao && sel
+        ? Colors.cyanAccent
+        : MestreCores.escuroOuro;
+
+    return Tooltip(
+      message: f.rotulo,
+      triggerMode: TooltipTriggerMode.manual,
+      child: InkWell(
+        key: Key('btn_ferramenta_mestre_${f.name}'),
+        borderRadius: BorderRadius.circular(10),
+        onTap: () {
+          _selecionarFerramenta(f);
+          setState(() => _barraMobileExpandida = false);
+        },
+        onLongPress: () => _exibirPopupDetalheFerramenta(context, f),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          decoration: BoxDecoration(
+            color: sel
+                ? MestreCores.escuroVinho
+                : MestreCores.escuroSurfaceContainer,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: sel ? corDestaque : MestreCores.escuroOutline,
+              width: sel ? 1.4 : 1.0,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                f.icone,
+                size: 20,
+                color: sel ? corDestaque : MestreCores.escuroOnSurface,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                f.rotuloCurto,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: sel ? corDestaque : MestreCores.escuroOnSurfaceVariant,
+                  fontSize: 10.5,
+                  fontWeight: sel ? FontWeight.bold : FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _exibirPopupAjudaFerramentas(BuildContext context) async {
+    final maxH = MediaQuery.sizeOf(context).height;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        key: const Key('popup_ajuda_ferramentas_mestre'),
+        backgroundColor: MestreCores.escuroSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: MestreCores.escuroOuro.withValues(alpha: 0.6),
+          ),
+        ),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: 420, maxHeight: maxH * 0.72),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.help_outline,
+                      size: 18,
+                      color: MestreCores.escuroOuro,
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Utilidades do Mestre',
+                        style: TextStyle(
+                          color: MestreCores.escuroOnSurface,
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(
+                        Icons.close,
+                        size: 18,
+                        color: MestreCores.escuroOnSurfaceVariant,
+                      ),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Toque em qualquer item para ativá-lo no mapa.',
+                  style: TextStyle(
+                    color: MestreCores.escuroOnSurfaceVariant,
+                    fontSize: 11.5,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: FerramentaMesa.values.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (_, index) {
+                      final f = FerramentaMesa.values[index];
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () {
+                          Navigator.of(ctx).pop();
+                          _selecionarFerramenta(f);
+                          if (_barraMobileExpandida) {
+                            setState(() => _barraMobileExpandida = false);
+                          }
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: MestreCores.escuroSurfaceContainer,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: MestreCores.escuroOutline,
+                            ),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: MestreCores.escuroVinho,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Icon(
+                                  f.icone,
+                                  size: 18,
+                                  color: MestreCores.escuroOuro,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      f.rotulo,
+                                      style: const TextStyle(
+                                        color: MestreCores.escuroOnSurface,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      f.descricao,
+                                      style: const TextStyle(
+                                        color:
+                                            MestreCores.escuroOnSurfaceVariant,
+                                        fontSize: 11.5,
+                                        height: 1.3,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: const Text(
+                      'Fechar',
+                      style: TextStyle(color: MestreCores.escuroOuro),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _exibirPopupDetalheFerramenta(
+    BuildContext context,
+    FerramentaMesa ferramenta,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        key: Key('popup_detalhe_ferramenta_${ferramenta.name}'),
+        backgroundColor: MestreCores.escuroSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: MestreCores.escuroOuro.withValues(alpha: 0.7),
+          ),
+        ),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: MestreCores.escuroVinho,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        ferramenta.icone,
+                        size: 20,
+                        color: MestreCores.escuroOuro,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        ferramenta.rotulo,
+                        style: const TextStyle(
+                          color: MestreCores.escuroOnSurface,
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  ferramenta.descricao,
+                  style: const TextStyle(
+                    color: MestreCores.escuroOnSurfaceVariant,
+                    fontSize: 12.5,
+                    height: 1.35,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: const Text(
+                          'Fechar',
+                          style: TextStyle(
+                            color: MestreCores.escuroOnSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: MestreCores.escuroOuro,
+                          foregroundColor: MestreCores.escuroOuroTexto,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          _selecionarFerramenta(ferramenta);
+                          if (_barraMobileExpandida) {
+                            setState(() => _barraMobileExpandida = false);
+                          }
+                        },
+                        child: const Text(
+                          'Usar agora',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -845,28 +1768,31 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: Colors.white24),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           ChoiceChip(
             label: const Text('Revelar', style: TextStyle(fontSize: 11)),
             selected: _fogModoRevelar,
             selectedColor: MestreCores.escuroOuro,
+            visualDensity: VisualDensity.compact,
             onSelected: (_) => setState(() => _fogModoRevelar = true),
           ),
-          const SizedBox(width: 6),
           ChoiceChip(
             label: const Text('Ocultar', style: TextStyle(fontSize: 11)),
             selected: !_fogModoRevelar,
             selectedColor: MestreCores.statusAlertaEscuro,
+            visualDensity: VisualDensity.compact,
             onSelected: (_) => setState(() => _fogModoRevelar = false),
           ),
-          const SizedBox(width: 10),
           TextButton.icon(
             icon: const Icon(Icons.wb_sunny_outlined, size: 14),
             label: const Text('Revelar tudo', style: TextStyle(fontSize: 11)),
             style: TextButton.styleFrom(
               foregroundColor: MestreCores.escuroOuro,
+              visualDensity: VisualDensity.compact,
             ),
             onPressed: () => widget.cubit.revelarTodoMapa(),
           ),
@@ -875,6 +1801,7 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
             label: const Text('Ocultar tudo', style: TextStyle(fontSize: 11)),
             style: TextButton.styleFrom(
               foregroundColor: MestreCores.escuroOnSurfaceVariant,
+              visualDensity: VisualDensity.compact,
             ),
             onPressed: () => widget.cubit.ocultarTodoMapa(),
           ),
@@ -1209,7 +2136,10 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
   // CARD FLUTUANTE DE RESOLUÇÃO 1-TOQUE PARA MAGIA LAN (OPÇÃO A)
   // ---------------------------------------------------------------------------
 
-  Widget _buildCardMagiaLanPendente(BuildContext context) {
+  Widget _buildCardMagiaLanPendente(
+    BuildContext context, {
+    double indentLeft = 0,
+  }) {
     return BlocBuilder<MestreCubit, MestreState>(
       bloc: widget.cubit,
       buildWhen: (prev, curr) =>
@@ -1230,183 +2160,189 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
             .whereType<TokenNoMapa>()
             .toList();
 
-        return Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 540),
-            child: Container(
-              key: const Key('card_magia_lan_pendente_mestre'),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0F172A).withValues(alpha: 0.96),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.amberAccent, width: 1.5),
-                boxShadow: const [
-                  BoxShadow(color: Colors.black87, blurRadius: 12),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.auto_awesome,
-                        color: Colors.amberAccent,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          '${pendente.lancadorNome} lançou ${pendente.magiaNome} (${pendente.custoPm} PM • ${pendente.expressaoDados} = ${pendente.valorRolado} ${pendente.ehCura ? "Cura" : "Dano"})',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12.5,
+        return Padding(
+          padding: EdgeInsets.only(top: 6, left: indentLeft),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 540),
+              child: Container(
+                key: const Key('card_magia_lan_pendente_mestre'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.96),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.amberAccent, width: 1.5),
+                  boxShadow: const [
+                    BoxShadow(color: Colors.black87, blurRadius: 12),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.auto_awesome,
+                          color: Colors.amberAccent,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '${pendente.lancadorNome} lançou ${pendente.magiaNome} (${pendente.custoPm} PM • ${pendente.expressaoDados} = ${pendente.valorRolado} ${pendente.ehCura ? "Cura" : "Dano"})',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12.5,
+                            ),
                           ),
                         ),
-                      ),
-                      IconButton(
-                        key: const Key('btn_fechar_magia_lan_pendente'),
-                        icon: const Icon(
-                          Icons.close,
-                          size: 18,
-                          color: Colors.white54,
+                        IconButton(
+                          key: const Key('btn_fechar_magia_lan_pendente'),
+                          icon: const Icon(
+                            Icons.close,
+                            size: 18,
+                            color: Colors.white54,
+                          ),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          onPressed: () =>
+                              widget.cubit.descartarMagiaLanPendente(),
                         ),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                        onPressed: () =>
-                            widget.cubit.descartarMagiaLanPendente(),
+                      ],
+                    ),
+                    if (pendente.rotuloArea != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        '📐 Área: ${pendente.rotuloArea}',
+                        style: const TextStyle(
+                          color: Colors.cyanAccent,
+                          fontSize: 11,
+                        ),
                       ),
                     ],
-                  ),
-                  if (pendente.rotuloArea != null) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      '📐 Área: ${pendente.rotuloArea}',
-                      style: const TextStyle(
-                        color: Colors.cyanAccent,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                  if (alvosTokens.isEmpty)
-                    const Text(
-                      'Nenhum token atingido na área.',
-                      style: TextStyle(color: Colors.white70, fontSize: 11.5),
-                    )
-                  else ...[
-                    for (final tok in alvosTokens)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${tok.ehHeroi ? "🔵" : "🔴"} ${tok.nome} (${tok.pvAtual}/${tok.pvMax} PV)',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            TextButton(
-                              key: Key('btn_magia_lan_total_${tok.id}'),
-                              style: TextButton.styleFrom(
-                                foregroundColor: pendente.ehCura
-                                    ? Colors.greenAccent
-                                    : Colors.redAccent,
-                                visualDensity: VisualDensity.compact,
-                              ),
-                              onPressed: () =>
-                                  widget.cubit.resolverAlvoMagiaLanPendente(
-                                    tokenId: tok.id,
-                                    aplicar: true,
+                    const SizedBox(height: 8),
+                    if (alvosTokens.isEmpty)
+                      const Text(
+                        'Nenhum token atingido na área.',
+                        style: TextStyle(color: Colors.white70, fontSize: 11.5),
+                      )
+                    else ...[
+                      for (final tok in alvosTokens)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${tok.ehHeroi ? "🔵" : "🔴"} ${tok.nome} (${tok.pvAtual}/${tok.pvMax} PV)',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
                                   ),
-                              child: Text(
-                                pendente.ehCura
-                                    ? 'Total (+${pendente.valorRolado})'
-                                    : 'Total (-${pendente.valorRolado})',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
                                 ),
                               ),
-                            ),
-                            if (!pendente.ehCura)
                               TextButton(
-                                key: Key('btn_magia_lan_metade_${tok.id}'),
+                                key: Key('btn_magia_lan_total_${tok.id}'),
                                 style: TextButton.styleFrom(
-                                  foregroundColor: Colors.orangeAccent,
+                                  foregroundColor: pendente.ehCura
+                                      ? Colors.greenAccent
+                                      : Colors.redAccent,
                                   visualDensity: VisualDensity.compact,
                                 ),
                                 onPressed: () =>
                                     widget.cubit.resolverAlvoMagiaLanPendente(
                                       tokenId: tok.id,
                                       aplicar: true,
-                                      ehMetade: true,
                                     ),
                                 child: Text(
-                                  'Metade (-${pendente.valorMetade})',
+                                  pendente.ehCura
+                                      ? 'Total (+${pendente.valorRolado})'
+                                      : 'Total (-${pendente.valorRolado})',
                                   style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
                               ),
-                            TextButton(
-                              key: Key('btn_magia_lan_ignorar_${tok.id}'),
-                              style: TextButton.styleFrom(
-                                foregroundColor: Colors.white54,
-                                visualDensity: VisualDensity.compact,
-                              ),
-                              onPressed: () =>
-                                  widget.cubit.resolverAlvoMagiaLanPendente(
-                                    tokenId: tok.id,
-                                    aplicar: false,
+                              if (!pendente.ehCura)
+                                TextButton(
+                                  key: Key('btn_magia_lan_metade_${tok.id}'),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: Colors.orangeAccent,
+                                    visualDensity: VisualDensity.compact,
                                   ),
-                              child: const Text(
-                                'Ignorar',
-                                style: TextStyle(fontSize: 11),
+                                  onPressed: () =>
+                                      widget.cubit.resolverAlvoMagiaLanPendente(
+                                        tokenId: tok.id,
+                                        aplicar: true,
+                                        ehMetade: true,
+                                      ),
+                                  child: Text(
+                                    'Metade (-${pendente.valorMetade})',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              TextButton(
+                                key: Key('btn_magia_lan_ignorar_${tok.id}'),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: Colors.white54,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: () =>
+                                    widget.cubit.resolverAlvoMagiaLanPendente(
+                                      tokenId: tok.id,
+                                      aplicar: false,
+                                    ),
+                                child: const Text(
+                                  'Ignorar',
+                                  style: TextStyle(fontSize: 11),
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    if (alvosTokens.length > 1) ...[
-                      const Divider(color: Colors.white12, height: 10),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          FilledButton.tonal(
-                            key: const Key('btn_magia_lan_total_todos'),
-                            onPressed: () => widget.cubit
-                                .resolverTodosMagiaLanPendente(aplicar: true),
-                            child: Text(
-                              'Total em Todos (${alvosTokens.length})',
-                              style: const TextStyle(fontSize: 11),
-                            ),
+                            ],
                           ),
-                          if (!pendente.ehCura)
-                            OutlinedButton(
-                              key: const Key('btn_magia_lan_metade_todos'),
-                              onPressed: () =>
-                                  widget.cubit.resolverTodosMagiaLanPendente(
-                                    aplicar: true,
-                                    ehMetade: true,
-                                  ),
+                        ),
+                      if (alvosTokens.length > 1) ...[
+                        const Divider(color: Colors.white12, height: 10),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            FilledButton.tonal(
+                              key: const Key('btn_magia_lan_total_todos'),
+                              onPressed: () => widget.cubit
+                                  .resolverTodosMagiaLanPendente(aplicar: true),
                               child: Text(
-                                'Metade em Todos (-${pendente.valorMetade})',
+                                'Total em Todos (${alvosTokens.length})',
                                 style: const TextStyle(fontSize: 11),
                               ),
                             ),
-                        ],
-                      ),
+                            if (!pendente.ehCura)
+                              OutlinedButton(
+                                key: const Key('btn_magia_lan_metade_todos'),
+                                onPressed: () =>
+                                    widget.cubit.resolverTodosMagiaLanPendente(
+                                      aplicar: true,
+                                      ehMetade: true,
+                                    ),
+                                child: Text(
+                                  'Metade em Todos (-${pendente.valorMetade})',
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
                     ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -1791,6 +2727,16 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
                     ),
 
                     if (monstro != null) ...[
+                      if (monstro.ataques.isNotEmpty &&
+                          widget.cubit.state.mapaAtual != null) ...[
+                        const SizedBox(height: 6),
+                        _buildSecaoAtaqueMonstroNoMapa(
+                          context,
+                          mapa: widget.cubit.state.mapaAtual!,
+                          atacante: token,
+                          monstro: monstro,
+                        ),
+                      ],
                       const SizedBox(height: 4),
                       Theme(
                         data: ThemeData.dark(useMaterial3: true),
@@ -1829,6 +2775,135 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildSecaoAtaqueMonstroNoMapa(
+    BuildContext context, {
+    required MapaBatalhaMestre mapa,
+    required TokenNoMapa atacante,
+    required Monstro monstro,
+  }) {
+    final alvos = mapa.tokens
+        .where((t) => t.id != atacante.id && t.ehHeroi)
+        .toList();
+    if (alvos.isEmpty) return const SizedBox.shrink();
+
+    alvos.sort((a, b) {
+      final da = atacante.posicao.distanciaMetrosAreas(
+        a.posicao,
+        tamanhoEsta: atacante.tamanhoQuadrados,
+        tamanhoOutra: a.tamanhoQuadrados,
+      );
+      final db = atacante.posicao.distanciaMetrosAreas(
+        b.posicao,
+        tamanhoEsta: atacante.tamanhoQuadrados,
+        tamanhoOutra: b.tamanhoQuadrados,
+      );
+      return da.compareTo(db);
+    });
+
+    String alvoSelecionadoId = alvos.first.id;
+    return StatefulBuilder(
+      builder: (ctx, setLocal) {
+        final alvoAtual =
+            alvos.where((a) => a.id == alvoSelecionadoId).firstOrNull ??
+            alvos.first;
+        return Container(
+          key: const Key('secao_ataque_monstro_no_mapa'),
+          width: double.infinity,
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: MestreCores.escuroSurfaceContainer,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: const Color(0xFFB91C1C).withValues(alpha: 0.45),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                '⚔️ Atacar Alvo (d20 vs DEF • PV auto)',
+                style: TextStyle(
+                  color: Colors.amberAccent,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  for (final h in alvos)
+                    ChoiceChip(
+                      label: Text(
+                        '${h.nome} (${atacante.posicao.distanciaMetrosAreas(h.posicao, tamanhoEsta: atacante.tamanhoQuadrados, tamanhoOutra: h.tamanhoQuadrados).toStringAsFixed(1)}m)',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: h.id == alvoAtual.id
+                              ? Colors.white
+                              : Colors.white70,
+                        ),
+                      ),
+                      selected: h.id == alvoAtual.id,
+                      backgroundColor: const Color(0xFF0F172A),
+                      selectedColor: const Color(0xFFB91C1C),
+                      checkmarkColor: Colors.white,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) =>
+                          setLocal(() => alvoSelecionadoId = h.id),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final atq in monstro.ataques)
+                    FilledButton.icon(
+                      key: Key('btn_mestre_atacar_${atq.nome}'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFB91C1C),
+                        foregroundColor: Colors.white,
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                      ),
+                      icon: const Icon(Icons.casino, size: 13),
+                      label: Text(
+                        '${atq.nome} (+${atq.bonusAtaque} • ${atq.dano})',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      onPressed: () {
+                        final msg = widget.cubit.executarAtaqueMonstroNoMapa(
+                          atacanteId: atacante.id,
+                          alvoId: alvoAtual.id,
+                          ataque: atq,
+                        );
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(msg),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      },
+                    ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 

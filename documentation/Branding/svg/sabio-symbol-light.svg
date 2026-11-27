@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Sábio de Arton — Símbolo (Modo Claro)</title>
+  <g id="symbol">
+    <!-- Ponteiro de bússola ao norte (Obsidiana #1C1618 — 17.8:1 sobre branco) -->
+    <polygon fill="#1C1618" points="128,32 176,115.1 128,87.4 80,115.1"/>
+    <!-- Grimório aberto em 30° (Carmesim #B3121F — 6.7:1 sobre branco) -->
+    <polygon fill="#B3121F" points="20,102 118,158.6 118,224 20,167.4"/>
+    <polygon fill="#B3121F" points="236,102 138,158.6 138,224 236,167.4"/>
+  </g>
+</svg>

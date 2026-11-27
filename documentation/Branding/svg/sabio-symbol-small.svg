@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Sábio de Arton — Símbolo (Corte 16px)</title>
+  <g id="symbol">
+    <!-- Versão otimizada para tamanhos pequenos (16-24 px): fenda central de 24u -->
+    <polygon fill="#F2C230" points="128,28 178,114.6 128,85.7 78,114.6"/>
+    <polygon fill="#FFFFFF" points="18,104 116,160.6 116,226 18,169.4"/>
+    <polygon fill="#FFFFFF" points="238,104 140,160.6 140,226 238,169.4"/>
+  </g>
+</svg>

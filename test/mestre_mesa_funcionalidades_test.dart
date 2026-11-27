@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:t20_creator/domain/entities/combate/grid_tatico.dart';
 import 'package:t20_creator/domain/entities/combate/monstro.dart';
 import 'package:t20_creator/domain/entities/mestre/modelos_mestre.dart';
 import 'package:t20_creator/presentation/controllers/mestre_controller/mestre_cubit.dart';
@@ -176,6 +177,142 @@ void main() {
         cubit.encerrarCombate();
         expect(cubit.state.mapaAtual!.tokenTurnoAtualId, isNull);
         expect(cubit.state.mapaAtual!.rodadaCombate, equals(1));
+      },
+    );
+
+    // Testa o fluxo de início de combate com Surpresa e iniciativa rolada pelo jogador:
+    // 1) iniciarCombateComSurpresa rola inimigos automaticamente, aplica "Surpreendido" nos marcados
+    //    e aguarda a iniciativa dos heróis (aguardandoIniciativaJogadores == true).
+    // 2) Ao receber a iniciativa do jogador (mesmo mais alta), a Rodada 1 inicia pulando o herói Surpreendido.
+    // 3) Ao virar para a Rodada 2, a condição "Surpreendido" é removida e o herói passa a agir normalmente.
+    test(
+      'iniciarCombateComSurpresa aguarda jogador, pula Surpreendido na Rd 1 e limpa na Rd 2',
+      () {
+        final cubit = MestreCubit();
+        addTearDown(cubit.close);
+
+        // Cria mapa limpo para isolar apenas 1 inimigo + 1 herói no teste.
+        cubit.criarMapa(nome: 'Arena Surpresa', largura: 8, altura: 8);
+        cubit.adicionarAmeacaNoMapa(_bossTeste());
+        cubit.adicionarTokenCustomizadoNoMapa(
+          nome: 'Valeros',
+          ehHeroi: true,
+          tipo: TipoCombatenteMapa.heroi,
+          pvMax: 50,
+          pmMax: 15,
+          defesa: 20,
+        );
+
+        final mapaInicial = cubit.state.mapaAtual!;
+        final tokBoss =
+            mapaInicial.tokens.firstWhere((t) => t.nome.contains('Dragão'));
+        final tokHeroi =
+            mapaInicial.tokens.firstWhere((t) => t.nome.contains('Valeros'));
+
+        // Inicia combate marcando o herói como Surpreendido (boss: d20=10 + 6 = 16).
+        cubit.iniciarCombateComSurpresa(
+          idsSurpresos: {tokHeroi.id},
+          random: _SeqRandom([9]),
+        );
+
+        final aguardando = cubit.state.mapaAtual!;
+        expect(aguardando.aguardandoIniciativaJogadores, isTrue);
+        expect(aguardando.tokenTurnoAtualId, isNull);
+        expect(
+          aguardando.tokens.firstWhere((t) => t.id == tokBoss.id).iniciativa,
+          equals(16),
+        );
+        final heroiAguardando =
+            aguardando.tokens.firstWhere((t) => t.id == tokHeroi.id);
+        expect(heroiAguardando.iniciativa, isNull);
+        expect(heroiAguardando.condicoes, contains('Surpreendido'));
+
+        // Jogador rola iniciativa 22 (> 16 do boss); todos rolaram -> inicia Rd 1 pulando o herói Surpreendido.
+        cubit.definirIniciativaToken(tokHeroi.id, 22);
+        final rd1 = cubit.state.mapaAtual!;
+        expect(rd1.aguardandoIniciativaJogadores, isFalse);
+        expect(rd1.rodadaCombate, equals(1));
+        expect(rd1.tokenTurnoAtualId, equals(tokBoss.id));
+
+        // Avança o turno -> fecha Rd 1, vai para Rd 2, remove "Surpreendido" e dá a vez ao herói (22).
+        cubit.avancarTurno();
+        final rd2 = cubit.state.mapaAtual!;
+        expect(rd2.rodadaCombate, equals(2));
+        expect(rd2.tokenTurnoAtualId, equals(tokHeroi.id));
+        expect(
+          rd2.tokens.firstWhere((t) => t.id == tokHeroi.id).condicoes,
+          isNot(contains('Surpreendido')),
+        );
+      },
+    );
+
+    // Testa regras do Arena trazidas para a Mesa do Mestre:
+    // 1) executarAtaqueMonstroNoMapa rola d20 vs Defesa do herói e desconta PV automaticamente ao acertar.
+    // 2) Economia de ações: após gastar a Ação Padrão, um 2º ataque no mesmo turno é bloqueado até avancarTurno().
+    test(
+      'executarAtaqueMonstroNoMapa aplica d20 vs DEF, desconta PV e bloqueia 2º ataque no mesmo turno',
+      () {
+        final cubit = MestreCubit();
+        addTearDown(cubit.close);
+
+        cubit.criarMapa(nome: 'Arena Regras', largura: 8, altura: 8);
+        final boss = _bossTeste();
+        cubit.adicionarAmeacaNoMapa(boss);
+        cubit.adicionarTokenCustomizadoNoMapa(
+          nome: 'Valeros',
+          ehHeroi: true,
+          tipo: TipoCombatenteMapa.heroi,
+          pvMax: 50,
+          pmMax: 15,
+          defesa: 20,
+        );
+
+        final mapa = cubit.state.mapaAtual!;
+        final tokBoss =
+            mapa.tokens.firstWhere((t) => t.nome.contains('Dragão'));
+        final tokHeroi =
+            mapa.tokens.firstWhere((t) => t.nome.contains('Valeros'));
+
+        // Posiciona adjacentes e inicia o turno no Boss (iniciativa 25 vs 5)
+        cubit.moverToken(tokBoss.id, const Posicao2D(2, 2));
+        cubit.moverToken(tokHeroi.id, const Posicao2D(3, 2));
+        cubit.definirIniciativaToken(tokBoss.id, 25);
+        cubit.definirIniciativaToken(tokHeroi.id, 5);
+        cubit.avancarTurno();
+        expect(cubit.state.mapaAtual!.tokenTurnoAtualId, equals(tokBoss.id));
+
+        // 1º ataque: d20=10 (+21 = 31 >= DEF 20) -> acerta e desconta PV do herói automaticamente
+        final msg1 = cubit.executarAtaqueMonstroNoMapa(
+          atacanteId: tokBoss.id,
+          alvoId: tokHeroi.id,
+          ataque: boss.ataques.first,
+          random: _SeqRandom([9, 3, 3]), // d20=10; 2d8=(4+4)+12=20 dano
+        );
+        expect(msg1, contains('acertou'));
+        final heroiPos = cubit.state.mapaAtual!.tokens
+            .firstWhere((t) => t.id == tokHeroi.id);
+        expect(heroiPos.pvAtual, equals(30));
+        expect(cubit.state.mapaAtual!.acoesPadraoRestantes, equals(0));
+
+        // 2º ataque no mesmo turno: bloqueado por falta de Ação Padrão
+        final msg2 = cubit.executarAtaqueMonstroNoMapa(
+          atacanteId: tokBoss.id,
+          alvoId: tokHeroi.id,
+          ataque: boss.ataques.first,
+          random: _SeqRandom([15]),
+        );
+        expect(msg2, contains('Sem Ação Padrão'));
+        expect(
+          cubit.state.mapaAtual!.tokens
+              .firstWhere((t) => t.id == tokHeroi.id)
+              .pvAtual,
+          equals(30),
+        );
+
+        // Ao avançar turno, economia de ações reseta para 1 Padrão e 1 Movimento
+        cubit.avancarTurno();
+        expect(cubit.state.mapaAtual!.acoesPadraoRestantes, equals(1));
+        expect(cubit.state.mapaAtual!.acoesMovimentoRestantes, equals(1));
       },
     );
 

@@ -19,6 +19,9 @@ class MestreBattlemapWidget extends StatefulWidget {
   final bool modoPing;
   final bool modoAreaEfeito;
   final bool fogModoRevelar;
+  final TransformationController? transformationController;
+  final bool mostrarBannerStatus;
+  final bool mostrarControlesZoom;
 
   const MestreBattlemapWidget({
     super.key,
@@ -27,6 +30,9 @@ class MestreBattlemapWidget extends StatefulWidget {
     this.modoPing = false,
     this.modoAreaEfeito = false,
     this.fogModoRevelar = true,
+    this.transformationController,
+    this.mostrarBannerStatus = true,
+    this.mostrarControlesZoom = true,
   });
 
   @override
@@ -34,26 +40,42 @@ class MestreBattlemapWidget extends StatefulWidget {
 }
 
 class _MestreBattlemapWidgetState extends State<MestreBattlemapWidget> {
-  final TransformationController _transformController =
-      TransformationController();
+  TransformationController? _localTransformController;
+
+  TransformationController get _transformController =>
+      widget.transformationController ??
+      (_localTransformController ??= TransformationController());
+
+  @override
+  void didUpdateWidget(covariant MestreBattlemapWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.transformationController == null &&
+        widget.transformationController != null) {
+      _localTransformController?.dispose();
+      _localTransformController = null;
+    }
+  }
 
   @override
   void dispose() {
-    _transformController.dispose();
+    _localTransformController?.dispose();
     super.dispose();
   }
 
-  void _zoomIn() {
+  void _aplicarFatorZoom(double fator) {
     final matrix = _transformController.value.clone();
-    matrix.scaleByDouble(1.25, 1.25, 1.0, 1.0);
+    final escalaAtual = matrix.getMaxScaleOnAxis();
+    if (escalaAtual <= 0) return;
+    final escalaAlvo = (escalaAtual * fator).clamp(0.5, 3.5);
+    final fatorEfetivo = escalaAlvo / escalaAtual;
+    if ((fatorEfetivo - 1.0).abs() < 0.001) return;
+    matrix.scaleByDouble(fatorEfetivo, fatorEfetivo, 1.0, 1.0);
     _transformController.value = matrix;
   }
 
-  void _zoomOut() {
-    final matrix = _transformController.value.clone();
-    matrix.scaleByDouble(0.8, 0.8, 1.0, 1.0);
-    _transformController.value = matrix;
-  }
+  void _zoomIn() => _aplicarFatorZoom(1.25);
+
+  void _zoomOut() => _aplicarFatorZoom(0.8);
 
   void _resetZoom() {
     _transformController.value = Matrix4.identity();
@@ -133,18 +155,24 @@ class _MestreBattlemapWidgetState extends State<MestreBattlemapWidget> {
                 ),
 
                 // 2. Banner de Status da Ferramenta / Preview no Topo Esquerdo
-                Positioned(
-                  top: 10,
-                  left: 10,
-                  child: _buildBannerStatus(),
-                ),
+                if (widget.mostrarBannerStatus)
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    right: 10,
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: _buildBannerStatus(),
+                    ),
+                  ),
 
                 // 3. Controles Flutuantes de Zoom no Canto Inferior Direito
-                Positioned(
-                  right: 10,
-                  bottom: 10,
-                  child: _buildControlesZoom(),
-                ),
+                if (widget.mostrarControlesZoom)
+                  Positioned(
+                    right: 10,
+                    bottom: 10,
+                    child: _buildControlesZoom(),
+                  ),
               ],
             ),
           ),
@@ -391,12 +419,16 @@ class _MestreBattlemapWidgetState extends State<MestreBattlemapWidget> {
                 color: emPreview ? Colors.cyanAccent : Colors.amberAccent,
               ),
               const SizedBox(width: 8),
-              Text(
-                texto,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
+              Flexible(
+                child: Text(
+                  texto,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
@@ -684,6 +716,7 @@ class _GridLayerSlice {
         other.mapaReal.gridVisivel == mapaReal.gridVisivel &&
         other.mapaReal.opacidadeGrid == mapaReal.opacidadeGrid &&
         identical(other.mapaReal.terrenos, mapaReal.terrenos) &&
+        identical(other.mapaReal.coresCelulas, mapaReal.coresCelulas) &&
         identical(other.mapaReal.celulasReveladas, mapaReal.celulasReveladas) &&
         other.emPreviewJogador == emPreviewJogador &&
         identical(other.celulasAlcancaveis, celulasAlcancaveis) &&
@@ -702,6 +735,7 @@ class _GridLayerSlice {
         mapaReal.gridVisivel,
         mapaReal.opacidadeGrid,
         identityHashCode(mapaReal.terrenos),
+        identityHashCode(mapaReal.coresCelulas),
         identityHashCode(mapaReal.celulasReveladas),
         emPreviewJogador,
         identityHashCode(celulasAlcancaveis),
@@ -922,6 +956,19 @@ class _BattlemapGridPainter extends CustomPainter {
     int largura,
     int altura,
   ) {
+    if (mapaExibido.coresCelulas.isNotEmpty) {
+      final corPaint = Paint()..style = PaintingStyle.fill;
+      for (final entry in mapaExibido.coresCelulas.entries) {
+        final pos = entry.key;
+        if (!_dentroLimites(pos, largura, altura)) continue;
+        corPaint.color = Color(entry.value).withValues(alpha: 0.72);
+        canvas.drawRect(
+          Rect.fromLTWH(pos.x * cellW, pos.y * cellH, cellW, cellH),
+          corPaint,
+        );
+      }
+    }
+
     if (mapaExibido.terrenos.isEmpty) return;
 
     final minDim = math.min(cellW, cellH);
@@ -1170,6 +1217,14 @@ class _BattlemapGridPainter extends CustomPainter {
         oldDelegate.emPreviewJogador != emPreviewJogador ||
         (!identical(oldDelegate.mapaExibido.terrenos, mapaExibido.terrenos) &&
             !mapEquals(oldDelegate.mapaExibido.terrenos, mapaExibido.terrenos)) ||
+        (!identical(
+              oldDelegate.mapaExibido.coresCelulas,
+              mapaExibido.coresCelulas,
+            ) &&
+            !mapEquals(
+              oldDelegate.mapaExibido.coresCelulas,
+              mapaExibido.coresCelulas,
+            )) ||
         (!identical(
               oldDelegate.mapaReal.celulasReveladas,
               mapaReal.celulasReveladas,

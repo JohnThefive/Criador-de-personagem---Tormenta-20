@@ -1,5 +1,7 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../domain/entities/combate/grid_tatico.dart';
 import '../../../../domain/entities/mestre/modelos_mestre.dart';
 import '../../../controllers/mestre_controller/mestre_cubit.dart';
 import '../../../controllers/mestre_controller/mestre_state.dart';
@@ -258,7 +260,10 @@ class _TelaBibliotecaMapasState extends State<TelaBibliotecaMapas> {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 2,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
                               'Grid: ${mapa.largura}×${mapa.altura} (${(mapa.largura * 1.5).toStringAsFixed(1)}m × ${(mapa.altura * 1.5).toStringAsFixed(1)}m)',
@@ -267,14 +272,12 @@ class _TelaBibliotecaMapasState extends State<TelaBibliotecaMapas> {
                                 fontSize: 11,
                               ),
                             ),
-                            const SizedBox(width: 8),
                             const Text(
                               '•',
                               style: TextStyle(
                                 color: MestreCores.escuroOnSurfaceVariant,
                               ),
                             ),
-                            const SizedBox(width: 8),
                             Text(
                               '${mapa.tokens.length} combatentes',
                               style: const TextStyle(
@@ -374,6 +377,8 @@ class _TelaBibliotecaMapasState extends State<TelaBibliotecaMapas> {
                 largura: mapa.largura,
                 altura: mapa.altura,
                 opacidade: mapa.opacidadeGrid,
+                terrenos: mapa.terrenos,
+                coresCelulas: mapa.coresCelulas,
               ),
             ),
           ),
@@ -636,27 +641,351 @@ class _DialogRenomearMapaState extends State<_DialogRenomearMapa> {
   }
 }
 
+/// Visualização detalhada do mapa a partir da Biblioteca (somente visualização + edição,
+/// sem controles de conexão LAN ou envio aos jogadores).
+class TelaDetalheMapaMestre extends StatelessWidget {
+  final MestreCubit cubit;
+  final String mapaId;
+  final ValueChanged<MapaBatalhaMestre> onEditar;
+
+  const TelaDetalheMapaMestre({
+    super.key,
+    required this.cubit,
+    required this.mapaId,
+    required this.onEditar,
+  });
+
+  MapaBatalhaMestre? _localizarMapa(MestreState state) {
+    for (final camp in state.campanhas) {
+      for (final m in camp.mapas) {
+        if (m.id == mapaId) return m;
+      }
+      for (final av in camp.aventuras) {
+        for (final m in av.mapas) {
+          if (m.id == mapaId) return m;
+        }
+      }
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocSelector<MestreCubit, MestreState, MapaBatalhaMestre?>(
+      bloc: cubit,
+      selector: _localizarMapa,
+      builder: (context, mapa) {
+        if (mapa == null) {
+          return Scaffold(
+            backgroundColor: MestreCores.escuroBackground,
+            appBar: AppBar(
+              backgroundColor: MestreCores.escuroSurface,
+              foregroundColor: MestreCores.escuroOnSurface,
+              title: const Text('Detalhes do Mapa'),
+            ),
+            body: const Center(
+              child: Text(
+                'Mapa não encontrado.',
+                style: TextStyle(color: MestreCores.escuroOnSurface),
+              ),
+            ),
+          );
+        }
+
+        final obstaculos = mapa.terrenos.values
+            .where((t) => t == TipoTerreno.obstaculo)
+            .length;
+        final dificeis = mapa.terrenos.values
+            .where((t) => t == TipoTerreno.dificil)
+            .length;
+        final coloridos = mapa.coresCelulas.length;
+        final caminhoImagem = mapa.imagemCaminhoLocal;
+
+        return Scaffold(
+          key: const Key('tela_detalhe_mapa_mestre'),
+          backgroundColor: MestreCores.escuroBackground,
+          appBar: AppBar(
+            backgroundColor: MestreCores.escuroSurface,
+            foregroundColor: MestreCores.escuroOnSurface,
+            elevation: 0,
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  mapa.nome,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'serif',
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  '${mapa.largura}×${mapa.altura} (${(mapa.largura * 1.5).toStringAsFixed(1)}m × ${(mapa.altura * 1.5).toStringAsFixed(1)}m)',
+                  style: const TextStyle(
+                    color: MestreCores.escuroOnSurfaceVariant,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                child: FilledButton.icon(
+                  key: const Key('btn_editar_detalhe_mapa'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: MestreCores.escuroOuro,
+                    foregroundColor: MestreCores.escuroOuroTexto,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  label: const Text(
+                    'Editar',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  onPressed: () => onEditar(mapa),
+                ),
+              ),
+            ],
+          ),
+          body: SafeArea(
+            top: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: Container(
+                    color: Colors.black,
+                    child: InteractiveViewer(
+                      minScale: 0.5,
+                      maxScale: 3.5,
+                      boundaryMargin: const EdgeInsets.all(80),
+                      child: Center(
+                        child: Container(
+                          width: mapa.largura * 36.0,
+                          height: mapa.altura * 36.0,
+                          decoration: BoxDecoration(
+                            color: MestreCores.corFundoPreset(mapa.presetFundo),
+                            border: Border.all(
+                              color: MestreCores.escuroOuro.withValues(
+                                alpha: 0.6,
+                              ),
+                              width: 1.5,
+                            ),
+                          ),
+                          child: Stack(
+                            children: [
+                              if (caminhoImagem != null &&
+                                  caminhoImagem.trim().isNotEmpty)
+                                Positioned.fill(
+                                  child: ClipRect(
+                                    child: Transform.translate(
+                                      offset: Offset(
+                                        mapa.ajusteOffsetX,
+                                        mapa.ajusteOffsetY,
+                                      ),
+                                      child: Transform.rotate(
+                                        angle: mapa.ajusteRotacaoGraus *
+                                            (3.1415926535 / 180),
+                                        child: Transform.scale(
+                                          scale: mapa.ajusteEscala,
+                                          child: Image.file(
+                                            File(caminhoImagem),
+                                            fit: BoxFit.cover,
+                                            cacheWidth: 1600,
+                                            errorBuilder: (_, _, _) =>
+                                                const SizedBox.shrink(),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              Positioned.fill(
+                                child: CustomPaint(
+                                  painter: _MiniaturaGridPainter(
+                                    largura: mapa.largura,
+                                    altura: mapa.altura,
+                                    opacidade: mapa.opacidadeGrid,
+                                    terrenos: mapa.terrenos,
+                                    coresCelulas: mapa.coresCelulas,
+                                    detalheCompleto: true,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                  decoration: const BoxDecoration(
+                    color: MestreCores.escuroSurface,
+                    border: Border(
+                      top: BorderSide(color: MestreCores.escuroOutline),
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 4,
+                        children: [
+                          Text(
+                            mapa.presetFundo.rotulo,
+                            style: const TextStyle(
+                              color: MestreCores.escuroOuro,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            'Obstáculos: $obstaculos',
+                            style: const TextStyle(
+                              color: MestreCores.escuroOnSurfaceVariant,
+                              fontSize: 12,
+                            ),
+                          ),
+                          Text(
+                            'Difíceis: $dificeis',
+                            style: const TextStyle(
+                              color: MestreCores.escuroOnSurfaceVariant,
+                              fontSize: 12,
+                            ),
+                          ),
+                          if (coloridos > 0)
+                            Text(
+                              'Blocos coloridos: $coloridos',
+                              style: const TextStyle(
+                                color: MestreCores.escuroOnSurfaceVariant,
+                                fontSize: 12,
+                              ),
+                            ),
+                        ],
+                      ),
+                      if (mapa.notas.trim().isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          mapa.notas.trim(),
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: MestreCores.escuroOnSurface,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _MiniaturaGridPainter extends CustomPainter {
   final int largura;
   final int altura;
   final double opacidade;
+  final Map<Posicao2D, TipoTerreno> terrenos;
+  final Map<Posicao2D, int> coresCelulas;
+  final bool detalheCompleto;
 
   _MiniaturaGridPainter({
     required this.largura,
     required this.altura,
     required this.opacidade,
+    this.terrenos = const {},
+    this.coresCelulas = const {},
+    this.detalheCompleto = false,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color =
-          Colors.white.withValues(alpha: (opacidade * 0.4).clamp(0.05, 0.5))
-      ..strokeWidth = 0.8
-      ..style = PaintingStyle.stroke;
-
     final cellW = size.width / largura;
     final cellH = size.height / altura;
+    final minDim = cellW < cellH ? cellW : cellH;
+
+    if (coresCelulas.isNotEmpty) {
+      final corPaint = Paint()..style = PaintingStyle.fill;
+      for (final entry in coresCelulas.entries) {
+        final p = entry.key;
+        if (p.x < 0 || p.x >= largura || p.y < 0 || p.y >= altura) continue;
+        corPaint.color = Color(entry.value).withValues(alpha: 0.72);
+        canvas.drawRect(
+          Rect.fromLTWH(p.x * cellW, p.y * cellH, cellW, cellH),
+          corPaint,
+        );
+      }
+    }
+
+    if (terrenos.isNotEmpty) {
+      final obstFill = Paint()..color = Colors.black.withValues(alpha: 0.72);
+      final obstMark = Paint()
+        ..color = Colors.white54
+        ..strokeWidth = detalheCompleto ? 1.4 : 0.9
+        ..style = PaintingStyle.stroke;
+      final difFill = Paint()
+        ..color = const Color(0xFFD97706).withValues(alpha: 0.34);
+      final difMark = Paint()
+        ..color = Colors.amberAccent.withValues(alpha: 0.9)
+        ..strokeWidth = detalheCompleto ? 1.3 : 0.9
+        ..style = PaintingStyle.stroke;
+
+      for (final entry in terrenos.entries) {
+        final p = entry.key;
+        if (p.x < 0 || p.x >= largura || p.y < 0 || p.y >= altura) continue;
+        final rect = Rect.fromLTWH(p.x * cellW, p.y * cellH, cellW, cellH);
+        if (entry.value == TipoTerreno.obstaculo) {
+          canvas.drawRect(rect, obstFill);
+          if (minDim >= 8) {
+            final pad = minDim * 0.28;
+            canvas.drawLine(
+              Offset(rect.left + pad, rect.top + pad),
+              Offset(rect.right - pad, rect.bottom - pad),
+              obstMark,
+            );
+            canvas.drawLine(
+              Offset(rect.right - pad, rect.top + pad),
+              Offset(rect.left + pad, rect.bottom - pad),
+              obstMark,
+            );
+          }
+        } else if (entry.value == TipoTerreno.dificil) {
+          canvas.drawRect(rect, difFill);
+          if (detalheCompleto && minDim >= 10) {
+            final iconSize = minDim * 0.24;
+            final topRight = Offset(rect.right - 3, rect.top + 3);
+            final path = Path()
+              ..moveTo(topRight.dx - iconSize, topRight.dy + iconSize)
+              ..lineTo(topRight.dx - iconSize * 0.5, topRight.dy)
+              ..lineTo(topRight.dx, topRight.dy + iconSize)
+              ..close();
+            canvas.drawPath(path, difMark);
+          }
+        }
+      }
+    }
+
+    final paint = Paint()
+      ..color = Colors.white.withValues(
+        alpha: detalheCompleto
+            ? opacidade.clamp(0.1, 1.0)
+            : (opacidade * 0.4).clamp(0.05, 0.5),
+      )
+      ..strokeWidth = detalheCompleto ? 1.0 : 0.8
+      ..style = PaintingStyle.stroke;
 
     for (int x = 0; x <= largura; x++) {
       canvas.drawLine(
@@ -678,6 +1007,9 @@ class _MiniaturaGridPainter extends CustomPainter {
   bool shouldRepaint(covariant _MiniaturaGridPainter oldDelegate) {
     return oldDelegate.largura != largura ||
         oldDelegate.altura != altura ||
-        oldDelegate.opacidade != opacidade;
+        oldDelegate.opacidade != opacidade ||
+        oldDelegate.detalheCompleto != detalheCompleto ||
+        !identical(oldDelegate.terrenos, terrenos) ||
+        !identical(oldDelegate.coresCelulas, coresCelulas);
   }
 }

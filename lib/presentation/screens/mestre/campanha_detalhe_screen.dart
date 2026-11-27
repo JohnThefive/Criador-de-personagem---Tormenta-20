@@ -46,22 +46,6 @@ class CampanhaDetalheScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _abrirConvidarJogador(BuildContext context) async {
-    final resultado =
-        await showDialog<({String jogador, String heroi})>(
-      context: context,
-      builder: (_) => const _DialogConvidarJogador(),
-    );
-
-    if (resultado != null && resultado.jogador.isNotEmpty) {
-      cubit.convidarJogadorCampanha(
-        campanhaId: campanhaId,
-        nomeJogador: resultado.jogador,
-        nomePersonagem: resultado.heroi,
-      );
-    }
-  }
-
   Future<void> _abrirEnviarMapa(
     BuildContext context,
     CampanhaMestre campanha,
@@ -178,9 +162,7 @@ class CampanhaDetalheScreen extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                campanha.jogadoresConvidados.isEmpty
-                    ? 'Escolha um mapa da campanha para abrir a Mesa de Jogo.'
-                    : '${campanha.jogadoresConvidados.length} jogador(es) convidado(s) serão vinculados à sessão.',
+                'Escolha um mapa da campanha para abrir a Mesa de Jogo.',
                 style: Theme.of(sheetCtx).textTheme.bodySmall?.copyWith(
                   color: Theme.of(sheetCtx).colorScheme.onSurfaceVariant,
                 ),
@@ -337,15 +319,6 @@ class CampanhaDetalheScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: 12),
                         ],
-                        _SecaoJogadoresCampanha(
-                          jogadores: campanha.jogadoresConvidados,
-                          onConvidar: () => _abrirConvidarJogador(context),
-                          onRemover: (id) => cubit.removerJogadorCampanha(
-                            campanhaId: campanha.id,
-                            characterId: id,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
                         _SecaoMapasCampanha(
                           mapas: campanha.mapas,
                           onEnviarMapa: () =>
@@ -633,87 +606,6 @@ class _AventuraCard extends StatelessWidget {
   }
 }
 
-class _SecaoJogadoresCampanha extends StatelessWidget {
-  final List<ElencoSessaoEntry> jogadores;
-  final VoidCallback onConvidar;
-  final ValueChanged<String> onRemover;
-
-  const _SecaoJogadoresCampanha({
-    required this.jogadores,
-    required this.onConvidar,
-    required this.onRemover,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Card(
-      elevation: 0,
-      color: colorScheme.surfaceContainer,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.5),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.group_outlined, color: colorScheme.primary),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Jogadores convidados (${jogadores.length})',
-                    style: textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                TextButton.icon(
-                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                  onPressed: onConvidar,
-                  icon: const Icon(Icons.person_add_alt_1, size: 18),
-                  label: const Text('Convidar'),
-                ),
-              ],
-            ),
-            if (jogadores.isEmpty)
-              Text(
-                'Nenhum jogador convidado ainda. Eles entram automaticamente nas sessões desta campanha.',
-                style: textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              )
-            else
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: jogadores
-                    .map(
-                      (j) => InputChip(
-                        label: Text(
-                          j.nomePersonagem == j.nomeJogador
-                              ? j.nomeJogador
-                              : '${j.nomeJogador} (${j.nomePersonagem})',
-                        ),
-                        onDeleted: () => onRemover(j.characterId),
-                      ),
-                    )
-                    .toList(),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _SecaoMapasCampanha extends StatelessWidget {
   final List<MapaBatalhaMestre> mapas;
   final VoidCallback onEnviarMapa;
@@ -788,78 +680,4 @@ class _SecaoMapasCampanha extends StatelessWidget {
     );
   }
 }
-
-class _DialogConvidarJogador extends StatefulWidget {
-  const _DialogConvidarJogador();
-
-  @override
-  State<_DialogConvidarJogador> createState() => _DialogConvidarJogadorState();
-}
-
-class _DialogConvidarJogadorState extends State<_DialogConvidarJogador> {
-  final _jogadorCtrl = TextEditingController();
-  final _heroiCtrl = TextEditingController();
-
-  @override
-  void dispose() {
-    _jogadorCtrl.dispose();
-    _heroiCtrl.dispose();
-    super.dispose();
-  }
-
-  void _confirmar() {
-    final jogador = _jogadorCtrl.text.trim();
-    if (jogador.isEmpty) return;
-    Navigator.of(context).pop((
-      jogador: jogador,
-      heroi: _heroiCtrl.text.trim(),
-    ));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Convidar jogador'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _jogadorCtrl,
-            autofocus: true,
-            textCapitalization: TextCapitalization.words,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-              labelText: 'Nome do jogador *',
-              hintText: 'Ex: Lucas',
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _heroiCtrl,
-            textCapitalization: TextCapitalization.words,
-            textInputAction: TextInputAction.done,
-            decoration: const InputDecoration(
-              labelText: 'Nome do personagem (opcional)',
-              hintText: 'Ex: Valeros',
-            ),
-            onSubmitted: (_) => _confirmar(),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancelar'),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-          onPressed: _confirmar,
-          child: const Text('Convidar'),
-        ),
-      ],
-    );
-  }
-}
-
 

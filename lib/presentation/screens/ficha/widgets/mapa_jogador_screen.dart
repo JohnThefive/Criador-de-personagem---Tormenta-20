@@ -12,11 +12,13 @@ import '../../../../domain/entities/mestre/modelos_mestre.dart';
 import '../../../../domain/services/combate_services/dice_roll_service.dart';
 import '../../../../domain/services/combate_services/movimento_engine.dart';
 import '../../../../domain/services/data_services/call_magias.dart';
+import '../../../../domain/services/ficha_services/calculo_ficha_service.dart';
 import '../../../../domain/services/habilidades_services/geometria_grid.dart';
 import '../../../controllers/ficha_controller/ficha_cubit.dart';
 import '../../../controllers/ficha_controller/sessao_jogador_cubit.dart';
 import '../../../controllers/ficha_controller/sessao_jogador_state.dart';
 import '../../../widgets/app_safe_scaffold.dart';
+import 'dialogo_rolagem_dado.dart';
 
 /// Visão em tela cheia do mapa da mesa enviada pelo Mestre para o Jogador.
 class MapaJogadorScreen extends StatelessWidget {
@@ -89,6 +91,9 @@ class MapaMesaJogadorWidget extends StatefulWidget {
   State<MapaMesaJogadorWidget> createState() => _MapaMesaJogadorWidgetState();
 }
 
+/// Abas da hotbar tática VTT na base do mapa do jogador.
+enum _AbaHotbarVtt { nenhuma, ataques, magias, testes }
+
 class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
   static const GeometriaGrid _geometriaGrid = GeometriaGrid();
   static final RegExp _regexDadoDescricao = RegExp(
@@ -98,8 +103,9 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
 
   String? _tokenSelecionadoId;
 
-  // Modo Magia / Área de Efeito T20 no Mapa LAN
-  bool _modoMagiaAtivo = false;
+  // Aba ativa na hotbar VTT (Magia/Área, Ataques ou Testes)
+  _AbaHotbarVtt _abaAtiva = _AbaHotbarVtt.nenhuma;
+  bool get _modoMagiaAtivo => _abaAtiva == _AbaHotbarVtt.magias;
   Magia? _magiaSelecionada;
   TipoArea? _tipoAreaEscolhida = TipoArea.esfera;
   double _tamanhoAreaMetros = 6.0;
@@ -419,6 +425,12 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
     final rotuloArea = tipo != null
         ? '${tipo.name.toUpperCase()} ${_tamanhoAreaMetros.toStringAsFixed(1)}m'
         : 'Alvo Único';
+    final ehAcaoMovimento =
+        _magiaSelecionada?.execucao.tipo.toLowerCase().contains('movimento') ??
+        false;
+    final temResistencia = _magiaSelecionada?.resistencia != null;
+    final aplicarAuto =
+        _ehCuraMagia || (_magiaSelecionada != null && !temResistencia);
 
     await sessaoCubit.enviarLancamentoMagiaLan(
       magiaNome: nomeMagia,
@@ -428,13 +440,15 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
       ehCura: _ehCuraMagia,
       alvosIds: alvosAfetados.map((t) => t.id).toList(),
       rotuloArea: rotuloArea,
+      ehAcaoMovimento: ehAcaoMovimento,
+      aplicarAutomatico: aplicarAuto,
     );
     await sessaoCubit.sincronizarPersonagemAtual(fichaCubit.state);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          '✨ $nomeMagia enviada ao Mestre (${rolagem.decomposicao} • $_pmEscolhido PM)!',
+          '✨ $nomeMagia (${rolagem.decomposicao} • $_pmEscolhido PM)${aplicarAuto ? " aplicada!" : " enviada ao Mestre!"}',
         ),
         backgroundColor: const Color(0xFF1D4ED8),
       ),
@@ -490,8 +504,14 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
       (FichaCubit c) => (
         id: c.personagem.id,
         deslocamento: c.personagem.deslocamentoEfetivoMetros.toDouble(),
+        pvAtual: c.personagem.pvAtual,
+        pvTotal: c.personagem.pvTotal,
         pmAtual: c.personagem.pmAtual,
+        pmTotal: c.personagem.pmTotal,
+        defesa: c.personagem.defesaFinal,
         magiasIds: c.personagem.magiasConhecidas,
+        iniciativa: c.personagem.getValorPericia('INICIATIVA'),
+        armasCount: c.personagem.armas.length,
       ),
     );
     final meuCharId = personagem.id;
@@ -521,6 +541,26 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
           color: const Color(0xFF0F172A),
           child: Column(
             children: [
+              if (!widget.compacto)
+                _buildHudTopoVtt(
+                  context,
+                  snap,
+                  meuCharId,
+                  pvAtual: personagem.pvAtual,
+                  pvTotal: personagem.pvTotal,
+                  pmAtual: personagem.pmAtual,
+                  pmTotal: personagem.pmTotal,
+                  defesa: personagem.defesa,
+                ),
+              if (!widget.compacto && snap.logCombateRecente.isNotEmpty)
+                _buildFaixaLogCombateVtt(context, snap.logCombateRecente),
+              if (snap.aguardandoIniciativaJogadores)
+                _buildBannerIniciativaJogador(
+                  context,
+                  snap,
+                  meuCharId,
+                  personagem.iniciativa,
+                ),
               if (movendoProprio)
                 Container(
                   width: double.infinity,
@@ -553,12 +593,6 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                     ],
                   ),
                 ),
-              if (!widget.compacto)
-                _buildBarraModoMagiaTopo(
-                  snap,
-                  meuCharId,
-                  personagem.pmAtual,
-                ),
               Expanded(
                 child: InteractiveViewer(
                   minScale: widget.compacto ? 0.35 : 0.5,
@@ -576,7 +610,7 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                   ),
                 ),
               ),
-              if (!widget.compacto && _modoMagiaAtivo)
+              if (!widget.compacto && _abaAtiva == _AbaHotbarVtt.magias)
                 _buildPainelMagiaLan(
                   snap,
                   meuCharId,
@@ -584,11 +618,22 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                   personagem.magiasIds,
                   previewMagia.tokensAfetados,
                 )
+              else if (!widget.compacto && _abaAtiva == _AbaHotbarVtt.ataques)
+                _buildPainelAtaquesVtt(context, snap, meuCharId)
+              else if (!widget.compacto && _abaAtiva == _AbaHotbarVtt.testes)
+                _buildPainelTestesVtt(context)
               else
                 _buildBarraTokenSelecionado(
                   snap,
                   meuCharId,
                   personagem.deslocamento,
+                ),
+              if (!widget.compacto)
+                _buildHotbarVtt(
+                  snap,
+                  meuCharId,
+                  movendoProprio: movendoProprio,
+                  armasCount: personagem.armasCount,
                 ),
             ],
           ),
@@ -597,44 +642,766 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
     );
   }
 
-  Widget _buildBarraModoMagiaTopo(
+  Widget _buildBannerIniciativaJogador(
+    BuildContext context,
     SnapshotMesa snap,
     String meuCharId,
-    int pmAtual,
+    int modIniciativa,
   ) {
+    final meuToken = snap.tokensVisiveis
+        .where((t) => t.id == meuCharId)
+        .firstOrNull;
+    if (meuToken == null) return const SizedBox.shrink();
+
+    final jaRolou = meuToken.iniciativa != null;
+    final surpreendido = meuToken.condicoes.any(
+      (c) => c.toLowerCase() == 'surpreendido',
+    );
+    final modTexto = modIniciativa >= 0 ? '+$modIniciativa' : '$modIniciativa';
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      color: const Color(0xFF1E293B),
+      key: const Key('banner_iniciativa_jogador_lan'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      color: const Color(0xFF451A03),
       child: Row(
         children: [
+          const Icon(Icons.casino_outlined, color: Colors.amberAccent, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              jaRolou
+                  ? 'Iniciativa enviada: ${meuToken.iniciativa}${surpreendido ? " • Surpreendido (perde 1ª rodada)" : ""}'
+                  : 'Combate iniciado!${surpreendido ? " Você está Surpreendido (perde 1ª rodada)." : " Role sua iniciativa."}',
+              style: const TextStyle(
+                color: Colors.amberAccent,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          if (!jaRolou) ...[
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              key: const Key('btn_jogador_rolar_iniciativa_lan'),
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.amber,
+                foregroundColor: Colors.black,
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.casino, size: 15),
+              label: Text(
+                'Rolar ($modTexto)',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              onPressed: () async {
+                final res = await context
+                    .read<SessaoJogadorCubit>()
+                    .enviarMinhaIniciativa();
+                if (res != null && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Iniciativa: 1d20 (${res.d20}) $modTexto = ${res.total}',
+                      ),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHudTopoVtt(
+    BuildContext context,
+    SnapshotMesa snap,
+    String meuCharId, {
+    required int pvAtual,
+    required int pvTotal,
+    required int pmAtual,
+    required int pmTotal,
+    required int defesa,
+  }) {
+    final meuToken = snap.tokensVisiveis
+        .where((t) => t.id == meuCharId)
+        .firstOrNull;
+    final tokenTurno = snap.tokenTurnoAtualId == null
+        ? null
+        : snap.tokensVisiveis
+              .where((t) => t.id == snap.tokenTurnoAtualId)
+              .firstOrNull;
+    final ehMinhaVez =
+        snap.tokenTurnoAtualId != null && snap.tokenTurnoAtualId == meuCharId;
+
+    return Container(
+      key: const Key('hud_topo_vtt_jogador'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: const BoxDecoration(
+        color: Color(0xFF1E293B),
+        border: Border(bottom: BorderSide(color: Colors.white12)),
+      ),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          _pilulaHudVtt(
+            'PV $pvAtual/$pvTotal',
+            corFundo: const Color(0xFF7F1D1D),
+            corTexto: const Color(0xFFFECACA),
+          ),
+          _pilulaHudVtt(
+            'PM $pmAtual/$pmTotal',
+            corFundo: const Color(0xFF1E3A8A),
+            corTexto: const Color(0xFFBFDBFE),
+          ),
+          _pilulaHudVtt(
+            'DEF $defesa',
+            corFundo: const Color(0xFF334155),
+            corTexto: Colors.white,
+          ),
+          if (ehMinhaVez) ...[
+            _pilulaHudVtt(
+              '★ SUA VEZ',
+              corFundo: const Color(0xFF14532D),
+              corTexto: const Color(0xFF86EFAC),
+            ),
+            _pilulaHudVtt(
+              'Padrão ${snap.acoesPadraoRestantes}',
+              corFundo: snap.acoesPadraoRestantes > 0
+                  ? const Color(0xFF9A3412)
+                  : const Color(0xFF334155),
+              corTexto: snap.acoesPadraoRestantes > 0
+                  ? Colors.amberAccent
+                  : Colors.white54,
+            ),
+            _pilulaHudVtt(
+              'Mov ${snap.acoesMovimentoRestantes}',
+              corFundo: snap.acoesMovimentoRestantes > 0
+                  ? const Color(0xFF075985)
+                  : const Color(0xFF334155),
+              corTexto: snap.acoesMovimentoRestantes > 0
+                  ? Colors.cyanAccent
+                  : Colors.white54,
+            ),
+            InkWell(
+              key: const Key('btn_vtt_passar_turno'),
+              borderRadius: BorderRadius.circular(8),
+              onTap: () =>
+                  context.read<SessaoJogadorCubit>().passarMeuTurno(),
+              child: _pilulaHudVtt(
+                'Passar ⏭',
+                corFundo: const Color(0xFF15803D),
+                corTexto: Colors.white,
+              ),
+            ),
+          ] else if (tokenTurno != null)
+            _pilulaHudVtt(
+              'Turno: ${tokenTurno.nome}',
+              corFundo: const Color(0xFF451A03),
+              corTexto: Colors.amberAccent,
+            ),
+          if (meuToken != null)
+            for (final cond in meuToken.condicoes)
+              _pilulaHudVtt(
+                cond,
+                corFundo: const Color(0xFF581C87),
+                corTexto: const Color(0xFFE9D5FF),
+              ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFaixaLogCombateVtt(BuildContext context, List<String> logs) {
+    return InkWell(
+      key: const Key('faixa_log_combate_vtt'),
+      onTap: () {
+        showModalBottomSheet<void>(
+          context: context,
+          backgroundColor: const Color(0xFF0F172A),
+          builder: (_) => SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Log de Combate da Mesa',
+                    style: TextStyle(
+                      color: Colors.amberAccent,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  for (final linha in logs.reversed)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        linha,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        color: const Color(0xFF0B1120),
+        child: Row(
+          children: [
+            const Icon(Icons.history_rounded, size: 13, color: Colors.amberAccent),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                logs.last,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Color(0xFFE2E8F0),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pilulaHudVtt(
+    String texto, {
+    required Color corFundo,
+    required Color corTexto,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: corFundo,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        texto,
+        style: TextStyle(
+          color: corTexto,
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHotbarVtt(
+    SnapshotMesa snap,
+    String meuCharId, {
+    required bool movendoProprio,
+    required int armasCount,
+  }) {
+    void alternarAba(_AbaHotbarVtt aba) {
+      final estavaEmMagia = _abaAtiva == _AbaHotbarVtt.magias;
+      setState(() {
+        _abaAtiva = _abaAtiva == aba ? _AbaHotbarVtt.nenhuma : aba;
+        if (_abaAtiva == _AbaHotbarVtt.magias) {
+          _tokenSelecionadoId = null;
+        }
+      });
+      if (estavaEmMagia || _abaAtiva == _AbaHotbarVtt.magias) {
+        _sincronizarAreaNaLan(snap, meuCharId);
+      }
+    }
+
+    return Container(
+      key: const Key('hotbar_vtt_jogador'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: const BoxDecoration(
+        color: Color(0xFF0B1120),
+        border: Border(top: BorderSide(color: Colors.white12)),
+      ),
+      child: Row(
+        children: [
+          _botaoHotbarVtt(
+            key: const Key('btn_vtt_mover_jogador'),
+            icone: Icons.open_with_rounded,
+            rotulo: 'Mover',
+            ativo: movendoProprio,
+            corAtiva: const Color(0xFF2563EB),
+            onTap: () {
+              final estavaEmMagia = _abaAtiva == _AbaHotbarVtt.magias;
+              setState(() {
+                _abaAtiva = _AbaHotbarVtt.nenhuma;
+                _tokenSelecionadoId = movendoProprio ? null : meuCharId;
+              });
+              if (estavaEmMagia) _sincronizarAreaNaLan(snap, meuCharId);
+            },
+          ),
+          const SizedBox(width: 6),
+          _botaoHotbarVtt(
+            key: const Key('btn_vtt_ataques_jogador'),
+            icone: Icons.sports_martial_arts_rounded,
+            rotulo: armasCount > 0 ? 'Ataques ($armasCount)' : 'Ataques',
+            ativo: _abaAtiva == _AbaHotbarVtt.ataques,
+            corAtiva: const Color(0xFFB91C1C),
+            onTap: () => alternarAba(_AbaHotbarVtt.ataques),
+          ),
+          const SizedBox(width: 6),
+          _botaoHotbarVtt(
+            key: const Key('btn_toggle_modo_magia_lan_jogador'),
+            icone: _modoMagiaAtivo ? Icons.close : Icons.auto_awesome,
+            rotulo: 'Magias',
+            ativo: _abaAtiva == _AbaHotbarVtt.magias,
+            corAtiva: const Color(0xFF7C3AED),
+            onTap: () => alternarAba(_AbaHotbarVtt.magias),
+          ),
+          const SizedBox(width: 6),
+          _botaoHotbarVtt(
+            key: const Key('btn_vtt_testes_jogador'),
+            icone: Icons.casino_outlined,
+            rotulo: 'Testes',
+            ativo: _abaAtiva == _AbaHotbarVtt.testes,
+            corAtiva: const Color(0xFFD97706),
+            onTap: () => alternarAba(_AbaHotbarVtt.testes),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _botaoHotbarVtt({
+    required Key key,
+    required IconData icone,
+    required String rotulo,
+    required bool ativo,
+    required Color corAtiva,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: Material(
+        color: ativo ? corAtiva : const Color(0xFF1E293B),
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          key: key,
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icone,
+                  size: 18,
+                  color: ativo ? Colors.white : Colors.white70,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  rotulo,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: ativo ? Colors.white : Colors.white70,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPainelAtaquesVtt(
+    BuildContext context,
+    SnapshotMesa snap,
+    String meuCharId,
+  ) {
+    final personagem = context.read<FichaCubit>().personagem;
+    final meuToken = snap.tokensVisiveis
+        .where((t) => t.id == meuCharId)
+        .firstOrNull;
+    final inimigosVisiveis = snap.tokensVisiveis
+        .where(
+          (t) =>
+              t.id != meuCharId &&
+              !t.ehHeroi &&
+              snap.celulasReveladas.contains(t.posicao),
+        )
+        .toList();
+    final alvoSelecionado =
+        (_tokenSelecionadoId != null && _tokenSelecionadoId != meuCharId)
+        ? snap.tokensVisiveis
+              .where((t) => t.id == _tokenSelecionadoId)
+              .firstOrNull
+        : null;
+    final emCombate = snap.tokenTurnoAtualId != null;
+    final ehMinhaVez = !emCombate || snap.tokenTurnoAtualId == meuCharId;
+    final podeAgirPadrao = !emCombate || (ehMinhaVez && snap.acoesPadraoRestantes > 0);
+    final motivoBloqueio = !ehMinhaVez
+        ? 'Aguarde seu turno para atacar.'
+        : (emCombate && snap.acoesPadraoRestantes <= 0)
+        ? 'Ação Padrão já utilizada neste turno.'
+        : null;
+
+    return Container(
+      key: const Key('painel_ataques_vtt_jogador'),
+      constraints: const BoxConstraints(maxHeight: 250),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+      decoration: const BoxDecoration(
+        color: Color(0xFF1E293B),
+        border: Border(top: BorderSide(color: Colors.white24)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (motivoBloqueio != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                '⏳ $motivoBloqueio',
+                style: const TextStyle(
+                  color: Colors.orangeAccent,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          if (inimigosVisiveis.isNotEmpty) ...[
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text(
+                  'Alvo:',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                for (final ini in inimigosVisiveis)
+                  _chipEscuroVtt(
+                    key: Key('chip_vtt_alvo_${ini.id}'),
+                    texto: meuToken != null
+                        ? '${ini.nome} (${meuToken.posicao.distanciaMetrosAreas(ini.posicao, tamanhoEsta: meuToken.tamanhoQuadrados, tamanhoOutra: ini.tamanhoQuadrados).toStringAsFixed(1)}m)'
+                        : ini.nome,
+                    selecionado: alvoSelecionado?.id == ini.id,
+                    corSelecionada: const Color(0xFFB91C1C),
+                    onSelected: (_) => setState(() {
+                      _tokenSelecionadoId =
+                          _tokenSelecionadoId == ini.id ? null : ini.id;
+                    }),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+          ] else
+            Row(
+              children: [
+                const Icon(
+                  Icons.gps_fixed_rounded,
+                  size: 14,
+                  color: Colors.amberAccent,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    alvoSelecionado != null
+                        ? 'Alvo selecionado: ${alvoSelecionado.nome}'
+                        : 'Toque em um inimigo no mapa para mirar',
+                    style: const TextStyle(
+                      color: Colors.amberAccent,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          if (personagem.armas.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'Nenhuma arma equipada na ficha. Adicione armas na aba Inventário.',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            )
+          else
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: personagem.armas.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 6),
+                itemBuilder: (ctx, i) {
+                  final arma = personagem.armas[i];
+                  final prev = CalculoFichaService.prepararPreviewAtaqueArma(
+                    personagem,
+                    arma,
+                  );
+                  final modAtq = prev.bonusAtaqueFinal >= 0
+                      ? '+${prev.bonusAtaqueFinal}'
+                      : '${prev.bonusAtaqueFinal}';
+                  return Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F172A),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.white12),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                arma.nome,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12.5,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                'Atq $modAtq • ${prev.formulaDanoCompleta} (${prev.criticoFormatado}) • ${arma.alcance}',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 11,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.icon(
+                          key: Key('btn_vtt_atacar_${arma.key}_$i'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFFB91C1C),
+                            foregroundColor: Colors.white,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(Icons.casino, size: 14),
+                          label: const Text(
+                            'Atacar',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          onPressed: !podeAgirPadrao
+                              ? null
+                              : () async {
+                                  final atq = _roller.rolarD20(
+                                    modificador: prev.bonusAtaqueFinal,
+                                    nomeModificador: arma.nome,
+                                  );
+                                  final critico = atq.d20 >= prev.margemAmeaca;
+                                  final dano = _roller.rolarDano(
+                                    expressaoDano: prev.formulaDanoCompleta,
+                                    ehCritico: critico,
+                                    multiplicadorCritico:
+                                        prev.multiplicadorCritico,
+                                  );
+                                  final alvosIds = alvoSelecionado != null
+                                      ? [alvoSelecionado.id]
+                                      : const <String>[];
+                                  await context
+                                      .read<SessaoJogadorCubit>()
+                                      .enviarAtaqueArmaLan(
+                                        armaNome: arma.nome,
+                                        d20: atq.d20,
+                                        totalAtaque: atq.total,
+                                        critico: critico,
+                                        expressaoDano: prev.formulaDanoCompleta,
+                                        valorDano: dano.total,
+                                        alvosIds: alvosIds,
+                                        ehCorpoACorpo: arma.ehCorpoACorpo,
+                                        tipoDano: arma.tipoDano.name,
+                                      );
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        '⚔️ ${arma.nome}: Atq ${atq.total} (d20=${atq.d20})${critico ? " • CRÍTICO ×${prev.multiplicadorCritico}!" : ""} • Dano ${dano.total}',
+                                      ),
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                },
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPainelTestesVtt(BuildContext context) {
+    final personagem = context.read<FichaCubit>().personagem;
+    const periciasCombate = <({String key, String rotulo})>[
+      (key: 'INICIATIVA', rotulo: 'Iniciativa'),
+      (key: 'PERCEPCAO', rotulo: 'Percepção'),
+      (key: 'FORTITUDE', rotulo: 'Fortitude'),
+      (key: 'REFLEXOS', rotulo: 'Reflexos'),
+      (key: 'VONTADE', rotulo: 'Vontade'),
+      (key: 'ACROBACIA', rotulo: 'Acrobacia'),
+      (key: 'ATLETISMO', rotulo: 'Atletismo'),
+      (key: 'FURTIVIDADE', rotulo: 'Furtividade'),
+    ];
+
+    return Container(
+      key: const Key('painel_testes_vtt_jogador'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+      decoration: const BoxDecoration(
+        color: Color(0xFF1E293B),
+        border: Border(top: BorderSide(color: Colors.white24)),
+      ),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final item in periciasCombate)
+            Builder(
+              builder: (ctx) {
+                final mod = personagem.getValorPericia(item.key);
+                final modTxt = mod >= 0 ? '+$mod' : '$mod';
+                return ActionChip(
+                  key: Key('chip_vtt_teste_${item.key}'),
+                  backgroundColor: const Color(0xFF0F172A),
+                  side: const BorderSide(color: Colors.white24),
+                  visualDensity: VisualDensity.compact,
+                  label: Text(
+                    '${item.rotulo} $modTxt',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  onPressed: () => mostrarDialogoRolagemPericia(
+                    ctx,
+                    personagem: personagem,
+                    periciaKey: item.key,
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _chipEscuroVtt({
+    Key? key,
+    required String texto,
+    required bool selecionado,
+    required Color corSelecionada,
+    required ValueChanged<bool> onSelected,
+  }) {
+    return ChoiceChip(
+      key: key,
+      label: Text(
+        texto,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: selecionado ? Colors.white : const Color(0xFFE2E8F0),
+        ),
+      ),
+      selected: selecionado,
+      backgroundColor: const Color(0xFF0F172A),
+      selectedColor: corSelecionada,
+      checkmarkColor: Colors.white,
+      side: BorderSide(color: selecionado ? corSelecionada : Colors.white24),
+      visualDensity: VisualDensity.compact,
+      onSelected: onSelected,
+    );
+  }
+
+  Widget _buildStepperCompactoVtt({
+    required String rotulo,
+    required String valorTexto,
+    required Color corTexto,
+    required VoidCallback? onMinus,
+    required VoidCallback onPlus,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0F172A),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.white12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
           Text(
-            'PM Disponível: $pmAtual',
-            style: const TextStyle(
-              color: Colors.amberAccent,
+            rotulo,
+            style: TextStyle(
+              color: corTexto,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          IconButton(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+            icon: const Icon(
+              Icons.remove_circle_outline,
+              size: 16,
+              color: Colors.white70,
+            ),
+            onPressed: onMinus,
+          ),
+          Text(
+            valorTexto,
+            style: TextStyle(
+              color: corTexto,
               fontSize: 12,
               fontWeight: FontWeight.bold,
             ),
           ),
-          const Spacer(),
-          FilledButton.tonalIcon(
-            key: const Key('btn_toggle_modo_magia_lan_jogador'),
-            icon: Icon(
-              _modoMagiaAtivo ? Icons.close : Icons.auto_awesome,
+          IconButton(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+            icon: const Icon(
+              Icons.add_circle_outline,
               size: 16,
+              color: Colors.white70,
             ),
-            label: Text(
-              _modoMagiaAtivo ? 'Fechar Magia/Área' : '✨ Magia / Área T20',
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-            ),
-            onPressed: () {
-              setState(() {
-                _modoMagiaAtivo = !_modoMagiaAtivo;
-                if (_modoMagiaAtivo) {
-                  _tokenSelecionadoId = null;
-                }
-              });
-              _sincronizarAreaNaLan(snap, meuCharId);
-            },
+            onPressed: onPlus,
           ),
         ],
       ),
@@ -713,15 +1480,11 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
               runSpacing: 4,
               children: [
                 for (final f in formas)
-                  ChoiceChip(
+                  _chipEscuroVtt(
                     key: Key('chip_lan_forma_${f.tipo?.name ?? "alvo"}'),
-                    label: Text(
-                      f.rotulo,
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                    selected: _tipoAreaEscolhida == f.tipo,
-                    selectedColor: Colors.amber.shade800,
-                    visualDensity: VisualDensity.compact,
+                    texto: f.rotulo,
+                    selecionado: _tipoAreaEscolhida == f.tipo,
+                    corSelecionada: Colors.amber.shade800,
                     onSelected: (_) {
                       setState(() => _tipoAreaEscolhida = f.tipo);
                       _sincronizarAreaNaLan(snap, meuCharId);
@@ -736,19 +1499,15 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                 runSpacing: 4,
                 children: [
                   for (final m in tamanhos)
-                    ChoiceChip(
+                    _chipEscuroVtt(
                       key: Key(
                         'chip_lan_tam_${m == m.roundToDouble() ? "${m.toInt()}m" : "${m}m"}',
                       ),
-                      label: Text(
-                        m == m.roundToDouble()
-                            ? '${m.toInt()}m'
-                            : '${m.toStringAsFixed(1).replaceAll('.', ',')}m',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      selected: (_tamanhoAreaMetros - m).abs() < 0.01,
-                      selectedColor: Colors.indigo,
-                      visualDensity: VisualDensity.compact,
+                      texto: m == m.roundToDouble()
+                          ? '${m.toInt()}m'
+                          : '${m.toStringAsFixed(1).replaceAll('.', ',')}m',
+                      selecionado: (_tamanhoAreaMetros - m).abs() < 0.01,
+                      corSelecionada: Colors.indigo,
                       onSelected: (_) {
                         setState(() => _tamanhoAreaMetros = m);
                         _sincronizarAreaNaLan(snap, meuCharId);
@@ -764,159 +1523,121 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 for (final faces in [2, 4, 6, 8, 10, 12, 20, 100])
-                  ChoiceChip(
+                  _chipEscuroVtt(
                     key: Key('chip_lan_dado_d$faces'),
-                    label: Text(
-                      'd$faces',
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                    selected: _tipoDado == faces,
-                    selectedColor: Colors.indigo,
-                    visualDensity: VisualDensity.compact,
+                    texto: 'd$faces',
+                    selecionado: _tipoDado == faces,
+                    corSelecionada: Colors.indigo,
                     onSelected: (_) => setState(() => _tipoDado = faces),
                   ),
-                ChoiceChip(
-                  label: Text(
-                    _ehCuraMagia ? '💚 Cura' : '💥 Dano',
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                  selected: true,
-                  selectedColor: _ehCuraMagia
+                _chipEscuroVtt(
+                  texto: _ehCuraMagia ? '💚 Cura' : '💥 Dano',
+                  selecionado: true,
+                  corSelecionada: _ehCuraMagia
                       ? Colors.green.shade800
                       : Colors.red.shade900,
-                  visualDensity: VisualDensity.compact,
                   onSelected: (_) =>
                       setState(() => _ehCuraMagia = !_ehCuraMagia),
                 ),
               ],
             ),
-            Row(
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Text(
-                  'Dados:',
-                  style: TextStyle(color: Colors.white70, fontSize: 11.5),
-                ),
-                IconButton(
-                  icon: const Icon(
-                    Icons.remove_circle_outline,
-                    size: 18,
-                    color: Colors.white70,
-                  ),
-                  onPressed: _qtdDados > 1
+                _buildStepperCompactoVtt(
+                  rotulo: 'Dados:',
+                  valorTexto: '$_qtdDados',
+                  corTexto: Colors.white,
+                  onMinus: _qtdDados > 1
                       ? () => setState(() => _qtdDados--)
                       : null,
+                  onPlus: () => setState(() => _qtdDados++),
                 ),
-                Text(
-                  '$_qtdDados',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(
-                    Icons.add_circle_outline,
-                    size: 18,
-                    color: Colors.white70,
-                  ),
-                  onPressed: () => setState(() => _qtdDados++),
-                ),
-                const Text(
-                  'Mod:',
-                  style: TextStyle(color: Colors.white70, fontSize: 11.5),
-                ),
-                IconButton(
-                  icon: const Icon(
-                    Icons.remove_circle_outline,
-                    size: 18,
-                    color: Colors.white70,
-                  ),
-                  onPressed: () => setState(() => _modificadorDano--),
-                ),
-                Text(
-                  _modificadorDano >= 0
+                _buildStepperCompactoVtt(
+                  rotulo: 'Mod:',
+                  valorTexto: _modificadorDano >= 0
                       ? '+$_modificadorDano'
                       : '$_modificadorDano',
-                  style: const TextStyle(
-                    color: Colors.cyanAccent,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  corTexto: Colors.cyanAccent,
+                  onMinus: () => setState(() => _modificadorDano--),
+                  onPlus: () => setState(() => _modificadorDano++),
                 ),
-                IconButton(
-                  icon: const Icon(
-                    Icons.add_circle_outline,
-                    size: 18,
-                    color: Colors.white70,
-                  ),
-                  onPressed: () => setState(() => _modificadorDano++),
-                ),
-                const Spacer(),
-                const Text(
-                  'PM:',
-                  style: TextStyle(color: Colors.amberAccent, fontSize: 11.5),
-                ),
-                IconButton(
-                  icon: const Icon(
-                    Icons.remove_circle_outline,
-                    size: 18,
-                    color: Colors.white70,
-                  ),
-                  onPressed: _pmEscolhido > 1
+                _buildStepperCompactoVtt(
+                  rotulo: 'PM:',
+                  valorTexto: '$_pmEscolhido',
+                  corTexto: Colors.amberAccent,
+                  onMinus: _pmEscolhido > 1
                       ? () => setState(() => _pmEscolhido--)
                       : null,
-                ),
-                Text(
-                  '$_pmEscolhido',
-                  style: const TextStyle(
-                    color: Colors.amberAccent,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(
-                    Icons.add_circle_outline,
-                    size: 18,
-                    color: Colors.white70,
-                  ),
-                  onPressed: () => setState(() => _pmEscolhido++),
+                  onPlus: () => setState(() => _pmEscolhido++),
                 ),
               ],
             ),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    alvosAfetados.isEmpty
-                        ? 'Toque no mapa para mirar a área (0 alvos atingidos)'
-                        : '🎯 Atingidos (${alvosAfetados.length}): ${alvosAfetados.map((t) => t.nome).join(", ")}',
-                    style: const TextStyle(
-                      color: Colors.amberAccent,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
+            const SizedBox(height: 8),
+            Builder(
+              builder: (_) {
+                final emCombate = snap.tokenTurnoAtualId != null;
+                final ehMinhaVez =
+                    !emCombate || snap.tokenTurnoAtualId == meuCharId;
+                final ehAcaoMov =
+                    _magiaSelecionada?.execucao.tipo.toLowerCase().contains(
+                      'movimento',
+                    ) ??
+                    false;
+                final temAcao = !emCombate ||
+                    (ehMinhaVez &&
+                        (ehAcaoMov
+                            ? (snap.acoesMovimentoRestantes > 0 ||
+                                  snap.acoesPadraoRestantes > 0)
+                            : snap.acoesPadraoRestantes > 0));
+                final podeLancar = pmAtual >= _pmEscolhido && temAcao;
+
+                return Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        !ehMinhaVez
+                            ? '⏳ Aguarde seu turno para lançar.'
+                            : !temAcao
+                            ? '⏳ Sem ação disponível neste turno.'
+                            : alvosAfetados.isEmpty
+                            ? 'Toque no mapa para mirar a área (0 alvos atingidos)'
+                            : '🎯 Atingidos (${alvosAfetados.length}): ${alvosAfetados.map((t) => t.nome).join(", ")}',
+                        style: TextStyle(
+                          color: !temAcao
+                              ? Colors.orangeAccent
+                              : Colors.amberAccent,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  key: const Key('btn_lancar_magia_lan_jogador'),
-                  icon: const Icon(Icons.auto_awesome, size: 15),
-                  label: Text(
-                    'Lançar ($_expressaoDadosFormatada • $_pmEscolhido PM)',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.bold,
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      key: const Key('btn_lancar_magia_lan_jogador'),
+                      icon: const Icon(Icons.auto_awesome, size: 15),
+                      label: Text(
+                        'Lançar ($_expressaoDadosFormatada • $_pmEscolhido PM)',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      onPressed: podeLancar
+                          ? () => _rolarELancarMagiaNaLan(
+                              snap,
+                              meuCharId,
+                              alvosAfetados,
+                            )
+                          : null,
                     ),
-                  ),
-                  onPressed: pmAtual >= _pmEscolhido
-                      ? () => _rolarELancarMagiaNaLan(
-                          snap,
-                          meuCharId,
-                          alvosAfetados,
-                        )
-                      : null,
-                ),
-              ],
+                  ],
+                );
+              },
             ),
           ],
         ),
@@ -932,81 +1653,97 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
     Set<Posicao2D> celulasAreaLocal,
     VerticeGrid? centroVerticeLocal,
   ) {
-    final double cellSize = widget.compacto ? 26 : 40;
-    final larguraPx = snap.largura * cellSize;
-    final alturaPx = snap.altura * cellSize;
+    final largura = math.max(1, snap.largura);
+    final altura = math.max(1, snap.altura);
 
-    return Container(
-      width: larguraPx,
-      height: alturaPx,
-      decoration: BoxDecoration(
-        color: _corFundoMapa(snap.presetFundo),
-        border: Border.all(color: Colors.white24),
-      ),
-      child: Stack(
-        children: [
-          // Grade, Terrenos, Alcance, Áreas de Efeito e Fog of War em um único CustomPaint + RepaintBoundary
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapUp: (details) => _aoTocarGrade(
-                details.localPosition,
-                cellSize,
-                snap,
-                meuCharId,
-                alcancaveis,
-              ),
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  key: const ValueKey('mapa_jogador_grid_canvas'),
-                  size: Size(larguraPx, alturaPx),
-                  painter: MapaJogadorGridPainter(
-                    snapshot: snap,
-                    celulasAlcancaveis: alcancaveis,
-                    custosMovimento: custos,
-                    celulasAreaLocal: celulasAreaLocal,
-                    centroVerticeLocal: centroVerticeLocal,
-                    compacto: widget.compacto,
-                  ),
-                ),
-              ),
+    return AspectRatio(
+      aspectRatio: largura / altura,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final larguraPx = constraints.maxWidth;
+          final alturaPx = constraints.maxHeight;
+          final cellSize = larguraPx / largura;
+
+          return Container(
+            decoration: BoxDecoration(
+              color: _corFundoMapa(snap.presetFundo),
             ),
-          ),
-          // Tokens visíveis ao jogador
-          for (final tok in snap.tokensVisiveis)
-            if (tok.ehHeroi || snap.celulasReveladas.contains(tok.posicao))
-              Positioned(
-                left: tok.posicao.x * cellSize,
-                top: tok.posicao.y * cellSize,
-                width: tok.tamanhoQuadrados * cellSize,
-                height: tok.tamanhoQuadrados * cellSize,
-                child: GestureDetector(
-                  onTap: () {
-                    if (_modoMagiaAtivo) {
-                      setState(() {
-                        _pontoAlvoArea = tok.posicao;
-                        _verticeAlvoArea = VerticeGrid(
-                          tok.posicao.x.clamp(1, math.max(1, snap.largura - 1)),
-                          tok.posicao.y.clamp(1, math.max(1, snap.altura - 1)),
-                        );
-                      });
-                      _sincronizarAreaNaLan(snap, meuCharId);
-                    } else {
-                      setState(() {
-                        _tokenSelecionadoId =
-                            _tokenSelecionadoId == tok.id ? null : tok.id;
-                      });
-                    }
-                  },
-                  child: _buildToken(
-                    tok,
-                    ehMeu: tok.id == meuCharId,
-                    ehTurno: tok.id == snap.tokenTurnoAtualId,
-                    selecionado: tok.id == _tokenSelecionadoId,
+            foregroundDecoration: BoxDecoration(
+              border: Border.all(color: Colors.white24),
+            ),
+            child: Stack(
+              children: [
+                // Grade, Terrenos, Alcance, Áreas de Efeito e Fog of War em um único CustomPaint + RepaintBoundary
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (details) => _aoTocarGrade(
+                      details.localPosition,
+                      cellSize,
+                      snap,
+                      meuCharId,
+                      alcancaveis,
+                    ),
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        key: const ValueKey('mapa_jogador_grid_canvas'),
+                        size: Size(larguraPx, alturaPx),
+                        painter: MapaJogadorGridPainter(
+                          snapshot: snap,
+                          celulasAlcancaveis: alcancaveis,
+                          custosMovimento: custos,
+                          celulasAreaLocal: celulasAreaLocal,
+                          centroVerticeLocal: centroVerticeLocal,
+                          compacto: widget.compacto,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-        ],
+                // Tokens visíveis ao jogador
+                for (final tok in snap.tokensVisiveis)
+                  if (tok.ehHeroi || snap.celulasReveladas.contains(tok.posicao))
+                    Positioned(
+                      left: tok.posicao.x * cellSize,
+                      top: tok.posicao.y * cellSize,
+                      width: tok.tamanhoQuadrados * cellSize,
+                      height: tok.tamanhoQuadrados * cellSize,
+                      child: GestureDetector(
+                        onTap: () {
+                          if (_modoMagiaAtivo) {
+                            setState(() {
+                              _pontoAlvoArea = tok.posicao;
+                              _verticeAlvoArea = VerticeGrid(
+                                tok.posicao.x.clamp(
+                                  1,
+                                  math.max(1, snap.largura - 1),
+                                ),
+                                tok.posicao.y.clamp(
+                                  1,
+                                  math.max(1, snap.altura - 1),
+                                ),
+                              );
+                            });
+                            _sincronizarAreaNaLan(snap, meuCharId);
+                          } else {
+                            setState(() {
+                              _tokenSelecionadoId =
+                                  _tokenSelecionadoId == tok.id ? null : tok.id;
+                            });
+                          }
+                        },
+                        child: _buildToken(
+                          tok,
+                          ehMeu: tok.id == meuCharId,
+                          ehTurno: tok.id == snap.tokenTurnoAtualId,
+                          selecionado: tok.id == _tokenSelecionadoId,
+                        ),
+                      ),
+                    ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -1196,6 +1933,22 @@ class MapaJogadorGridPainter extends CustomPainter {
     final cellW = size.width / largura;
     final cellH = size.height / altura;
     final reveladas = snapshot.celulasReveladas;
+
+    // 0. Cores customizadas de blocos revelados
+    if (snapshot.coresCelulas.isNotEmpty) {
+      final corPaint = Paint()..style = PaintingStyle.fill;
+      for (final entry in snapshot.coresCelulas.entries) {
+        final pos = entry.key;
+        if (!_dentroLimites(pos, largura, altura) || !reveladas.contains(pos)) {
+          continue;
+        }
+        corPaint.color = Color(entry.value).withValues(alpha: 0.72);
+        canvas.drawRect(
+          Rect.fromLTWH(pos.x * cellW, pos.y * cellH, cellW, cellH),
+          corPaint,
+        );
+      }
+    }
 
     // 1. Terrenos revelados
     if (snapshot.terrenos.isNotEmpty) {

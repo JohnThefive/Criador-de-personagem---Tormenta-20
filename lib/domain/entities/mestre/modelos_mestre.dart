@@ -309,6 +309,7 @@ class TokenNoMapa {
     int? defesa,
     int? tamanhoQuadrados,
     int? iniciativa,
+    bool limparIniciativa = false,
     List<String>? condicoes,
     String? retrato,
     double? deslocamentoMetros,
@@ -329,7 +330,7 @@ class TokenNoMapa {
       pmMax: pmMax ?? this.pmMax,
       defesa: defesa ?? this.defesa,
       tamanhoQuadrados: tamanhoQuadrados ?? this.tamanhoQuadrados,
-      iniciativa: iniciativa ?? this.iniciativa,
+      iniciativa: limparIniciativa ? null : (iniciativa ?? this.iniciativa),
       condicoes: condicoes ?? this.condicoes,
       retrato: retrato ?? this.retrato,
       deslocamentoMetros: deslocamentoMetros ?? this.deslocamentoMetros,
@@ -437,10 +438,15 @@ class MapaBatalhaMestre {
   final String notas;
   final DateTime criadoEm;
   final Map<Posicao2D, TipoTerreno> terrenos;
+  final Map<Posicao2D, int> coresCelulas;
   final Set<Posicao2D> celulasReveladas;
   final List<TokenNoMapa> tokens;
   final int rodadaCombate;
   final String? tokenTurnoAtualId;
+  final bool aguardandoIniciativaJogadores;
+  final int acoesPadraoRestantes;
+  final int acoesMovimentoRestantes;
+  final List<String> logCombateRecente;
 
   MapaBatalhaMestre({
     required this.id,
@@ -459,10 +465,15 @@ class MapaBatalhaMestre {
     this.notas = '',
     DateTime? criadoEm,
     this.terrenos = const {},
+    this.coresCelulas = const {},
     this.celulasReveladas = const {},
     this.tokens = const [],
     this.rodadaCombate = 1,
     this.tokenTurnoAtualId,
+    this.aguardandoIniciativaJogadores = false,
+    this.acoesPadraoRestantes = 1,
+    this.acoesMovimentoRestantes = 1,
+    this.logCombateRecente = const [],
   }) : criadoEm = criadoEm ?? DateTime.now();
 
   GridMapa get comoGridMapa => GridMapa(
@@ -488,11 +499,16 @@ class MapaBatalhaMestre {
     String? notas,
     DateTime? criadoEm,
     Map<Posicao2D, TipoTerreno>? terrenos,
+    Map<Posicao2D, int>? coresCelulas,
     Set<Posicao2D>? celulasReveladas,
     List<TokenNoMapa>? tokens,
     int? rodadaCombate,
     String? tokenTurnoAtualId,
     bool limparTurnoAtual = false,
+    bool? aguardandoIniciativaJogadores,
+    int? acoesPadraoRestantes,
+    int? acoesMovimentoRestantes,
+    List<String>? logCombateRecente,
   }) {
     return MapaBatalhaMestre(
       id: id,
@@ -513,12 +529,19 @@ class MapaBatalhaMestre {
       notas: notas ?? this.notas,
       criadoEm: criadoEm ?? this.criadoEm,
       terrenos: terrenos ?? this.terrenos,
+      coresCelulas: coresCelulas ?? this.coresCelulas,
       celulasReveladas: celulasReveladas ?? this.celulasReveladas,
       tokens: tokens ?? this.tokens,
       rodadaCombate: rodadaCombate ?? this.rodadaCombate,
       tokenTurnoAtualId: limparTurnoAtual
           ? null
           : (tokenTurnoAtualId ?? this.tokenTurnoAtualId),
+      aguardandoIniciativaJogadores:
+          aguardandoIniciativaJogadores ?? this.aguardandoIniciativaJogadores,
+      acoesPadraoRestantes: acoesPadraoRestantes ?? this.acoesPadraoRestantes,
+      acoesMovimentoRestantes:
+          acoesMovimentoRestantes ?? this.acoesMovimentoRestantes,
+      logCombateRecente: logCombateRecente ?? this.logCombateRecente,
     );
   }
 
@@ -541,10 +564,20 @@ class MapaBatalhaMestre {
         'terrenos': {
           for (final e in terrenos.entries) _posKey(e.key): e.value.name,
         },
+        if (coresCelulas.isNotEmpty)
+          'coresCelulas': {
+            for (final e in coresCelulas.entries) _posKey(e.key): e.value,
+          },
         'celulasReveladas': celulasReveladas.map(_posKey).toList(),
         'tokens': tokens.map((t) => t.toJson()).toList(),
         'rodadaCombate': rodadaCombate,
         if (tokenTurnoAtualId != null) 'tokenTurnoAtualId': tokenTurnoAtualId,
+        if (aguardandoIniciativaJogadores)
+          'aguardandoIniciativaJogadores': true,
+        'acoesPadraoRestantes': acoesPadraoRestantes,
+        'acoesMovimentoRestantes': acoesMovimentoRestantes,
+        if (logCombateRecente.isNotEmpty)
+          'logCombateRecente': logCombateRecente,
       };
 
   factory MapaBatalhaMestre.fromJson(Map<String, dynamic> json) {
@@ -555,6 +588,17 @@ class MapaBatalhaMestre {
         final pos = _parsePos(e.key.toString());
         if (pos != null) {
           terrenos[pos] = _enumByName(TipoTerreno.values, e.value, TipoTerreno.normal);
+        }
+      }
+    }
+    final coresCelulas = <Posicao2D, int>{};
+    final rawCores = json['coresCelulas'];
+    if (rawCores is Map) {
+      for (final e in rawCores.entries) {
+        final pos = _parsePos(e.key.toString());
+        final cor = (e.value as num?)?.toInt();
+        if (pos != null && cor != null) {
+          coresCelulas[pos] = cor;
         }
       }
     }
@@ -592,10 +636,20 @@ class MapaBatalhaMestre {
       notas: (json['notas'] ?? '').toString(),
       criadoEm: DateTime.tryParse((json['criadoEm'] ?? '').toString()),
       terrenos: terrenos,
+      coresCelulas: coresCelulas,
       celulasReveladas: reveladas,
       tokens: tokensList,
       rodadaCombate: (json['rodadaCombate'] as num?)?.toInt() ?? 1,
       tokenTurnoAtualId: json['tokenTurnoAtualId']?.toString(),
+      aguardandoIniciativaJogadores:
+          json['aguardandoIniciativaJogadores'] == true,
+      acoesPadraoRestantes: (json['acoesPadraoRestantes'] as num?)?.toInt() ?? 1,
+      acoesMovimentoRestantes:
+          (json['acoesMovimentoRestantes'] as num?)?.toInt() ?? 1,
+      logCombateRecente: (json['logCombateRecente'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
     );
   }
 }
@@ -616,6 +670,13 @@ MapaBatalhaMestre projectMapaFor(PapelView papel, MapaBatalhaMestre mapa) {
     }
   }
 
+  final coresVisiveis = <Posicao2D, int>{};
+  for (final entry in mapa.coresCelulas.entries) {
+    if (mapa.celulasReveladas.contains(entry.key)) {
+      coresVisiveis[entry.key] = entry.value;
+    }
+  }
+
   final tokensVisiveis = mapa.tokens.where((t) {
     final naCelulaRevelada = mapa.celulasReveladas.contains(t.posicao);
     if (!naCelulaRevelada) return false;
@@ -628,6 +689,7 @@ MapaBatalhaMestre projectMapaFor(PapelView papel, MapaBatalhaMestre mapa) {
 
   return mapa.copyWith(
     terrenos: terrenosVisiveis,
+    coresCelulas: coresVisiveis,
     tokens: tokensVisiveis,
   );
 }
@@ -1043,7 +1105,6 @@ class CampanhaMestre {
   final String? codigoConexaoLan;
   final List<AventuraMestre> aventuras;
   final List<MapaBatalhaMestre> mapas;
-  final List<ElencoSessaoEntry> jogadoresConvidados;
 
   const CampanhaMestre({
     required this.id,
@@ -1053,7 +1114,6 @@ class CampanhaMestre {
     this.codigoConexaoLan,
     this.aventuras = const [],
     this.mapas = const [],
-    this.jogadoresConvidados = const [],
   });
 
   CampanhaMestre copyWith({
@@ -1064,7 +1124,6 @@ class CampanhaMestre {
     bool limparCodigoConexaoLan = false,
     List<AventuraMestre>? aventuras,
     List<MapaBatalhaMestre>? mapas,
-    List<ElencoSessaoEntry>? jogadoresConvidados,
   }) {
     return CampanhaMestre(
       id: id,
@@ -1076,7 +1135,6 @@ class CampanhaMestre {
           : (codigoConexaoLan ?? this.codigoConexaoLan),
       aventuras: aventuras ?? this.aventuras,
       mapas: mapas ?? this.mapas,
-      jogadoresConvidados: jogadoresConvidados ?? this.jogadoresConvidados,
     );
   }
 
@@ -1088,8 +1146,6 @@ class CampanhaMestre {
         if (codigoConexaoLan != null) 'codigoConexaoLan': codigoConexaoLan,
         'aventuras': aventuras.map((e) => e.toJson()).toList(),
         'mapas': mapas.map((e) => e.toJson()).toList(),
-        'jogadoresConvidados':
-            jogadoresConvidados.map((e) => e.toJson()).toList(),
       };
 
   factory CampanhaMestre.fromJson(Map<String, dynamic> json) {
@@ -1107,11 +1163,6 @@ class CampanhaMestre {
       mapas: (json['mapas'] as List?)
               ?.whereType<Map>()
               .map((e) => MapaBatalhaMestre.fromJson(Map<String, dynamic>.from(e)))
-              .toList() ??
-          const [],
-      jogadoresConvidados: (json['jogadoresConvidados'] as List?)
-              ?.whereType<Map>()
-              .map((e) => ElencoSessaoEntry.fromJson(Map<String, dynamic>.from(e)))
               .toList() ??
           const [],
     );

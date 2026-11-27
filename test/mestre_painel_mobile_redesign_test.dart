@@ -176,7 +176,7 @@ void main() {
     );
 
     testWidgets(
-      'Campanha centraliza jogadores convidados e mapas e abre sessão na Mesa de Jogo com mapa escolhido',
+      'Campanha centraliza mapas sem convite manual de jogadores e abre sessão na Mesa de Jogo com mapa escolhido',
       (tester) async {
         tester.view.physicalSize = const Size(600, 844);
         tester.view.devicePixelRatio = 1.0;
@@ -211,25 +211,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. Convida um jogador para a campanha
-        await tester.tap(find.text('Convidar'));
-        await tester.pumpAndSettle();
-
-        final camposConvite = find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.byType(TextField),
-        );
-        await tester.enterText(camposConvite.at(0), 'Lucas');
-        await tester.enterText(camposConvite.at(1), 'Valeros');
-        await tester.tap(
-          find.descendant(
-            of: find.byType(AlertDialog),
-            matching: find.text('Convidar'),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        expect(find.text('Lucas (Valeros)'), findsOneWidget);
+        // 1. Seção de convite manual não existe mais na organização da campanha
+        expect(find.text('Convidar'), findsNothing);
+        expect(find.textContaining('Jogadores convidados'), findsNothing);
 
         // 2. Envia um mapa da biblioteca para a campanha
         await tester.tap(find.text('Enviar mapa'));
@@ -248,7 +232,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.text('1 jogador(es) convidado(s) serão vinculados à sessão.'),
+          find.text('Escolha um mapa da campanha para abrir a Mesa de Jogo.'),
           findsOneWidget,
         );
 
@@ -262,11 +246,6 @@ void main() {
 
         expect(find.byType(MesaSessaoScreen), findsOneWidget);
         expect(find.byType(TelaMesaJogo), findsOneWidget);
-        expect(cubit.state.sessaoAtual?.elenco.length, 1);
-        expect(
-          cubit.state.sessaoAtual?.elenco.first.nomePersonagem,
-          'Valeros',
-        );
         expect(
           cubit.state.mapaAtual?.nome,
           'Ruínas da Estrada de Yuvalin',
@@ -289,7 +268,7 @@ void main() {
         );
         await tester.pump();
 
-        // Alterna para "Jogadores" e verifica elenco + código LAN
+        // Alterna para "Jogadores" e verifica código LAN
         await tester.tap(
           find.descendant(of: navMesa, matching: find.text('Jogadores')),
         );
@@ -297,7 +276,21 @@ void main() {
 
         expect(find.text('Jogadores da Sessão'), findsOneWidget);
         expect(find.text('Código LAN: T20-9090'), findsOneWidget);
-        expect(find.text('Valeros'), findsOneWidget);
+
+        // Edita o número da sala LAN para T20-2026
+        expect(cubit.definirCodigoSalaLan('12'), isFalse);
+        await tester.tap(find.byKey(const Key('btn_editar_codigo_lan')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('campo_codigo_lan_sessao')),
+          '2026',
+        );
+        await tester.pump();
+        await tester.tap(find.text('Salvar'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Código LAN: T20-2026'), findsOneWidget);
+        expect(cubit.codigoSalaLanAtivo, 'T20-2026');
 
         // Volta para "Mapa" e depois "Escudo": ambos mantiveram estado intacto
         await tester.tap(

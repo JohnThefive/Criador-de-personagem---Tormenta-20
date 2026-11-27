@@ -1388,22 +1388,7 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
     return BlocBuilder<MestreCubit, MestreState>(
       bloc: widget.cubit,
       builder: (context, state) {
-        final elencoSessao = state.sessaoAtual?.elenco ?? const [];
-        final convidadosCampanha =
-            state.campanhaAtual?.jogadoresConvidados ?? const [];
-        final idsVistos = <String>{};
-        final todosPersonagens = <ElencoSessaoEntry>[];
-
-        for (final e in elencoSessao) {
-          if (idsVistos.add(e.characterId)) {
-            todosPersonagens.add(e);
-          }
-        }
-        for (final c in convidadosCampanha) {
-          if (idsVistos.add(c.characterId)) {
-            todosPersonagens.add(c);
-          }
-        }
+        final todosPersonagens = state.sessaoAtual?.elenco ?? const [];
 
         final filtrados = todosPersonagens.where((p) {
           if (_termoBusca.isEmpty) return true;

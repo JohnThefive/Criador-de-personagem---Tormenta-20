@@ -190,9 +190,10 @@ void main() {
       await tester.tap(find.textContaining('Ruínas da Estrada').first);
       await tester.pumpAndSettle();
 
-      // Verifica elementos da Mesa de Jogo
-      expect(find.textContaining('Enviar aos jogadores'), findsOneWidget);
-      expect(find.byIcon(Icons.circle), findsWidgets); // indicador LAN discreto
+      // Verifica visualização em detalhes do mapa (sem conexão LAN com jogadores)
+      expect(find.byKey(const Key('tela_detalhe_mapa_mestre')), findsOneWidget);
+      expect(find.byKey(const Key('btn_editar_detalhe_mapa')), findsOneWidget);
+      expect(find.textContaining('Enviar aos jogadores'), findsNothing);
     });
   });
 

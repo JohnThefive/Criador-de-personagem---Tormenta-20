@@ -384,14 +384,16 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Verifica que o botão "✨ Magia / Área T20" está visível na tela do jogador conectado
+        // Verifica que o HUD VTT e a Hotbar (Mover/Ataques/Magias/Testes) estão visíveis
+        expect(find.byKey(const Key('hud_topo_vtt_jogador')), findsOneWidget);
+        expect(find.byKey(const Key('hotbar_vtt_jogador')), findsOneWidget);
         expect(
           find.byKey(const Key('btn_toggle_modo_magia_lan_jogador')),
           findsOneWidget,
         );
-        expect(find.text('✨ Magia / Área T20'), findsOneWidget);
+        expect(find.text('Magias'), findsOneWidget);
 
-        // Abre a gaveta de magia no mapa do jogador
+        // Abre a gaveta de Magias (valida layout sem overflow) e testa alternância para Ataques e Testes
         await tester.tap(
           find.byKey(const Key('btn_toggle_modo_magia_lan_jogador')),
         );
@@ -406,11 +408,45 @@ void main() {
           findsOneWidget,
         );
 
-        // Simula o lançamento afetando 2 inimigos para verificar o card Opção A na TelaMesaJogo do Mestre
+        await tester.tap(find.byKey(const Key('btn_vtt_ataques_jogador')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('painel_ataques_vtt_jogador')),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const Key('btn_vtt_testes_jogador')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('painel_testes_vtt_jogador')),
+          findsOneWidget,
+        );
+
+        // Testa ataque com arma via LAN com alvo: resolve d20 vs Defesa e desconta PV automaticamente (regra Arena)
         final inimigos = mestre.state.mapaAtual!.tokens
             .where((t) => t.id != arcanista.id)
             .take(2)
             .toList();
+        final pvAntesAtaque = inimigos.first.pvAtual;
+        await sessaoJogador.enviarAtaqueArmaLan(
+          armaNome: 'Espada Longa',
+          d20: 15,
+          totalAtaque: 21,
+          critico: false,
+          expressaoDano: '1d8+4',
+          valorDano: 9,
+          alvosIds: [inimigos.first.id],
+        );
+        await tester.pumpAndSettle();
+        final alvoPosAtaque = mestre.state.mapaAtual!.tokens
+            .firstWhere((t) => t.id == inimigos.first.id);
+        expect(alvoPosAtaque.pvAtual, lessThan(pvAntesAtaque));
+        expect(
+          mestre.state.mapaAtual!.logCombateRecente.last,
+          contains('Espada Longa'),
+        );
+
+        // Simula o lançamento afetando 2 inimigos para verificar o card Opção A na TelaMesaJogo do Mestre
         await sessaoJogador.enviarLancamentoMagiaLan(
           magiaNome: 'Bola de Fogo',
           custoPm: 3,

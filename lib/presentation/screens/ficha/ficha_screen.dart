@@ -72,19 +72,46 @@ class FichaScreen extends StatelessWidget {
           ),
         ),
       ],
-      child: BlocListener<FichaCubit, FichaState>(
-        listenWhen: (prev, curr) {
-          final p1 = prev.personagem;
-          final p2 = curr.personagem;
-          return p1.pvAtual != p2.pvAtual ||
-              p1.pvTotal != p2.pvTotal ||
-              p1.pmAtual != p2.pmAtual ||
-              p1.pmTotal != p2.pmTotal ||
-              p1.defesaFinal != p2.defesaFinal;
-        },
-        listener: (ctx, state) {
-          ctx.read<SessaoJogadorCubit>().sincronizarPersonagemAtual(state);
-        },
+      child: MultiBlocListener(
+        listeners: [
+          BlocListener<FichaCubit, FichaState>(
+            listenWhen: (prev, curr) {
+              final p1 = prev.personagem;
+              final p2 = curr.personagem;
+              return p1.pvAtual != p2.pvAtual ||
+                  p1.pvTotal != p2.pvTotal ||
+                  p1.pmAtual != p2.pmAtual ||
+                  p1.pmTotal != p2.pmTotal ||
+                  p1.defesaFinal != p2.defesaFinal;
+            },
+            listener: (ctx, state) {
+              ctx.read<SessaoJogadorCubit>().sincronizarPersonagemAtual(state);
+            },
+          ),
+          // Sincronização reversa: quando um inimigo ou o Mestre altera o PV do herói
+          // no mapa da mesa, atualiza automaticamente o PV na ficha do jogador.
+          BlocListener<SessaoJogadorCubit, SessaoJogadorState>(
+            listenWhen: (prev, curr) =>
+                prev.ultimoSnapshot != curr.ultimoSnapshot &&
+                curr.ultimoSnapshot != null,
+            listener: (ctx, sessaoState) {
+              final snap = sessaoState.ultimoSnapshot;
+              if (snap == null) return;
+              final fichaCubit = ctx.read<FichaCubit>();
+              final p = fichaCubit.personagem;
+              final meuToken = snap.tokensVisiveis
+                  .where((t) => t.id == p.id)
+                  .firstOrNull;
+              if (meuToken == null || meuToken.pvAtual == p.pvAtual) return;
+              final delta = meuToken.pvAtual - p.pvAtual;
+              if (delta < 0) {
+                fichaCubit.aplicarDano(-delta);
+              } else {
+                fichaCubit.curarPV(delta);
+              }
+            },
+          ),
+        ],
         child: _FichaView(onAbrirMapaMesa: onAbrirMapaMesa),
       ),
     );

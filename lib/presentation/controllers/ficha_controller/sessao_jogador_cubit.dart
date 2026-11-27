@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../domain/entities/combate/grid_tatico.dart';
 import '../../../domain/entities/entidade_sessao_lan/sessao_lan_modelos.dart';
@@ -153,6 +154,30 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
     );
   }
 
+  /// Rola `1d20 + Iniciativa` do personagem e envia ao Mestre pelo canal LAN já existente.
+  Future<({int d20, int mod, int total})?> enviarMinhaIniciativa({
+    Random? random,
+  }) async {
+    if (state.estadoConexao != EstadoConexaoJogador.conectado) return null;
+    final ficha = _lerFichaState();
+    final p = ficha.personagem;
+    final d20 = 1 + (random ?? Random()).nextInt(20);
+    final mod = p.getValorPericia('INICIATIVA');
+    final total = d20 + mod;
+    await _clienteService.enviarAtualizacaoPersonagem(
+      AtualizacaoPersonagemSessao(
+        characterId: p.id,
+        pvAtual: p.pvAtual,
+        pvMax: p.pvTotal,
+        pmAtual: p.pmAtual,
+        pmMax: p.pmTotal,
+        defesa: p.defesaFinal,
+        iniciativa: total,
+      ),
+    );
+    return (d20: d20, mod: mod, total: total);
+  }
+
   /// Solicita movimentação apenas do próprio token na sessão conectada.
   Future<void> moverMeuToken(Posicao2D destino) async {
     if (state.estadoConexao != EstadoConexaoJogador.conectado) return;
@@ -208,6 +233,8 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
     required bool ehCura,
     required List<String> alvosIds,
     String? rotuloArea,
+    bool ehAcaoMovimento = false,
+    bool aplicarAutomatico = false,
   }) async {
     if (state.estadoConexao != EstadoConexaoJogador.conectado) return;
     final charId = _lerFichaState().personagem.id;
@@ -221,6 +248,48 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
       'ehCura': ehCura,
       'alvosIds': alvosIds,
       'rotuloArea': ?rotuloArea,
+      if (ehAcaoMovimento) 'ehAcaoMovimento': true,
+      if (aplicarAutomatico) 'aplicarAutomatico': true,
+    });
+  }
+
+  /// Envia um ataque com arma (rolagem d20 + dano + crítico) pela LAN para
+  /// resolução automática d20 vs Defesa e desconto de PV no Mestre (regras Arena).
+  Future<void> enviarAtaqueArmaLan({
+    required String armaNome,
+    required int d20,
+    required int totalAtaque,
+    required bool critico,
+    required String expressaoDano,
+    required int valorDano,
+    List<String> alvosIds = const [],
+    bool ehCorpoACorpo = false,
+    String? tipoDano,
+  }) async {
+    if (state.estadoConexao != EstadoConexaoJogador.conectado) return;
+    final charId = _lerFichaState().personagem.id;
+    await _clienteService.enviarAcaoMapa({
+      'tipo': 'ataque_arma',
+      'characterId': charId,
+      'armaNome': armaNome,
+      'd20': d20,
+      'totalAtaque': totalAtaque,
+      'critico': critico,
+      'expressaoDano': expressaoDano,
+      'valorDano': valorDano,
+      'alvosIds': alvosIds,
+      'ehCorpoACorpo': ehCorpoACorpo,
+      'tipoDano': ?tipoDano,
+    });
+  }
+
+  /// Encerra o turno do jogador atual na mesa LAN (avança a iniciativa no Mestre).
+  Future<void> passarMeuTurno() async {
+    if (state.estadoConexao != EstadoConexaoJogador.conectado) return;
+    final charId = _lerFichaState().personagem.id;
+    await _clienteService.enviarAcaoMapa({
+      'tipo': 'passar_turno',
+      'characterId': charId,
     });
   }
 

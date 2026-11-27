@@ -9,7 +9,6 @@ import '../../widgets/app_safe_scaffold.dart';
 import '../home/widgets/breakpoints.dart';
 import 'campanha_detalhe_screen.dart';
 import 'criar_campanha_screen.dart';
-import 'mesa_sessao_screen.dart';
 import 'theme/mestre_theme.dart';
 import 'widgets/campanha_card.dart';
 import 'widgets/mestre_drawer.dart';
@@ -149,11 +148,24 @@ class _MestrePainelScreenState extends State<MestrePainelScreen> {
                             key: const ValueKey('tela_biblioteca_mapas'),
                             cubit: _cubit,
                             onAbrirMesaJogo: (mapa) {
-                              _cubit.selecionarMapa(mapa.id);
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(
-                                  builder: (_) =>
-                                      MesaSessaoScreen(cubit: _cubit),
+                                  builder: (detalheCtx) => TelaDetalheMapaMestre(
+                                    cubit: _cubit,
+                                    mapaId: mapa.id,
+                                    onEditar: (mapaAtual) {
+                                      Navigator.of(detalheCtx).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (editCtx) => TelaEditorMapa(
+                                            mapaOriginal: mapaAtual,
+                                            cubit: _cubit,
+                                            onSalvo: () =>
+                                                Navigator.of(editCtx).pop(),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
                                 ),
                               );
                             },
