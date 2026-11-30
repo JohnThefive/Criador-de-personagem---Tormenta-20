@@ -9,6 +9,8 @@ import '../../../../domain/services/combate_services/dice_roll_service.dart';
 import '../../../controllers/mestre_controller/mestre_cubit.dart';
 import '../../../controllers/mestre_controller/mestre_state.dart';
 import '../../../widgets/app_safe_scaffold.dart';
+import '../../arena/widgets/arena_terminal_log.dart';
+import '../../ficha/widgets/relatorio_combate_lan_dialog.dart';
 import '../theme/mestre_theme.dart';
 import 'mestre_battlemap_widget.dart';
 import 'tela_bestiario_mestre.dart';
@@ -115,8 +117,15 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
     final escalaAlvo = (escalaAtual * fator).clamp(0.5, 3.5);
     final fatorEfetivo = escalaAlvo / escalaAtual;
     if ((fatorEfetivo - 1.0).abs() < 0.001) return;
-    matrix.scaleByDouble(fatorEfetivo, fatorEfetivo, 1.0, 1.0);
-    _mapTransformController.value = matrix;
+    final tamanho = context.size;
+    final fx = tamanho != null ? tamanho.width / 2 : 0.0;
+    final fy = tamanho != null ? tamanho.height / 2 : 0.0;
+    final nova = Matrix4.identity()
+      ..translateByDouble(fx, fy, 0.0, 1.0)
+      ..scaleByDouble(fatorEfetivo, fatorEfetivo, 1.0, 1.0)
+      ..translateByDouble(-fx, -fy, 0.0, 1.0)
+      ..multiply(matrix);
+    _mapTransformController.value = nova;
   }
 
   void _zoomInMapa() => _aplicarFatorZoomMapa(1.25);
@@ -129,35 +138,46 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocSelector<MestreCubit, MestreState, bool>(
+    return BlocListener<MestreCubit, MestreState>(
       bloc: widget.cubit,
-      selector: (s) => s.mapaAtual == null,
-      builder: (context, semMapa) {
-        if (semMapa) {
-          return Scaffold(
-            backgroundColor: MestreCores.escuroBackground,
-            body: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'Nenhum mapa selecionado.',
-                    style: TextStyle(color: MestreCores.escuroOnSurface),
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: widget.onVoltarBiblioteca,
-                    child: const Text('Voltar à Biblioteca de Mapas'),
-                  ),
-                ],
-              ),
-            ),
-          );
+      listenWhen: (prev, curr) =>
+          curr.ultimoRelatorioCombate != null &&
+          curr.ultimoRelatorioCombate?.id != prev.ultimoRelatorioCombate?.id,
+      listener: (context, state) {
+        final relatorio = state.ultimoRelatorioCombate;
+        if (relatorio != null) {
+          exibirRelatorioCombateLan(context, relatorio);
         }
+      },
+      child: BlocSelector<MestreCubit, MestreState, bool>(
+        bloc: widget.cubit,
+        selector: (s) => s.mapaAtual == null,
+        builder: (context, semMapa) {
+          if (semMapa) {
+            return Scaffold(
+              backgroundColor: MestreCores.escuroBackground,
+              body: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Nenhum mapa selecionado.',
+                      style: TextStyle(color: MestreCores.escuroOnSurface),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: widget.onVoltarBiblioteca,
+                      child: const Text('Voltar à Biblioteca de Mapas'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
 
-        return Scaffold(
-          backgroundColor: Colors.black,
-          body: SafeArea(
+          return Scaffold(
+            backgroundColor: Colors.black,
+            body: SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final maxW = constraints.maxWidth;
@@ -308,6 +328,46 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
                         child: _buildSubBarraAreaEfeito(context),
                       ),
 
+                    // Log de combate (reuso direto de ArenaTerminalLog)
+                    if (_ferramentaAtiva != FerramentaMesa.fogOfWar &&
+                        _ferramentaAtiva != FerramentaMesa.areaEfeito &&
+                        _ferramentaAtiva != FerramentaMesa.medirDistancia &&
+                        (ehTablet || !_barraMobileExpandida))
+                      Positioned(
+                        bottom: bottomSubBarra,
+                        left: ehTablet ? 80 : 12,
+                        right: ehTablet ? 68 : 12,
+                        child: BlocSelector<MestreCubit, MestreState, List<String>>(
+                          bloc: widget.cubit,
+                          selector: (s) =>
+                              s.mapaAtual?.logCombateRecente ?? const [],
+                          builder: (context, logs) {
+                            if (logs.isEmpty) return const SizedBox.shrink();
+                            return InkWell(
+                              key: const Key('log_combate_mestre_vtt'),
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () => showModalBottomSheet<void>(
+                                context: context,
+                                backgroundColor: const Color(0xFF0F172A),
+                                builder: (_) => SafeArea(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(14),
+                                    child: SizedBox(
+                                      height: 280,
+                                      child: ArenaTerminalLog(
+                                        logs: logs,
+                                        expanded: true,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              child: ArenaTerminalLog(logs: logs, height: 72),
+                            );
+                          },
+                        ),
+                      ),
+
                     // 5. MINI FICHA FLUTUANTE ARRASTÁVEL DO TOKEN SELECIONADO
                     BlocSelector<MestreCubit, MestreState, TokenNoMapa?>(
                       bloc: widget.cubit,
@@ -341,7 +401,8 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
             ),
           ),
         );
-      },
+        },
+      ),
     );
   }
 
@@ -2885,16 +2946,10 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
                         ),
                       ),
                       onPressed: () {
-                        final msg = widget.cubit.executarAtaqueMonstroNoMapa(
+                        widget.cubit.executarAtaqueMonstroNoMapa(
                           atacanteId: atacante.id,
                           alvoId: alvoAtual.id,
                           ataque: atq,
-                        );
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(msg),
-                            behavior: SnackBarBehavior.floating,
-                          ),
                         );
                       },
                     ),

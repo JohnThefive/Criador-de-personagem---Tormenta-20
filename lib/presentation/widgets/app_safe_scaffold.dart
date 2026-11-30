@@ -217,3 +217,16 @@ SliverToBoxAdapter appBottomSafeSliver(
   );
 }
 
+/// Sliver isolado que absorve apenas `MediaQuery.viewInsetsOf(context).bottom`
+/// para permitir rolagem acima do teclado sem forçar relayout do Scaffold pai.
+class SliverKeyboardSpacer extends StatelessWidget {
+  const SliverKeyboardSpacer({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final insetBottom = MediaQuery.viewInsetsOf(context).bottom;
+    return SliverToBoxAdapter(child: SizedBox(height: insetBottom));
+  }
+}
+
+

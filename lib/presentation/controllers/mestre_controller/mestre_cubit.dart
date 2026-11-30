@@ -8,6 +8,7 @@ import '../../../domain/entities/habilidades/modelos_habilidade_duracao.dart';
 import '../../../domain/entities/mestre/catalogo_mestre_padrao.dart';
 import '../../../domain/entities/mestre/modelos_mestre.dart';
 import '../../../domain/entities/entidade_sessao_lan/sessao_lan_modelos.dart';
+import '../../../domain/services/combate_services/arena_stats_collector.dart';
 import '../../../domain/services/combate_services/dice_roll_service.dart';
 import '../../../domain/services/combate_services/movimento_engine.dart';
 import '../../../domain/services/data_services/call_ameacas.dart';
@@ -43,6 +44,20 @@ class MestreCubit extends Cubit<MestreState> {
   StreamSubscription<Map<String, dynamic>>? _acoesMapaLanSub;
   StreamSubscription<String>? _desconexoesLanSub;
   final Map<String, Map<String, dynamic>> _snapshotsFichasLan = {};
+  final Map<String, ArenaStatsCollector> _statsCombatePorHeroi = {};
+
+  ArenaStatsCollector _obterStatsHeroi(String charId) =>
+      _statsCombatePorHeroi.putIfAbsent(charId, ArenaStatsCollector.new);
+
+  void _reiniciarStatsCombate(MapaBatalhaMestre mapa) {
+    _statsCombatePorHeroi.clear();
+    for (final t in mapa.tokens.where((t) => t.ehHeroi)) {
+      _statsCombatePorHeroi[t.id] = ArenaStatsCollector();
+    }
+    if (state.ultimoRelatorioCombate != null) {
+      emit(state.copyWith(limparRelatorioCombate: true));
+    }
+  }
 
   MestreCubit({bool autoPersistir = true, SessaoHostService? sessaoHostService})
     : _autoPersistir = autoPersistir,
@@ -85,7 +100,11 @@ class MestreCubit extends Cubit<MestreState> {
     }
     unawaited(
       _hostService!.publicarSnapshotMesa(
-        SnapshotMesa.sanitizadoDeMapa(areasEfeito: state.areasEfeitoAtivas, mapa),
+        SnapshotMesa.sanitizadoDeMapa(
+          areasEfeito: state.areasEfeitoAtivas,
+          ultimoRelatorioCombate: state.ultimoRelatorioCombate,
+          mapa,
+        ),
       ),
     );
   }
@@ -1533,6 +1552,25 @@ class MestreCubit extends Cubit<MestreState> {
       return;
     }
 
+    // Em combate ativo (fora de Movimento Livre), só calcula alcance de movimento
+    // para o token do turno atual que ainda possua Ação de Movimento ou Padrão.
+    if (mapa.tokenTurnoAtualId != null) {
+      final podeMoverEmCombate =
+          mapa.tokenTurnoAtualId == token.id &&
+          (mapa.acoesMovimentoRestantes > 0 || mapa.acoesPadraoRestantes > 0);
+      if (!podeMoverEmCombate) {
+        emit(
+          state.copyWith(
+            ferramentaMapa: FerramentaMapaMestre.moverPersonagens,
+            tokenSelecionadoParaMoverId: token.id,
+            celulasAlcancaveisToken: const {},
+            custosMovimentoToken: const {},
+          ),
+        );
+        return;
+      }
+    }
+
     // Cálculo tático oficial T20 via MovimentoEngine
     final posicoes = <String, Posicao2D>{
       for (final t in mapa.tokens) t.id: t.posicao,
@@ -1766,23 +1804,36 @@ class MestreCubit extends Cubit<MestreState> {
       // Modo Arena automático (cura ou magia sem resistência): aplica PV na hora!
       if (aplicarAutomatico && alvosValidosIds.isNotEmpty && valorRolado > 0) {
         final alvosSet = alvosValidosIds.toSet();
+        int danoTotalMagia = 0;
         final novosTokens = mapaPosAcao.tokens.map((t) {
           if (!alvosSet.contains(t.id)) return t;
           final novoPv = ehCura
               ? (t.pvAtual + valorRolado).clamp(-100, t.pvMax * 2)
               : (t.pvAtual - valorRolado).clamp(-100, t.pvMax * 2);
+          if (!ehCura) {
+            danoTotalMagia += valorRolado;
+            if (t.ehHeroi) {
+              _obterStatsHeroi(t.id).registrarDanoRecebido(valorRolado);
+            }
+          }
           _sincronizarPvElenco(t.id, novoPv);
           return t.copyWith(pvAtual: novoPv);
         }).toList();
-        _atualizarMapaAtual(
-          _anexarLogCombateMapa(
-            mapaPosAcao.copyWith(tokens: novosTokens),
-            msgLog,
-          ),
+        _obterStatsHeroi(charId).registrarMagia(
+          custoPm: custoPm,
+          dano: danoTotalMagia,
         );
+        final mapaAtualizado = _anexarLogCombateMapa(
+          mapaPosAcao.copyWith(tokens: novosTokens),
+          msgLog,
+        );
+        _atualizarMapaAtual(mapaAtualizado);
         emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(msgLog)));
+        _verificarFimDeCombateAutomatico(mapaAtualizado);
         return;
       }
+
+      _obterStatsHeroi(charId).registrarMagia(custoPm: custoPm, dano: 0);
 
       // Magias com resistência / arbitragem do Mestre: card de 1 toque (Total / Metade / Ignorar)
       final evento = EventoMagiaLanPendente(
@@ -1867,6 +1918,11 @@ class MestreCubit extends Cubit<MestreState> {
         final mapaPosAcao = aplicacaoAcao.novoMapa;
 
         if (!acertou) {
+          _obterStatsHeroi(charId).registrarAtaque(
+            acerto: false,
+            ehCritico: false,
+            dano: 0,
+          );
           final motivoErro = d20 == 1
               ? 'Falha Crítica (1 natural)'
               : 'Atq $totalAtaque vs DEF $defesaAlvo';
@@ -1882,6 +1938,14 @@ class MestreCubit extends Cubit<MestreState> {
           valorDano,
           tipoDano: tipoDano,
         );
+        _obterStatsHeroi(charId).registrarAtaque(
+          acerto: true,
+          ehCritico: critico,
+          dano: danoEfetivo,
+        );
+        if (alvo.ehHeroi) {
+          _obterStatsHeroi(alvo.id).registrarDanoRecebido(danoEfetivo);
+        }
         final novoPv = (alvo.pvAtual - danoEfetivo).clamp(-100, alvo.pvMax * 2);
         final novosTokens = mapaPosAcao.tokens
             .map((t) => t.id == alvo.id ? t.copyWith(pvAtual: novoPv) : t)
@@ -1893,13 +1957,13 @@ class MestreCubit extends Cubit<MestreState> {
         final msgAcerto =
             '⚔️ ${entradaElenco.nomePersonagem} acertou$rotuloCrit ${alvo.nome} com $armaNome (Atq $totalAtaque vs DEF $defesaAlvo) • Dano $danoEfetivo$rotuloRd (PV $novoPv/${alvo.pvMax}).';
 
-        _atualizarMapaAtual(
-          _anexarLogCombateMapa(
-            mapaPosAcao.copyWith(tokens: novosTokens),
-            msgAcerto,
-          ),
+        final mapaAtualizado = _anexarLogCombateMapa(
+          mapaPosAcao.copyWith(tokens: novosTokens),
+          msgAcerto,
         );
+        _atualizarMapaAtual(mapaAtualizado);
         emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(msgAcerto)));
+        _verificarFimDeCombateAutomatico(mapaAtualizado);
         return;
       }
 
@@ -2216,6 +2280,9 @@ class MestreCubit extends Cubit<MestreState> {
       ehCritico: critico,
       multiplicadorCritico: ataque.multiplicadorCritico,
     );
+    if (alvo.ehHeroi) {
+      _obterStatsHeroi(alvo.id).registrarDanoRecebido(rollDano.total);
+    }
     final novoPv = (alvo.pvAtual - rollDano.total).clamp(-100, alvo.pvMax * 2);
     final novosTokens = mapaPosAcao.tokens
         .map((t) => t.id == alvo.id ? t.copyWith(pvAtual: novoPv) : t)
@@ -2262,14 +2329,25 @@ class MestreCubit extends Cubit<MestreState> {
             state.celulasAlcancaveisToken.contains(pos);
         if (!podeMover) return;
 
-        final novosTokens = mapa.tokens.map((t) {
+        var mapaBase = mapa;
+        if (!state.movimentoLivreMestre && mapa.tokenTurnoAtualId != null) {
+          final aplicacaoMov = _consumirAcaoEmCombate(
+            mapa,
+            tokenId,
+            movimento: true,
+          );
+          if (!aplicacaoMov.ok) return;
+          mapaBase = aplicacaoMov.novoMapa;
+        }
+
+        final novosTokens = mapaBase.tokens.map((t) {
           if (t.id == tokenId) {
             return t.copyWith(posicao: pos);
           }
           return t;
         }).toList();
 
-        final mapaMovido = mapa.copyWith(tokens: novosTokens);
+        final mapaMovido = mapaBase.copyWith(tokens: novosTokens);
         final campanhas = _substituirMapa(mapaMovido);
         if (campanhas == null) return;
         emit(
@@ -2714,6 +2792,13 @@ class MestreCubit extends Cubit<MestreState> {
   void ajustarPvToken(String tokenId, int delta) {
     final mapa = state.mapaAtual;
     if (mapa == null) return;
+    final tokenAlvo = mapa.tokens.where((t) => t.id == tokenId).firstOrNull;
+    if (mapa.tokenTurnoAtualId != null &&
+        tokenAlvo != null &&
+        tokenAlvo.ehHeroi &&
+        delta < 0) {
+      _obterStatsHeroi(tokenId).registrarDanoRecebido(-delta);
+    }
     final novosTokens = mapa.tokens.map((t) {
       if (t.id == tokenId) {
         final novoPv = (t.pvAtual + delta).clamp(-100, t.pvMax * 2);
@@ -2721,7 +2806,11 @@ class MestreCubit extends Cubit<MestreState> {
       }
       return t;
     }).toList();
-    _atualizarMapaAtual(mapa.copyWith(tokens: novosTokens));
+    final mapaAtualizado = mapa.copyWith(tokens: novosTokens);
+    _atualizarMapaAtual(mapaAtualizado);
+    if (delta < 0) {
+      _verificarFimDeCombateAutomatico(mapaAtualizado);
+    }
   }
 
   void ajustarPmToken(String tokenId, int delta) {
@@ -2813,6 +2902,7 @@ class MestreCubit extends Cubit<MestreState> {
   }) {
     final mapa = state.mapaAtual;
     if (mapa == null || mapa.tokens.isEmpty) return;
+    _reiniciarStatsCombate(mapa);
     final rng = random ?? _random;
 
     final temHerois = mapa.tokens.any((t) => t.ehHeroi);
@@ -2894,6 +2984,7 @@ class MestreCubit extends Cubit<MestreState> {
   }) {
     final mapa = state.mapaAtual;
     if (mapa == null || mapa.tokens.isEmpty) return;
+    _reiniciarStatsCombate(mapa);
     final rng = random ?? _random;
 
     final atualizados = mapa.tokens.map((t) {
@@ -3008,20 +3099,114 @@ class MestreCubit extends Cubit<MestreState> {
     );
   }
 
-  /// Encerra o rastreador de turnos na cena atual sem remover tokens.
-  void encerrarCombate() {
+  RelatorioCombateLan _gerarRelatorioCombateAtual(
+    MapaBatalhaMestre mapa, {
+    required bool vitoria,
+  }) {
+    final rodadas = max(1, mapa.rodadaCombate);
+    final idsHerois = <String>{
+      for (final t in mapa.tokens.where((t) => t.ehHeroi)) t.id,
+      ..._statsCombatePorHeroi.keys,
+    };
+    final lista = <EstatisticaJogadorCombateLan>[];
+    for (final id in idsHerois) {
+      final tok = mapa.tokens.where((t) => t.id == id).firstOrNull;
+      final elenco = state.sessaoAtual?.elenco
+          .where((e) => e.characterId == id)
+          .firstOrNull;
+      final nome = tok?.nome ?? elenco?.nomePersonagem ?? 'Herói';
+      final stats = _statsCombatePorHeroi[id] ?? ArenaStatsCollector();
+      final rep = stats.gerarRelatorio(rodadas: rodadas, vitoria: vitoria);
+      lista.add(
+        EstatisticaJogadorCombateLan(
+          characterId: id,
+          nomePersonagem: nome,
+          rodadasTotais: rodadas,
+          totalAtaques: rep.totalAtaquesRealizados,
+          totalAcertos: rep.totalAcertos,
+          totalCriticos: rep.totalCriticos,
+          danoTotalCausado: rep.danoTotalCausado,
+          maiorDanoGolpe: rep.maiorDanoGolpe,
+          danoTotalRecebido: rep.danoTotalRecebido,
+          pmGasto: rep.pmGasto,
+          magiasLancadas: rep.magiasLancadas,
+        ),
+      );
+    }
+    lista.sort((a, b) => b.danoTotalCausado.compareTo(a.danoTotalCausado));
+    return RelatorioCombateLan(
+      id: 'rel_${DateTime.now().microsecondsSinceEpoch}',
+      rodadasTotais: rodadas,
+      vitoria: vitoria,
+      jogadores: lista,
+    );
+  }
+
+  /// Verifica se todos os inimigos do mapa chegaram a 0 PV durante combate ativo
+  /// e encerra automaticamente exibindo as estatísticas individuais e do grupo.
+  void _verificarFimDeCombateAutomatico(MapaBatalhaMestre mapa) {
+    if (mapa.tokenTurnoAtualId == null) return;
+    final inimigos = mapa.tokens.where((t) => !t.ehHeroi).toList();
+    if (inimigos.isEmpty) return;
+    if (inimigos.every((t) => t.pvAtual <= 0)) {
+      encerrarCombate(vitoriaAutomatica: true);
+    }
+  }
+
+  /// Encerra o rastreador de turnos na cena atual sem remover tokens e gera
+  /// o relatório consolidado de combate para o Mestre e todos os jogadores LAN.
+  void encerrarCombate({bool vitoriaAutomatica = false}) {
     final mapa = state.mapaAtual;
     if (mapa == null) return;
-    _atualizarMapaAtual(
-      mapa.copyWith(
-        rodadaCombate: 1,
-        limparTurnoAtual: true,
-        aguardandoIniciativaJogadores: false,
-        acoesPadraoRestantes: 1,
-        acoesMovimentoRestantes: 1,
-        logCombateRecente: const [],
+    final inimigos = mapa.tokens.where((t) => !t.ehHeroi).toList();
+    final vitoria =
+        vitoriaAutomatica ||
+        (inimigos.isNotEmpty && inimigos.every((t) => t.pvAtual <= 0));
+    final gerarRelatorio =
+        mapa.tokenTurnoAtualId != null ||
+        _statsCombatePorHeroi.isNotEmpty ||
+        vitoriaAutomatica;
+    final relatorioCandidato = gerarRelatorio
+        ? _gerarRelatorioCombateAtual(mapa, vitoria: vitoria)
+        : null;
+    final houveAtividade =
+        vitoria ||
+        mapa.rodadaCombate > 1 ||
+        (relatorioCandidato?.jogadores.any(
+              (j) =>
+                  j.totalAtaques > 0 ||
+                  j.danoTotalCausado > 0 ||
+                  j.danoTotalRecebido > 0 ||
+                  j.pmGasto > 0 ||
+                  j.magiasLancadas > 0,
+            ) ??
+            false);
+    final relatorio =
+        (relatorioCandidato != null &&
+            relatorioCandidato.jogadores.isNotEmpty &&
+            houveAtividade)
+        ? relatorioCandidato
+        : null;
+    _statsCombatePorHeroi.clear();
+
+    final mapaEncerrado = mapa.copyWith(
+      rodadaCombate: 1,
+      limparTurnoAtual: true,
+      aguardandoIniciativaJogadores: false,
+      acoesPadraoRestantes: 1,
+      acoesMovimentoRestantes: 1,
+      logCombateRecente: const [],
+    );
+    final campanhas = _substituirMapa(mapaEncerrado);
+    if (campanhas == null) return;
+    _ultimaMudancaEhEdicaoMapa = true;
+    emit(
+      state.copyWith(
+        campanhas: campanhas,
+        ultimoRelatorioCombate: relatorio,
       ),
     );
+    _agendarPublicacaoSnapshotLan(mapaEncerrado);
   }
 
   void enviarMapaAosJogadores() {
@@ -3031,7 +3216,11 @@ class MestreCubit extends Cubit<MestreState> {
         state.statusLan != StatusConexaoLan.desligado) {
       unawaited(
         _hostService!.publicarSnapshotMesa(
-          SnapshotMesa.sanitizadoDeMapa(areasEfeito: state.areasEfeitoAtivas, mapa),
+          SnapshotMesa.sanitizadoDeMapa(
+            areasEfeito: state.areasEfeitoAtivas,
+            ultimoRelatorioCombate: state.ultimoRelatorioCombate,
+            mapa,
+          ),
         ),
       );
     }
@@ -3183,6 +3372,7 @@ class MestreCubit extends Cubit<MestreState> {
     bool ehCura = false,
     bool ehMetade = false,
     String? motivo,
+    String? atacanteHeroiId,
   }) {
     final mapa = state.mapaAtual;
     if (mapa == null || tokenIds.isEmpty || valor <= 0) return;
@@ -3191,15 +3381,34 @@ class MestreCubit extends Cubit<MestreState> {
     final valorEfetivo = ehMetade ? (valor / 2).floor() : valor;
     final delta = ehCura ? valorEfetivo : -valorEfetivo;
 
+    int danoTotalAplicado = 0;
     final novosTokens = mapa.tokens.map((t) {
       if (!idsSet.contains(t.id)) return t;
       final novoPv = (t.pvAtual + delta).clamp(0, max(1, t.pvMax)).toInt();
+      if (!ehCura && valorEfetivo > 0) {
+        danoTotalAplicado += valorEfetivo;
+        if (t.ehHeroi) {
+          _obterStatsHeroi(t.id).registrarDanoRecebido(valorEfetivo);
+        }
+      }
       return t.copyWith(pvAtual: novoPv);
     }).toList();
 
-    _atualizarMapaAtual(mapa.copyWith(tokens: novosTokens));
+    if (!ehCura &&
+        atacanteHeroiId != null &&
+        atacanteHeroiId.isNotEmpty &&
+        danoTotalAplicado > 0) {
+      // Já registrou custoPm + contagem da magia no lançamento; acumula o dano resolvido.
+      _obterStatsHeroi(atacanteHeroiId).registrarDanoMagia(danoTotalAplicado);
+    }
+
+    final mapaAtualizado = mapa.copyWith(tokens: novosTokens);
+    _atualizarMapaAtual(mapaAtualizado);
     if (motivo != null && motivo.trim().isNotEmpty) {
       emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(motivo)));
+    }
+    if (!ehCura) {
+      _verificarFimDeCombateAutomatico(mapaAtualizado);
     }
   }
 
@@ -3218,6 +3427,7 @@ class MestreCubit extends Cubit<MestreState> {
         valor: pendente.valorRolado,
         ehCura: pendente.ehCura,
         ehMetade: ehMetade,
+        atacanteHeroiId: pendente.lancadorId,
       );
     }
 
@@ -3249,6 +3459,7 @@ class MestreCubit extends Cubit<MestreState> {
         valor: pendente.valorRolado,
         ehCura: pendente.ehCura,
         ehMetade: ehMetade,
+        atacanteHeroiId: pendente.lancadorId,
       );
     }
     emit(state.copyWith(limparMagiaLanPendente: true));

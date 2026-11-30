@@ -69,8 +69,15 @@ class _MestreBattlemapWidgetState extends State<MestreBattlemapWidget> {
     final escalaAlvo = (escalaAtual * fator).clamp(0.5, 3.5);
     final fatorEfetivo = escalaAlvo / escalaAtual;
     if ((fatorEfetivo - 1.0).abs() < 0.001) return;
-    matrix.scaleByDouble(fatorEfetivo, fatorEfetivo, 1.0, 1.0);
-    _transformController.value = matrix;
+    final tamanho = context.size;
+    final fx = tamanho != null ? tamanho.width / 2 : 0.0;
+    final fy = tamanho != null ? tamanho.height / 2 : 0.0;
+    final nova = Matrix4.identity()
+      ..translateByDouble(fx, fy, 0.0, 1.0)
+      ..scaleByDouble(fatorEfetivo, fatorEfetivo, 1.0, 1.0)
+      ..translateByDouble(-fx, -fy, 0.0, 1.0)
+      ..multiply(matrix);
+    _transformController.value = nova;
   }
 
   void _zoomIn() => _aplicarFatorZoom(1.25);
@@ -126,7 +133,7 @@ class _MestreBattlemapWidgetState extends State<MestreBattlemapWidget> {
                   transformationController: _transformController,
                   minScale: 0.5,
                   maxScale: 3.5,
-                  boundaryMargin: const EdgeInsets.all(100),
+                  boundaryMargin: const EdgeInsets.all(double.infinity),
                   child: Center(
                     child: AspectRatio(
                       aspectRatio: mapInfo.largura / mapInfo.altura,

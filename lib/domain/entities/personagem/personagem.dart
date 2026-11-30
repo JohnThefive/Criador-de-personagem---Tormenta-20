@@ -760,7 +760,7 @@ class Personagem {
       MotorModificadoresService.calcularPerdaCarismaTormenta(this);
 
   /// Em Tormenta 20: um personagem reduzido a menos que Car –5 torna-se um NPC sob controle do mestre.
-  bool get dominadoPelaTormenta => getValorFinal('CAR') < -5;
+  late final bool dominadoPelaTormenta = getValorFinal('CAR') < -5;
 
   // Este método calcula o valor final para exibir na tela (Base + Raça Fixa + Raça Variável + Forma Selvagem - Perda Tormenta)
   int getValorFinal(String sigla, {List<String>? bonusVariaveis}) {
@@ -864,7 +864,9 @@ class Personagem {
   }
 
   /// Deslocamento efetivo em metros (Anão e Golem nunca têm deslocamento reduzido por carga ou armadura)
-  int get deslocamentoEfetivoMetros {
+  late final int deslocamentoEfetivoMetros = _calcularDeslocamentoEfetivoMetros();
+
+  int _calcularDeslocamentoEfetivoMetros() {
     final rId = raca?.id.toLowerCase() ?? '';
     final imuneReducao = rId == 'anao' || rId == 'anão' || rId == 'golem';
     int desc = deslocamentoBaseMetros;
@@ -917,7 +919,7 @@ class Personagem {
   int get bonusEscudo => escudoEquipado?.bonusDefesaEfetivo ?? 0;
   bool get usaArmaduraPesada => armaduraEquipada?.ehArmaduraPesada ?? false;
 
-  int get bonusDeclarativoDefesa =>
+  late final int bonusDeclarativoDefesa =
       MotorModificadoresService.calcularBonusDeclarativoDefesa(this);
 
   int get bonusFormaDefesa =>
@@ -933,7 +935,9 @@ class Personagem {
 
   /// Defesa final calculada reativamente:
   /// Defesa = 10 + (usaArmaduraPesada ? bonusDelicada : modDES) + bonusArmadura + bonusEscudo + bonusRacial + bonusForma + bonusCompanheiro + bonusDeclarativoDefesa + outrosBonusDefesa + bonusEfeitosDefesa
-  int get defesaFinal {
+  late final int defesaFinal = _calcularDefesaFinal();
+
+  int _calcularDefesaFinal() {
     final modDes = getValorFinal('DES');
     final modDesAplicado = usaArmaduraPesada
         ? MotorModificadoresService.calcularBonusDestrezaDelicadaArmaduraPesada(

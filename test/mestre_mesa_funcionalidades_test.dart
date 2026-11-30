@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:t20_creator/domain/entities/combate/grid_tatico.dart';
 import 'package:t20_creator/domain/entities/combate/monstro.dart';
+import 'package:t20_creator/domain/entities/entidade_sessao_lan/sessao_lan_modelos.dart';
 import 'package:t20_creator/domain/entities/mestre/modelos_mestre.dart';
 import 'package:t20_creator/presentation/controllers/mestre_controller/mestre_cubit.dart';
 import 'package:t20_creator/presentation/screens/mestre/widgets/tela_bestiario_mestre.dart';
@@ -498,6 +499,96 @@ void main() {
         final atualizado = cubit.state.mapaAtual!.tokens
             .firstWhere((t) => t.id == token.id);
         expect(atualizado.condicoes, contains('Abalado'));
+      },
+    );
+
+    test(
+      'Mestre em combate ativo não consegue burlar deslocamento do inimigo com múltiplos movimentos',
+      () {
+        final cubit = MestreCubit();
+        addTearDown(cubit.close);
+
+        cubit.adicionarAmeacaNoMapa(_bossTeste());
+        cubit.rolarIniciativaCena();
+        final turnoId = cubit.state.mapaAtual!.tokenTurnoAtualId!;
+        final inimigo = cubit.state.mapaAtual!.tokens.firstWhere(
+          (t) => t.id == turnoId,
+        );
+
+        expect(cubit.state.mapaAtual!.acoesMovimentoRestantes, equals(1));
+        expect(cubit.state.mapaAtual!.acoesPadraoRestantes, equals(1));
+
+        // 1º movimento: consome Ação de Movimento
+        cubit.aoClicarTokenNoMapa(inimigo);
+        final destino1 = cubit.state.celulasAlcancaveisToken.first;
+        cubit.aoClicarCelulaMapa(destino1);
+        expect(cubit.state.mapaAtual!.acoesMovimentoRestantes, equals(0));
+        expect(cubit.state.mapaAtual!.acoesPadraoRestantes, equals(1));
+
+        // 2º movimento (usando Ação Padrão): consome Ação Padrão
+        final inimigoPos1 = cubit.state.mapaAtual!.tokens.firstWhere(
+          (t) => t.id == inimigo.id,
+        );
+        cubit.aoClicarTokenNoMapa(inimigoPos1);
+        final destino2 = cubit.state.celulasAlcancaveisToken.firstWhere(
+          (p) => p != inimigoPos1.posicao,
+        );
+        cubit.aoClicarCelulaMapa(destino2);
+        expect(cubit.state.mapaAtual!.acoesMovimentoRestantes, equals(0));
+        expect(cubit.state.mapaAtual!.acoesPadraoRestantes, equals(0));
+
+        // 3ª tentativa no mesmo turno: bloqueada (sem células alcançáveis)
+        final inimigoPos2 = cubit.state.mapaAtual!.tokens.firstWhere(
+          (t) => t.id == inimigo.id,
+        );
+        cubit.aoClicarTokenNoMapa(inimigoPos2);
+        expect(cubit.state.celulasAlcancaveisToken, isEmpty);
+      },
+    );
+
+    test(
+      'Relatório de combate LAN agrega estatísticas individuais e de grupo e dispara ao zerar PV dos inimigos',
+      () {
+        final cubit = MestreCubit(autoPersistir: false);
+        addTearDown(cubit.close);
+
+        cubit.criarMapa(nome: 'Arena Relatorio', largura: 8, altura: 8);
+        cubit.adicionarAmeacaNoMapa(_bossTeste());
+        cubit.adicionarTokenCustomizadoNoMapa(
+          nome: 'Valeros',
+          ehHeroi: true,
+          tipo: TipoCombatenteMapa.heroi,
+          pvMax: 40,
+          pmMax: 12,
+          defesa: 18,
+        );
+
+        cubit.iniciarCombateComSurpresa(aguardarJogadores: false);
+        final mapaIni = cubit.state.mapaAtual!;
+        final heroi = mapaIni.tokens.firstWhere((t) => t.ehHeroi);
+
+        // Reduz PV do herói em combate (dano sofrido) e depois zera todos os inimigos
+        cubit.ajustarPvToken(heroi.id, -7);
+        for (final ini in cubit.state.mapaAtual!.tokens.where(
+          (t) => !t.ehHeroi,
+        )) {
+          cubit.ajustarPvToken(ini.id, -(ini.pvAtual + 10));
+        }
+
+        final rel = cubit.state.ultimoRelatorioCombate;
+        expect(rel, isNotNull);
+        expect(rel!.vitoria, isTrue);
+        expect(cubit.state.mapaAtual!.tokenTurnoAtualId, isNull);
+        expect(rel.estatisticaDoJogador(heroi.id)?.danoTotalRecebido, equals(7));
+        expect(rel.maiorDanoSofrido?.characterId, equals(heroi.id));
+
+        // Round-trip JSON do SnapshotMesa com relatório
+        final snap = SnapshotMesa.sanitizadoDeMapa(
+          cubit.state.mapaAtual!,
+          ultimoRelatorioCombate: rel,
+        );
+        final decoded = SnapshotMesa.fromJson(snap.toJson());
+        expect(decoded.ultimoRelatorioCombate, equals(rel));
       },
     );
   });

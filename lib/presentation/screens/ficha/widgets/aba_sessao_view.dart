@@ -112,6 +112,7 @@ class _AbaSessaoViewState extends State<AbaSessaoView> {
                 ),
               ),
             ),
+            const SliverKeyboardSpacer(),
           ],
         );
       },

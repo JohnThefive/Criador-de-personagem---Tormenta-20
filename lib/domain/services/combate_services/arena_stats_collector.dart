@@ -94,6 +94,11 @@ class ArenaStatsCollector {
   void registrarMagia({required int custoPm, int dano = 0}) {
     _pmGasto += custoPm;
     _magiasLancadas++;
+    registrarDanoMagia(dano);
+  }
+
+  /// Acumula dano de magia resolvida após o lançamento (sem duplicar contagem de magias).
+  void registrarDanoMagia(int dano) {
     if (dano > 0) {
       _danoCausado += dano;
       if (dano > _maiorDanoGolpe) {

@@ -63,44 +63,45 @@ class PersonagemStorageService implements IPersonagemRepository {
 
   @visibleForTesting
   static void setDiretorioTeste(Directory? dir) {
+    if (dir != null && !dir.existsSync()) {
+      dir.createSync(recursive: true);
+    }
     _cachedDiretorioPersonagens = dir;
   }
 
   @visibleForTesting
   static void setDiretorioFotosTeste(Directory? dir) {
+    if (dir != null && !dir.existsSync()) {
+      dir.createSync(recursive: true);
+    }
     _cachedDiretorioFotos = dir;
   }
 
   // Retorna a pasta interna onde o app tem permissão de escrita no Android
-  // Retorna a pasta interna onde o app tem permissão de escrita no Android
   static Future<Directory> _getDiretorioPersonagens() async {
-    Directory pasta;
     if (_cachedDiretorioPersonagens != null) {
-      pasta = _cachedDiretorioPersonagens!;
-    } else {
-      final appDir = await getApplicationDocumentsDirectory();
-      pasta = Directory('${appDir.path}/personagens');
-      _cachedDiretorioPersonagens = pasta;
+      return _cachedDiretorioPersonagens!;
     }
-    if (!pasta.existsSync()) {
-      pasta.createSync(recursive: true);
+    final appDir = await getApplicationDocumentsDirectory();
+    final pasta = Directory('${appDir.path}/personagens');
+    if (!await pasta.exists()) {
+      await pasta.create(recursive: true);
     }
+    _cachedDiretorioPersonagens = pasta;
     return pasta;
   }
 
   // Retorna a pasta interna de fotos dos personagens
   static Future<Directory> _getDiretorioFotos() async {
-    Directory pasta;
     if (_cachedDiretorioFotos != null) {
-      pasta = _cachedDiretorioFotos!;
-    } else {
-      final appDir = await getApplicationDocumentsDirectory();
-      pasta = Directory('${appDir.path}/fotos');
-      _cachedDiretorioFotos = pasta;
+      return _cachedDiretorioFotos!;
     }
-    if (!pasta.existsSync()) {
-      pasta.createSync(recursive: true);
+    final appDir = await getApplicationDocumentsDirectory();
+    final pasta = Directory('${appDir.path}/fotos');
+    if (!await pasta.exists()) {
+      await pasta.create(recursive: true);
     }
+    _cachedDiretorioFotos = pasta;
     return pasta;
   }
 

@@ -154,16 +154,25 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
     );
   }
 
-  /// Rola `1d20 + Iniciativa` do personagem e envia ao Mestre pelo canal LAN já existente.
+  /// Rola `1d20 + Iniciativa` do personagem (ou envia [totalManual] para dados físicos)
+  /// e envia ao Mestre pelo canal LAN já existente.
   Future<({int d20, int mod, int total})?> enviarMinhaIniciativa({
     Random? random,
+    int? totalManual,
   }) async {
     if (state.estadoConexao != EstadoConexaoJogador.conectado) return null;
     final ficha = _lerFichaState();
     final p = ficha.personagem;
-    final d20 = 1 + (random ?? Random()).nextInt(20);
     final mod = p.getValorPericia('INICIATIVA');
-    final total = d20 + mod;
+    final int d20;
+    final int total;
+    if (totalManual != null) {
+      total = totalManual;
+      d20 = totalManual - mod;
+    } else {
+      d20 = 1 + (random ?? Random()).nextInt(20);
+      total = d20 + mod;
+    }
     await _clienteService.enviarAtualizacaoPersonagem(
       AtualizacaoPersonagemSessao(
         characterId: p.id,

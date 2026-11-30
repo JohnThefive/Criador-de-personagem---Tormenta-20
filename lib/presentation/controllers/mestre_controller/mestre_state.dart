@@ -57,6 +57,7 @@ class MestreState {
   final TipoArea formaAreaMestre;
   final double tamanhoAreaMestreMetros;
   final EventoMagiaLanPendente? magiaLanPendente;
+  final RelatorioCombateLan? ultimoRelatorioCombate;
 
   const MestreState({
     required this.campanhas,
@@ -90,6 +91,7 @@ class MestreState {
     this.formaAreaMestre = TipoArea.esfera,
     this.tamanhoAreaMestreMetros = 6.0,
     this.magiaLanPendente,
+    this.ultimoRelatorioCombate,
   });
 
   CampanhaMestre? get campanhaAtual {
@@ -171,6 +173,8 @@ class MestreState {
     double? tamanhoAreaMestreMetros,
     EventoMagiaLanPendente? magiaLanPendente,
     bool limparMagiaLanPendente = false,
+    RelatorioCombateLan? ultimoRelatorioCombate,
+    bool limparRelatorioCombate = false,
   }) {
     return MestreState(
       campanhas: campanhas ?? this.campanhas,
@@ -223,6 +227,9 @@ class MestreState {
       magiaLanPendente: limparMagiaLanPendente
           ? null
           : (magiaLanPendente ?? this.magiaLanPendente),
+      ultimoRelatorioCombate: limparRelatorioCombate
+          ? null
+          : (ultimoRelatorioCombate ?? this.ultimoRelatorioCombate),
     );
   }
 }

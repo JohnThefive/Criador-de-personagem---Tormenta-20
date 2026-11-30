@@ -288,6 +288,9 @@ class _FichaViewState extends State<_FichaView>
           },
         ),
         BlocBuilder<SessaoJogadorCubit, SessaoJogadorState>(
+          buildWhen: (prev, curr) =>
+              prev.estaConectado != curr.estaConectado ||
+              prev.ultimoSnapshot != curr.ultimoSnapshot,
           builder: (context, sessaoState) {
             final snap = sessaoState.ultimoSnapshot;
             if (!sessaoState.estaConectado || snap == null) {
@@ -363,12 +366,27 @@ class _FichaViewState extends State<_FichaView>
   Widget build(BuildContext context) {
     const t20Red = Color(0xFFC62828);
     final cubit = context.read<FichaCubit>();
-    final media = MediaQuery.of(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.5);
+    final temPendente = context.select<FichaCubit, bool>(
+      (c) =>
+          c.state.personagem.classes.any((cl) => cl.temPoderPendente) ||
+          AprendizadoMagiaService.calcularMagiasPendentesPersonagem(
+                c.state.personagem,
+              ) >
+              0,
+    );
+    final dominadoTormenta = context.select<FichaCubit, bool>(
+      (c) => c.state.personagem.dominadoPelaTormenta,
+    );
+    final temMiniMapa = context.select<SessaoJogadorCubit, bool>(
+      (s) => s.state.estaConectado && s.state.ultimoSnapshot != null,
+    );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: T20SystemUi.estiloFicha,
       child: Scaffold(
         backgroundColor: t20Red,
+        resizeToAvoidBottomInset: false,
         body: SafeArea(
           bottom: false,
           child: LayoutBuilder(
@@ -429,25 +447,9 @@ class _FichaViewState extends State<_FichaView>
               }
 
               // Retrato (ou paisagem estreita < 600 dp): cabeçalho recolhível via NestedScrollView
-              final textScale = media.textScaler.scale(1.0).clamp(1.0, 1.5);
               final compactHeaderHeight =
                   (78.0 + (textScale - 1.0) * 28.0).ceilToDouble();
-              final tabBarHeight = 44.0;
-
-              final temPendente = context.select<FichaCubit, bool>(
-                (c) =>
-                    c.state.personagem.classes.any((cl) => cl.temPoderPendente) ||
-                    AprendizadoMagiaService.calcularMagiasPendentesPersonagem(
-                          c.state.personagem,
-                        ) >
-                        0,
-              );
-              final dominadoTormenta = context.select<FichaCubit, bool>(
-                (c) => c.state.personagem.dominadoPelaTormenta,
-              );
-              final temMiniMapa = context.select<SessaoJogadorCubit, bool>(
-                (s) => s.state.estaConectado && s.state.ultimoSnapshot != null,
-              );
+              const tabBarHeight = 44.0;
 
               final extraEstreito = constraints.maxWidth < 350 ? 28.0 : 0.0;
               final baseExpandedTop =
@@ -482,6 +484,7 @@ class _FichaViewState extends State<_FichaView>
                           maxExtentValue: maxExtent,
                           tabBarHeight: tabBarHeight,
                           corFundoTopo: t20Red,
+                          mostrarMiniMapa: _mostrarMiniMapaNaFicha,
                           expandedBuilder: (context) => Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -655,6 +658,7 @@ class _FichaCabecalhoSliverDelegate extends SliverPersistentHeaderDelegate {
   final double maxExtentValue;
   final double tabBarHeight;
   final Color corFundoTopo;
+  final bool mostrarMiniMapa;
   final WidgetBuilder expandedBuilder;
   final Widget compactWidget;
   final Widget tabBarWidget;
@@ -664,6 +668,7 @@ class _FichaCabecalhoSliverDelegate extends SliverPersistentHeaderDelegate {
     required this.maxExtentValue,
     required this.tabBarHeight,
     required this.corFundoTopo,
+    required this.mostrarMiniMapa,
     required this.expandedBuilder,
     required this.compactWidget,
     required this.tabBarWidget,
@@ -729,7 +734,11 @@ class _FichaCabecalhoSliverDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   bool shouldRebuild(covariant _FichaCabecalhoSliverDelegate oldDelegate) {
-    return true;
+    return minExtentValue != oldDelegate.minExtentValue ||
+        maxExtentValue != oldDelegate.maxExtentValue ||
+        tabBarHeight != oldDelegate.tabBarHeight ||
+        corFundoTopo != oldDelegate.corFundoTopo ||
+        mostrarMiniMapa != oldDelegate.mostrarMiniMapa;
   }
 }
 

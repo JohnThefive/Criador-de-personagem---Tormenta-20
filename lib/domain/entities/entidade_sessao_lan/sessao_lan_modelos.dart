@@ -522,6 +522,176 @@ class EventoMagiaLanPendente extends Equatable {
       ];
 }
 
+/// Métricas individuais de um jogador ao final de um combate na sessão LAN.
+class EstatisticaJogadorCombateLan extends Equatable {
+  final String characterId;
+  final String nomePersonagem;
+  final int rodadasTotais;
+  final int totalAtaques;
+  final int totalAcertos;
+  final int totalCriticos;
+  final int danoTotalCausado;
+  final int maiorDanoGolpe;
+  final int danoTotalRecebido;
+  final int pmGasto;
+  final int magiasLancadas;
+
+  const EstatisticaJogadorCombateLan({
+    required this.characterId,
+    required this.nomePersonagem,
+    required this.rodadasTotais,
+    this.totalAtaques = 0,
+    this.totalAcertos = 0,
+    this.totalCriticos = 0,
+    this.danoTotalCausado = 0,
+    this.maiorDanoGolpe = 0,
+    this.danoTotalRecebido = 0,
+    this.pmGasto = 0,
+    this.magiasLancadas = 0,
+  });
+
+  int get totalErros => totalAtaques - totalAcertos;
+
+  double get dpr => rodadasTotais > 0 ? danoTotalCausado / rodadasTotais : 0.0;
+
+  double get taxaAcerto =>
+      totalAtaques > 0 ? (totalAcertos / totalAtaques) * 100.0 : 0.0;
+
+  double get taxaCritico =>
+      totalAcertos > 0 ? (totalCriticos / totalAcertos) * 100.0 : 0.0;
+
+  Map<String, dynamic> toJson() => {
+        'characterId': characterId,
+        'nomePersonagem': nomePersonagem,
+        'rodadasTotais': rodadasTotais,
+        'totalAtaques': totalAtaques,
+        'totalAcertos': totalAcertos,
+        'totalCriticos': totalCriticos,
+        'danoTotalCausado': danoTotalCausado,
+        'maiorDanoGolpe': maiorDanoGolpe,
+        'danoTotalRecebido': danoTotalRecebido,
+        'pmGasto': pmGasto,
+        'magiasLancadas': magiasLancadas,
+      };
+
+  factory EstatisticaJogadorCombateLan.fromJson(Map<String, dynamic> json) {
+    return EstatisticaJogadorCombateLan(
+      characterId: (json['characterId'] ?? '').toString(),
+      nomePersonagem: (json['nomePersonagem'] ?? 'Herói').toString(),
+      rodadasTotais: (json['rodadasTotais'] as num?)?.toInt() ?? 1,
+      totalAtaques: (json['totalAtaques'] as num?)?.toInt() ?? 0,
+      totalAcertos: (json['totalAcertos'] as num?)?.toInt() ?? 0,
+      totalCriticos: (json['totalCriticos'] as num?)?.toInt() ?? 0,
+      danoTotalCausado: (json['danoTotalCausado'] as num?)?.toInt() ?? 0,
+      maiorDanoGolpe: (json['maiorDanoGolpe'] as num?)?.toInt() ?? 0,
+      danoTotalRecebido: (json['danoTotalRecebido'] as num?)?.toInt() ?? 0,
+      pmGasto: (json['pmGasto'] as num?)?.toInt() ?? 0,
+      magiasLancadas: (json['magiasLancadas'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+        characterId,
+        nomePersonagem,
+        rodadasTotais,
+        totalAtaques,
+        totalAcertos,
+        totalCriticos,
+        danoTotalCausado,
+        maiorDanoGolpe,
+        danoTotalRecebido,
+        pmGasto,
+        magiasLancadas,
+      ];
+}
+
+/// Relatório consolidado de combate da mesa LAN (individual por jogador + destaques do grupo).
+class RelatorioCombateLan extends Equatable {
+  final String id;
+  final int rodadasTotais;
+  final bool vitoria;
+  final List<EstatisticaJogadorCombateLan> jogadores;
+
+  const RelatorioCombateLan({
+    required this.id,
+    required this.rodadasTotais,
+    required this.vitoria,
+    required this.jogadores,
+  });
+
+  int get danoTotalGrupo =>
+      jogadores.fold(0, (s, j) => s + j.danoTotalCausado);
+
+  int get danoRecebidoGrupo =>
+      jogadores.fold(0, (s, j) => s + j.danoTotalRecebido);
+
+  int get ataquesTotalGrupo =>
+      jogadores.fold(0, (s, j) => s + j.totalAtaques);
+
+  int get pmTotalGrupo => jogadores.fold(0, (s, j) => s + j.pmGasto);
+
+  EstatisticaJogadorCombateLan? _melhorPor(
+    int Function(EstatisticaJogadorCombateLan) metrica,
+  ) {
+    EstatisticaJogadorCombateLan? melhor;
+    int maior = 0;
+    for (final j in jogadores) {
+      final v = metrica(j);
+      if (v > maior) {
+        maior = v;
+        melhor = j;
+      }
+    }
+    return melhor;
+  }
+
+  EstatisticaJogadorCombateLan? get maiorDanoCausado =>
+      _melhorPor((j) => j.danoTotalCausado);
+
+  EstatisticaJogadorCombateLan? get maiorDanoSofrido =>
+      _melhorPor((j) => j.danoTotalRecebido);
+
+  EstatisticaJogadorCombateLan? get maisAtaques =>
+      _melhorPor((j) => j.totalAtaques);
+
+  EstatisticaJogadorCombateLan? get maiorGolpe =>
+      _melhorPor((j) => j.maiorDanoGolpe);
+
+  EstatisticaJogadorCombateLan? get maiorGastoPm =>
+      _melhorPor((j) => j.pmGasto);
+
+  EstatisticaJogadorCombateLan? estatisticaDoJogador(String characterId) =>
+      jogadores.where((j) => j.characterId == characterId).firstOrNull;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'rodadasTotais': rodadasTotais,
+        'vitoria': vitoria,
+        'jogadores': jogadores.map((j) => j.toJson()).toList(growable: false),
+      };
+
+  factory RelatorioCombateLan.fromJson(Map<String, dynamic> json) {
+    final rawList = json['jogadores'] as List<dynamic>? ?? const [];
+    return RelatorioCombateLan(
+      id: (json['id'] ?? '').toString(),
+      rodadasTotais: (json['rodadasTotais'] as num?)?.toInt() ?? 1,
+      vitoria: json['vitoria'] == true,
+      jogadores: rawList
+          .whereType<Map>()
+          .map(
+            (m) => EstatisticaJogadorCombateLan.fromJson(
+              Map<String, dynamic>.from(m),
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  @override
+  List<Object?> get props => [id, rodadasTotais, vitoria, jogadores];
+}
+
 /// Snapshot sanitizado do [MapaBatalhaMestre] enviado pelo Host aos jogadores.
 /// Nunca inclui tokens ocultos ao jogador nem a ficha completa de monstros do Mestre.
 class SnapshotMesa extends Equatable {
@@ -543,6 +713,7 @@ class SnapshotMesa extends Equatable {
   final Set<Posicao2D> celulasReveladas;
   final List<TokenNoMapa> tokensVisiveis;
   final List<AreaEfeitoAtivaLan> areasEfeitoVisiveis;
+  final RelatorioCombateLan? ultimoRelatorioCombate;
 
   const SnapshotMesa({
     required this.mapaId,
@@ -563,6 +734,7 @@ class SnapshotMesa extends Equatable {
     this.celulasReveladas = const {},
     this.tokensVisiveis = const [],
     this.areasEfeitoVisiveis = const [],
+    this.ultimoRelatorioCombate,
   });
 
   /// Constrói a visão segura para jogadores a partir de um [MapaBatalhaMestre].
@@ -571,6 +743,7 @@ class SnapshotMesa extends Equatable {
   factory SnapshotMesa.sanitizadoDeMapa(
     MapaBatalhaMestre mapa, {
     List<AreaEfeitoAtivaLan> areasEfeito = const [],
+    RelatorioCombateLan? ultimoRelatorioCombate,
   }) {
     final mapaProjetado = projectMapaFor(const VisaoMestreComoJogador(), mapa);
     final tokensSeguros = mapaProjetado.tokens
@@ -629,6 +802,7 @@ class SnapshotMesa extends Equatable {
       celulasReveladas: Set<Posicao2D>.from(mapaProjetado.celulasReveladas),
       tokensVisiveis: tokensSeguros,
       areasEfeitoVisiveis: List.unmodifiable(areasSeguras),
+      ultimoRelatorioCombate: ultimoRelatorioCombate,
     );
   }
 
@@ -671,6 +845,8 @@ class SnapshotMesa extends Equatable {
           'areasEfeitoVisiveis': areasEfeitoVisiveis
               .map((a) => a.toJson())
               .toList(growable: false),
+        if (ultimoRelatorioCombate != null)
+          'ultimoRelatorioCombate': ultimoRelatorioCombate!.toJson(),
       };
 
   factory SnapshotMesa.fromJson(Map<String, dynamic> json) {
@@ -679,6 +855,7 @@ class SnapshotMesa extends Equatable {
     final reveladasRaw = json['celulasReveladas'] as List<dynamic>? ?? const [];
     final tokensRaw = json['tokensVisiveis'] as List<dynamic>? ?? const [];
     final areasRaw = json['areasEfeitoVisiveis'] as List<dynamic>? ?? const [];
+    final relatorioRaw = json['ultimoRelatorioCombate'] as Map?;
 
     final mapaTerrenos = <Posicao2D, TipoTerreno>{};
     for (final item in terrenosRaw.whereType<Map>()) {
@@ -747,6 +924,11 @@ class SnapshotMesa extends Equatable {
           .whereType<Map>()
           .map((m) => AreaEfeitoAtivaLan.fromJson(Map<String, dynamic>.from(m)))
           .toList(growable: false),
+      ultimoRelatorioCombate: relatorioRaw != null
+          ? RelatorioCombateLan.fromJson(
+              Map<String, dynamic>.from(relatorioRaw),
+            )
+          : null,
     );
   }
 
@@ -770,5 +952,6 @@ class SnapshotMesa extends Equatable {
         celulasReveladas,
         tokensVisiveis,
         areasEfeitoVisiveis,
+        ultimoRelatorioCombate,
       ];
 }

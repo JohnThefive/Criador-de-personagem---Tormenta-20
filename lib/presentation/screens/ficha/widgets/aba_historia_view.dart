@@ -294,6 +294,7 @@ class _AbaHistoriaViewState extends State<AbaHistoriaView> {
                 ],
               ),
             ),
+            const SliverKeyboardSpacer(),
           ],
         );
       },

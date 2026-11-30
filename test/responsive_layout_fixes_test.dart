@@ -266,5 +266,33 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'Retrato 360x800 com teclado aberto (viewInsets=340): não colapsa para paisagem nem estoura layout',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(360, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(360, 800),
+                viewInsets: EdgeInsets.only(bottom: 340),
+              ),
+              child: FichaScreen(
+                personagemInicial: _criarPersonagemTeste(),
+                repository: _FakeRepo(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('topo_alinhamento_idade')), findsOneWidget);
+        expect(find.byType(NestedScrollView), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
