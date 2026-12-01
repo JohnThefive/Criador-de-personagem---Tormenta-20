@@ -231,6 +231,10 @@ class PersonagemStorageService implements IPersonagemRepository {
       'atributosVariaveisRaca': p.atributosVariaveisRaca,
       'origemId': p.origem?.id,
       'poderesGeraisKeys': p.poderesGerais.map((pod) => pod.key).toList(),
+      'poderesGeraisCustomJson': p.poderesGerais
+          .where((pod) => pod.key.startsWith('CUSTOM_'))
+          .map((pod) => pod.toJson())
+          .toList(),
       'divindadeId': p.divindade?.id,
       'poderesConcedidosKeys': p.poderesConcedidos
           .map((pod) => pod.key)
@@ -256,6 +260,10 @@ class PersonagemStorageService implements IPersonagemRepository {
       'tibares': p.tibares,
       'tibaresOuro': p.tibaresOuro,
       'outrosBonusDefesa': p.outrosBonusDefesa,
+      'outrosBonusAtributos': p.outrosBonusAtributos,
+      'outrosBonusPV': p.outrosBonusPV,
+      'outrosBonusPM': p.outrosBonusPM,
+      'deslocamentoCustomMetros': p.deslocamentoCustomMetros,
       'rdPadrao': p.rdPadrao,
       'rdsDiversas': p.rdsDiversas,
       'proficienciasExtras': p.proficienciasExtras,
@@ -330,6 +338,17 @@ class PersonagemStorageService implements IPersonagemRepository {
             BancoDePoderesGerais.getByKey(keyStr);
         if (pod != null && !poderesGeraisList.any((p) => p.key == pod!.key)) {
           poderesGeraisList.add(pod);
+        }
+      }
+    }
+    if (map['poderesGeraisCustomJson'] is List) {
+      for (final rawPod in map['poderesGeraisCustomJson'] as List) {
+        if (rawPod is Map) {
+          final pod = Poder.fromJson(Map<String, dynamic>.from(rawPod));
+          if (pod.key.isNotEmpty &&
+              !poderesGeraisList.any((p) => p.key == pod.key)) {
+            poderesGeraisList.add(pod);
+          }
         }
       }
     }
@@ -501,6 +520,16 @@ class PersonagemStorageService implements IPersonagemRepository {
       });
     }
 
+    final Map<String, int> outrosBonusAtributosMap = {};
+    if (map['outrosBonusAtributos'] is Map) {
+      (map['outrosBonusAtributos'] as Map).forEach((k, v) {
+        final parsed = (v as num?)?.toInt() ?? int.tryParse(v.toString()) ?? 0;
+        if (parsed != 0) {
+          outrosBonusAtributosMap[k.toString().toUpperCase()] = parsed;
+        }
+      });
+    }
+
     final Map<int, String> notasProgressaoMap = {};
     if (map['notasProgressaoPorNivel'] is Map) {
       (map['notasProgressaoPorNivel'] as Map).forEach((k, v) {
@@ -587,6 +616,11 @@ class PersonagemStorageService implements IPersonagemRepository {
       tibares: (map['tibares'] as num?)?.toInt() ?? 0,
       tibaresOuro: (map['tibaresOuro'] as num?)?.toInt() ?? 0,
       outrosBonusDefesa: (map['outrosBonusDefesa'] as num?)?.toInt() ?? 0,
+      outrosBonusAtributos: outrosBonusAtributosMap,
+      outrosBonusPV: (map['outrosBonusPV'] as num?)?.toInt() ?? 0,
+      outrosBonusPM: (map['outrosBonusPM'] as num?)?.toInt() ?? 0,
+      deslocamentoCustomMetros:
+          (map['deslocamentoCustomMetros'] as num?)?.toDouble(),
       rdPadrao: (map['rdPadrao'] as num?)?.toInt() ?? 0,
       rdsDiversas: List<String>.from(map['rdsDiversas'] ?? const []),
       proficienciasExtras: List<String>.from(

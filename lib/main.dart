@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:t20_creator/domain/services/data_services/catalogo_service.dart';
 
 // Importe seus arquivos
+import 'features/ia/data/firebase_ia_bootstrap.dart';
 import 'presentation/controllers/home_controller/home_cubit.dart';
 import 'presentation/controllers/ficha_controller/personagem_cubit.dart';
 import 'presentation/screens/home/home_screen.dart';
@@ -11,6 +12,7 @@ import 'presentation/widgets/app_safe_scaffold.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await T20SystemUi.configurarEdgeToEdge();
+  await FirebaseIaBootstrap.inicializar();
   await CatalogoService.carregarTodos();
   runApp(const T20App());
 }

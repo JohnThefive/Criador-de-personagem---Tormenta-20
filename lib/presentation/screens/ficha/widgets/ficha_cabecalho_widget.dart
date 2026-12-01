@@ -147,6 +147,7 @@ Future<void> mostrarDialogoAjustePV(
   FichaCubit cubit,
 ) async {
   final p = cubit.personagem;
+  bool abrirEditorMax = false;
   final ajuste = await showDialog<int>(
     context: context,
     builder: (_) => AjusteRecursoDialog(
@@ -158,8 +159,27 @@ Future<void> mostrarDialogoAjustePV(
       corReducao: Colors.red.shade700,
       labelAumento: 'CURA (+)',
       corAumento: Colors.green.shade700,
+      bonusMaximoAtual: p.outrosBonusPV,
+      onEditarBonusMaximo: () => abrirEditorMax = true,
     ),
   );
+
+  if (abrirEditorMax && context.mounted) {
+    final res = await showDialog<String>(
+      context: context,
+      builder: (_) => CampoTextoDialog(
+        titulo: 'Bônus "Outros" em PV Máximo',
+        valorInicial: '${p.outrosBonusPV}',
+        label: 'Bônus/penalidade extra (itens, bênçãos, regras)',
+        hint: 'Ex: 5 ou -2',
+        keyboardType: const TextInputType.numberWithOptions(signed: true),
+      ),
+    );
+    if (res != null) {
+      await cubit.definirOutrosBonusPV(int.tryParse(res) ?? 0);
+    }
+    return;
+  }
 
   if (ajuste != null && context.mounted) {
     if (ajuste < 0) {
@@ -176,6 +196,7 @@ Future<void> mostrarDialogoAjustePM(
   FichaCubit cubit,
 ) async {
   final p = cubit.personagem;
+  bool abrirEditorMax = false;
   final ajuste = await showDialog<int>(
     context: context,
     builder: (_) => AjusteRecursoDialog(
@@ -187,8 +208,27 @@ Future<void> mostrarDialogoAjustePM(
       corReducao: Colors.orange.shade800,
       labelAumento: 'RECUPERAR (+)',
       corAumento: Colors.blue.shade700,
+      bonusMaximoAtual: p.outrosBonusPM,
+      onEditarBonusMaximo: () => abrirEditorMax = true,
     ),
   );
+
+  if (abrirEditorMax && context.mounted) {
+    final res = await showDialog<String>(
+      context: context,
+      builder: (_) => CampoTextoDialog(
+        titulo: 'Bônus "Outros" em PM Máximo',
+        valorInicial: '${p.outrosBonusPM}',
+        label: 'Bônus/penalidade extra (itens, bênçãos, regras)',
+        hint: 'Ex: 3 ou -1',
+        keyboardType: const TextInputType.numberWithOptions(signed: true),
+      ),
+    );
+    if (res != null) {
+      await cubit.definirOutrosBonusPM(int.tryParse(res) ?? 0);
+    }
+    return;
+  }
 
   if (ajuste != null && context.mounted) {
     if (ajuste < 0) {

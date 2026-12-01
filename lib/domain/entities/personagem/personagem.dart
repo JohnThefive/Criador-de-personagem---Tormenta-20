@@ -49,8 +49,12 @@ class Personagem {
   final int tibares; // Dinheiro padrão em T$ (Tibar de Prata)
   final int tibaresOuro; // TO (10 T$)
 
-  // Defesa, Redução de Dano, Efeitos Temporários e Proficiências extras
+  // Defesa, Redução de Dano, Efeitos Temporários, Proficiências e Personalizações pós-criação
   final int outrosBonusDefesa;
+  final Map<String, int> outrosBonusAtributos;
+  final int outrosBonusPV;
+  final int outrosBonusPM;
+  final double? deslocamentoCustomMetros;
   final int rdPadrao;
   final List<String> rdsDiversas;
   final List<String> proficienciasExtras;
@@ -136,6 +140,10 @@ class Personagem {
     this.tibaresOuro = 0,
     // Defesa, RD e efeitos temporários
     this.outrosBonusDefesa = 0,
+    this.outrosBonusAtributos = const {},
+    this.outrosBonusPV = 0,
+    this.outrosBonusPM = 0,
+    this.deslocamentoCustomMetros,
     this.rdPadrao = 0,
     this.rdsDiversas = const [],
     this.proficienciasExtras = const [],
@@ -283,6 +291,11 @@ class Personagem {
     int? tibares,
     int? tibaresOuro,
     int? outrosBonusDefesa,
+    Map<String, int>? outrosBonusAtributos,
+    int? outrosBonusPV,
+    int? outrosBonusPM,
+    double? deslocamentoCustomMetros,
+    bool usarDeslocamentoRacial = false,
     int? rdPadrao,
     List<String>? rdsDiversas,
     List<String>? proficienciasExtras,
@@ -355,6 +368,12 @@ class Personagem {
       tibares: tibares ?? this.tibares,
       tibaresOuro: tibaresOuro ?? this.tibaresOuro,
       outrosBonusDefesa: outrosBonusDefesa ?? this.outrosBonusDefesa,
+      outrosBonusAtributos: outrosBonusAtributos ?? this.outrosBonusAtributos,
+      outrosBonusPV: outrosBonusPV ?? this.outrosBonusPV,
+      outrosBonusPM: outrosBonusPM ?? this.outrosBonusPM,
+      deslocamentoCustomMetros: usarDeslocamentoRacial
+          ? null
+          : (deslocamentoCustomMetros ?? this.deslocamentoCustomMetros),
       rdPadrao: rdPadrao ?? this.rdPadrao,
       rdsDiversas: rdsDiversas ?? this.rdsDiversas,
       proficienciasExtras: proficienciasExtras ?? this.proficienciasExtras,
@@ -762,7 +781,13 @@ class Personagem {
   /// Em Tormenta 20: um personagem reduzido a menos que Car –5 torna-se um NPC sob controle do mestre.
   late final bool dominadoPelaTormenta = getValorFinal('CAR') < -5;
 
-  // Este método calcula o valor final para exibir na tela (Base + Raça Fixa + Raça Variável + Forma Selvagem - Perda Tormenta)
+  /// Retorna o bônus manual ("Outros") cadastrado para um atributo (ex: itens mágicos, Aumento de Atributo, Desejo)
+  int obterOutrosBonusAtributo(String sigla) {
+    final upper = sigla.toUpperCase();
+    return outrosBonusAtributos[sigla] ?? outrosBonusAtributos[upper] ?? 0;
+  }
+
+  // Este método calcula o valor final para exibir na tela (Base + Raça Fixa + Raça Variável + Forma Selvagem + Outros - Perda Tormenta)
   int getValorFinal(String sigla, {List<String>? bonusVariaveis}) {
     final variaveisEfetivos = bonusVariaveis ?? atributosVariaveisRaca;
 
@@ -774,10 +799,16 @@ class Personagem {
         formaSelvagemAtiva!.modificadores.containsKey(sigla)) {
       bonusForma = formaSelvagemAtiva!.modificadores[sigla]!;
     }
+    int bonusOutros = obterOutrosBonusAtributo(sigla);
     int penalidadeTormenta = sigla.toUpperCase() == 'CAR'
         ? perdaCarismaTormenta
         : 0;
-    return base + bonusFixo + bonusVariavel + bonusForma - penalidadeTormenta;
+    return base +
+        bonusFixo +
+        bonusVariavel +
+        bonusForma +
+        bonusOutros -
+        penalidadeTormenta;
   }
 
   // RF03 / RN02 — Nível Total de Personagem (Soma dos níveis individuais de todas as classes)
@@ -853,28 +884,56 @@ class Personagem {
     return null;
   }
 
-  /// Deslocamento base terrestre em metros (ex: Elfo - Graça de Glórienn: 12m; Anão, Golem, Hynne: 6m; Padrão: 9m)
-  int get deslocamentoBaseMetros {
+  /// Sugestão de deslocamento base terrestre oriunda da raça (Elfo: 12m; Anão/Golem/Hynne: 6m; Padrão: 9m)
+  double get deslocamentoRacialSugeridoMetros {
     final rId = raca?.id.toLowerCase() ?? '';
-    if (rId == 'elfo') return 12;
+    if (rId == 'elfo') return 12.0;
     if (rId == 'anao' || rId == 'anão' || rId == 'golem' || rId == 'hynne') {
-      return 6;
+      return 6.0;
     }
-    return 9;
+    return 9.0;
+  }
+
+  bool get usaDeslocamentoCustomizado => deslocamentoCustomMetros != null;
+
+  /// Deslocamento base terrestre em metros (personalizado pelo jogador ou sugestão racial)
+  double get deslocamentoBaseMetros =>
+      deslocamentoCustomMetros ?? deslocamentoRacialSugeridoMetros;
+
+  /// Indica se o personagem sofre atualmente a redução automática de -3m por armadura pesada ou sobrecarga
+  bool get sofreReducaoDeslocamentoArmaduraOuCarga {
+    final rId = raca?.id.toLowerCase() ?? '';
+    final imuneReducao = rId == 'anao' || rId == 'anão' || rId == 'golem';
+    return !imuneReducao && (usaArmaduraPesada || estaSobrecarregado);
   }
 
   /// Deslocamento efetivo em metros (Anão e Golem nunca têm deslocamento reduzido por carga ou armadura)
-  late final int deslocamentoEfetivoMetros = _calcularDeslocamentoEfetivoMetros();
+  late final double deslocamentoEfetivoMetros =
+      _calcularDeslocamentoEfetivoMetros();
 
-  int _calcularDeslocamentoEfetivoMetros() {
-    final rId = raca?.id.toLowerCase() ?? '';
-    final imuneReducao = rId == 'anao' || rId == 'anão' || rId == 'golem';
-    int desc = deslocamentoBaseMetros;
-    if (!imuneReducao && (usaArmaduraPesada || estaSobrecarregado)) {
-      desc = (desc - 3).clamp(1, 99);
+  double _calcularDeslocamentoEfetivoMetros() {
+    double desc = deslocamentoBaseMetros;
+    if (sofreReducaoDeslocamentoArmaduraOuCarga) {
+      desc = (desc - 3.0).clamp(1.5, 99.0);
     }
     return desc;
   }
+
+  static String formatarMetros(double metros) {
+    if (metros == metros.truncateToDouble()) {
+      return '${metros.toInt()}m';
+    }
+    return '${metros.toStringAsFixed(1).replaceAll('.', ',')}m';
+  }
+
+  String get deslocamentoEfetivoFormatado =>
+      formatarMetros(deslocamentoEfetivoMetros);
+
+  String get deslocamentoBaseFormatado =>
+      formatarMetros(deslocamentoBaseMetros);
+
+  String get deslocamentoRacialSugeridoFormatado =>
+      formatarMetros(deslocamentoRacialSugeridoMetros);
 
   /// Bônus racial inato e passivo de Defesa (ex: Minotauro - Couro Rígido: +1; Trog - Reptiliano: +1; Golem - Chassi: +2)
   int get bonusRacialDefesa {

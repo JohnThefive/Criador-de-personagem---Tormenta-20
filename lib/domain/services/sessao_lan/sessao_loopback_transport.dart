@@ -8,6 +8,8 @@ import 'sessao_lan_transport.dart';
 class SessaoLoopbackTransport {
   final _eventosClienteCtrl = StreamController<EventoSessaoCliente>.broadcast();
   final _snapshotMesaCtrl = StreamController<SnapshotMesa>.broadcast();
+  final _respostasComandoCtrl =
+      StreamController<RespostaComandoLan>.broadcast();
   final _solicitacoesHostCtrl =
       StreamController<SolicitacaoEntradaSessao>.broadcast();
   final _atualizacoesHostCtrl =
@@ -34,6 +36,7 @@ class SessaoLoopbackTransport {
     _disposed = true;
     await _eventosClienteCtrl.close();
     await _snapshotMesaCtrl.close();
+    await _respostasComandoCtrl.close();
     await _solicitacoesHostCtrl.close();
     await _atualizacoesHostCtrl.close();
     await _acoesMapaHostCtrl.close();
@@ -51,6 +54,10 @@ class _LoopbackClienteService implements SessaoClienteService {
 
   @override
   Stream<SnapshotMesa> get streamEstadoMesa => _bus._snapshotMesaCtrl.stream;
+
+  @override
+  Stream<RespostaComandoLan> get respostasComando =>
+      _bus._respostasComandoCtrl.stream;
 
   @override
   Future<void> conectar(
@@ -227,6 +234,15 @@ class _LoopbackHostService implements SessaoHostService {
         _bus._ultimoSnapshotPublicado != null) {
       _bus._snapshotMesaCtrl.add(_bus._ultimoSnapshotPublicado!);
     }
+  }
+
+  @override
+  Future<void> enviarRespostaComando(
+    String characterId,
+    RespostaComandoLan resposta,
+  ) async {
+    if (_bus._disposed || _bus._characterIdConectado != characterId) return;
+    _bus._respostasComandoCtrl.add(resposta);
   }
 
   @override

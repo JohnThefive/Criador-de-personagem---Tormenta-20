@@ -43,6 +43,7 @@ class EvolucaoState {
   final FiltroPoderes filtro;
   final String busca;
   final List<ItemPoderEvolucao> todosItens;
+  final bool modoLivre;
   final bool salvando;
   final String? mensagemErro;
   final String? mensagemSucesso;
@@ -54,6 +55,7 @@ class EvolucaoState {
     this.filtro = FiltroPoderes.todos,
     this.busca = '',
     this.todosItens = const [],
+    this.modoLivre = false,
     this.salvando = false,
     this.mensagemErro,
     this.mensagemSucesso,
@@ -108,6 +110,7 @@ class EvolucaoState {
     FiltroPoderes? filtro,
     String? busca,
     List<ItemPoderEvolucao>? todosItens,
+    bool? modoLivre,
     bool? salvando,
     String? mensagemErro,
     bool anularErro = false,
@@ -121,6 +124,7 @@ class EvolucaoState {
       filtro: filtro ?? this.filtro,
       busca: busca ?? this.busca,
       todosItens: todosItens ?? this.todosItens,
+      modoLivre: modoLivre ?? this.modoLivre,
       salvando: salvando ?? this.salvando,
       mensagemErro: anularErro ? null : (mensagemErro ?? this.mensagemErro),
       mensagemSucesso: anularSucesso
@@ -155,6 +159,10 @@ class EvolucaoCubit extends Cubit<EvolucaoState> {
 
   void alterarFiltro(FiltroPoderes novoFiltro) {
     emit(state.copyWith(filtro: novoFiltro));
+  }
+
+  void alternarModoLivre(bool ativo) {
+    emit(state.copyWith(modoLivre: ativo, anularErro: true, anularSucesso: true));
   }
 
   void alterarCategoria(CategoriaEvolucaoPoder novaCategoria) {
@@ -217,15 +225,15 @@ class EvolucaoCubit extends Cubit<EvolucaoState> {
     emit(state.copyWith(personagem: p, todosItens: listaItens));
   }
 
-  /// Aprende o poder selecionado
+  /// Aprende o poder selecionado (no modo livre, permite ignorar slots e pré-requisitos mantendo o aviso)
   Future<void> aprenderPoder(Poder poder, {String? tipoCompanheiro}) async {
     final classe = state.classeAtual;
 
-    if (!classe.temPoderPendente) {
+    if (!state.modoLivre && !classe.temPoderPendente) {
       emit(
         state.copyWith(
           mensagemErro:
-              'Você já escolheu todos os poderes disponíveis para o nível atual (${classe.nivel}). Aumente o nível para poder escolher mais.',
+              'Você já escolheu todos os poderes disponíveis para o nível atual (${classe.nivel}). Aumente o nível ou ative o Modo Livre.',
           anularSucesso: true,
         ),
       );
@@ -248,7 +256,7 @@ class EvolucaoCubit extends Cubit<EvolucaoState> {
       return;
     }
 
-    if (!validacao.ehElegivel) {
+    if (!state.modoLivre && !validacao.ehElegivel) {
       final pendenciasTexto = validacao.pendencias
           .map((req) => req.descricao)
           .join(', ');
@@ -338,6 +346,46 @@ class EvolucaoCubit extends Cubit<EvolucaoState> {
         state.copyWith(
           salvando: false,
           mensagemErro: 'Erro ao remover poder: $e',
+        ),
+      );
+    }
+  }
+
+  /// Adiciona um poder/habilidade customizado (homebrew, distinção ou recompensa) em `poderesGerais`.
+  Future<void> adicionarPoderCustomizado({
+    required String nome,
+    required String descricao,
+  }) async {
+    final nomeLimpo = nome.trim();
+    if (nomeLimpo.isEmpty) return;
+
+    final poder = Poder(
+      key: 'CUSTOM_${DateTime.now().microsecondsSinceEpoch}',
+      nome: nomeLimpo,
+      descricao: descricao.trim().isEmpty
+          ? 'Habilidade personalizada.'
+          : descricao.trim(),
+      categoria: 'customizado',
+    );
+
+    emit(state.copyWith(salvando: true, anularErro: true, anularSucesso: true));
+    try {
+      final novoPersonagem = state.personagem.copyWith(
+        poderesGerais: [...state.personagem.poderesGerais, poder],
+      );
+      await _repository.salvar(novoPersonagem);
+      emit(
+        state.copyWith(
+          salvando: false,
+          mensagemSucesso: 'Poder customizado "${poder.nome}" adicionado!',
+        ),
+      );
+      _recalcularItens(novoPersonagem);
+    } catch (e) {
+      emit(
+        state.copyWith(
+          salvando: false,
+          mensagemErro: 'Erro ao salvar poder customizado: $e',
         ),
       );
     }

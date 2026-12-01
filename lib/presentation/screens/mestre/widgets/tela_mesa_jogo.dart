@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -6,6 +7,15 @@ import '../../../../domain/entities/combate/monstro.dart';
 import '../../../../domain/entities/habilidades/modelos_habilidade_duracao.dart';
 import '../../../../domain/entities/mestre/modelos_mestre.dart';
 import '../../../../domain/services/combate_services/dice_roll_service.dart';
+import '../../../../features/ia/application/aplicadores/aplicador_tatico_mestre.dart';
+import '../../../../features/ia/application/cubits/agente_cubit.dart';
+import '../../../../features/ia/data/builders/contexto_tatico_builder.dart';
+import '../../../../features/ia/domain/entities/contexto_tatico.dart';
+import '../../../../features/ia/domain/entities/erro_agente.dart';
+import '../../../../features/ia/domain/entities/proposta_agente.dart';
+import '../../../../features/ia/domain/services/tatico_planner.dart';
+import '../../../../features/ia/presentation/widgets/botao_agente.dart';
+import '../../../../features/ia/presentation/widgets/proposta_tatica_sheet.dart';
 import '../../../controllers/mestre_controller/mestre_cubit.dart';
 import '../../../controllers/mestre_controller/mestre_state.dart';
 import '../../../widgets/app_safe_scaffold.dart';
@@ -104,10 +114,75 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
   Offset? _posicaoMiniFicha;
   bool? _miniFichaMinimizada;
 
+  // RF-IA6: agente tático local do Mestre (nunca publicado via LAN).
+  final _agenteTatico = AgenteCubit<PlanoTaticoTurno>();
+  late final StreamSubscription<MestreState> _subHashTatico;
+
+  @override
+  void initState() {
+    super.initState();
+    _subHashTatico = widget.cubit.stream.listen((s) {
+      final atual = _agenteTatico.state;
+      if (atual is! AgenteComProposta<PlanoTaticoTurno>) return;
+      final hash = _hashTatico(s, atual.proposta.conteudo.atorId);
+      // Saiu da VisaoMestre ou ator sumiu → hash vazio invalida a proposta.
+      _agenteTatico.sincronizarHashAtual(hash ?? '');
+    });
+  }
+
   @override
   void dispose() {
+    _subHashTatico.cancel();
+    _agenteTatico.close();
     _mapTransformController.dispose();
     super.dispose();
+  }
+
+  static String? _hashTatico(MestreState s, String atorId) {
+    try {
+      return ContextoTaticoBuilder.deMestre(
+        s,
+        atorIdForcado: atorId,
+      ).calcularStateHash();
+    } on ErroAgente {
+      return null;
+    }
+  }
+
+  void _abrirDicaTaticaMestre(BuildContext context) {
+    const planner = TaticoPlanner();
+    void gerar() => _agenteTatico.gerar(
+      () => planner.sugerirPlanoTurno(
+        ContextoTaticoBuilder.deMestre(widget.cubit.state),
+      ),
+    );
+
+    gerar();
+    PropostaTaticaSheet.exibir(
+      context,
+      agenteCubit: _agenteTatico,
+      onRegenerar: gerar,
+      onAplicarOpcao: (opcao) => _aplicarDicaTaticaMestre(context, opcao),
+    );
+  }
+
+  void _aplicarDicaTaticaMestre(
+    BuildContext context,
+    AcaoTaticaSugerida opcao,
+  ) {
+    final atual = _agenteTatico.state;
+    if (atual is! AgenteComProposta<PlanoTaticoTurno>) return;
+    final atorId = atual.proposta.conteudo.atorId;
+    final hash = _hashTatico(widget.cubit.state, atorId);
+    if (hash == null || _agenteTatico.validarParaAplicar(hash) == null) return;
+
+    final avisos = aplicarOpcaoTaticaNoMestre(widget.cubit, atorId, opcao);
+    _agenteTatico.descartar();
+    if (avisos.isNotEmpty) {
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text(avisos.join('\n'))));
+    }
   }
 
   void _aplicarFatorZoomMapa(double fator) {
@@ -985,6 +1060,23 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
                       ),
               ),
               const SizedBox(width: 4),
+              if (emCombate)
+                BlocSelector<MestreCubit, MestreState, bool>(
+                  bloc: widget.cubit,
+                  selector: (s) => s.papelVisualizacao is VisaoMestre,
+                  builder: (context, ehVisaoMestre) => !ehVisaoMestre
+                      ? const SizedBox.shrink()
+                      : Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: BotaoAgente(
+                            key: const Key('btn_dica_tatica_mestre'),
+                            agente: TipoAgente.tatico,
+                            rotulo: 'Dica',
+                            compacto: true,
+                            onPressed: () => _abrirDicaTaticaMestre(context),
+                          ),
+                        ),
+                ),
               FilledButton.icon(
                 style: FilledButton.styleFrom(
                   backgroundColor: MestreCores.escuroOuro,
@@ -2204,10 +2296,11 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
     return BlocBuilder<MestreCubit, MestreState>(
       bloc: widget.cubit,
       buildWhen: (prev, curr) =>
-          prev.magiaLanPendente != curr.magiaLanPendente ||
+          prev.magiasLanPendentes != curr.magiasLanPendentes ||
           prev.mapaAtual?.tokens != curr.mapaAtual?.tokens,
       builder: (context, state) {
         final pendente = state.magiaLanPendente;
+        final totalFila = state.magiasLanPendentes.length;
         final mapa = state.mapaAtual;
         if (pendente == null || mapa == null) {
           return const SizedBox.shrink();
@@ -2249,8 +2342,30 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
                         const Icon(
                           Icons.auto_awesome,
                           color: Colors.amberAccent,
-                          size: 18,
+                          size: 16,
                         ),
+                        if (totalFila > 1) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            key: const Key('badge_fila_arbitragem_lan'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.amberAccent.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              'Fila 1/$totalFila',
+                              style: const TextStyle(
+                                color: Colors.amberAccent,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(

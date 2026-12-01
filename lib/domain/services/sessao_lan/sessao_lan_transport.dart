@@ -15,6 +15,8 @@ abstract class SessaoClienteService {
 
   Stream<SnapshotMesa> get streamEstadoMesa;
 
+  Stream<RespostaComandoLan> get respostasComando;
+
   Future<void> enviarAtualizacaoPersonagem(AtualizacaoPersonagemSessao dto);
 
   Future<void> enviarAcaoMapa(Map<String, dynamic> acao);
@@ -46,6 +48,11 @@ abstract class SessaoHostService {
     StatusRevisaoFicha status, {
     String? notaRevisao,
   });
+
+  Future<void> enviarRespostaComando(
+    String characterId,
+    RespostaComandoLan resposta,
+  );
 
   Future<void> publicarSnapshotMesa(SnapshotMesa snapshot);
 

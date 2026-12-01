@@ -27,6 +27,7 @@ import 'widgets/aba_sessao_view.dart';
 import 'widgets/ficha_banner_evolucao.dart';
 import 'widgets/ficha_cabecalho_widget.dart';
 import 'widgets/mapa_jogador_screen.dart';
+import 'widgets/modal_buscador_regras.dart';
 
 /// Tela principal da Ficha do Personagem (Painel do Jogador).
 ///
@@ -82,7 +83,8 @@ class FichaScreen extends StatelessWidget {
                   p1.pvTotal != p2.pvTotal ||
                   p1.pmAtual != p2.pmAtual ||
                   p1.pmTotal != p2.pmTotal ||
-                  p1.defesaFinal != p2.defesaFinal;
+                  p1.defesaFinal != p2.defesaFinal ||
+                  p1.deslocamentoEfetivoMetros != p2.deslocamentoEfetivoMetros;
             },
             listener: (ctx, state) {
               ctx.read<SessaoJogadorCubit>().sincronizarPersonagemAtual(state);
@@ -215,6 +217,23 @@ class _FichaViewState extends State<_FichaView>
                   ),
                 );
               },
+            ),
+          ),
+          IconButton(
+            key: const Key('btn_buscador_regras_ficha'),
+            tooltip: 'Buscar Poderes, Magias e Itens (T20)',
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+            padding: EdgeInsets.zero,
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(
+              Icons.manage_search_rounded,
+              color: Colors.white,
+              size: 22,
+            ),
+            onPressed: () => abrirModalBuscadorRegras(
+              context: context,
+              personagem: cubit.personagem,
+              cubit: cubit,
             ),
           ),
         ],

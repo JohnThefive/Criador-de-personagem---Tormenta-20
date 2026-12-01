@@ -347,7 +347,6 @@ class CombatenteJogador extends Combatente {
   }) : super._();
 
   factory CombatenteJogador.doPersonagem(Personagem p) {
-    final double deslocamento = p.estaSobrecarregado ? 6.0 : 9.0;
     return CombatenteJogador(
       ficha: p,
       time: TimeCombatente.heroi,
@@ -356,7 +355,7 @@ class CombatenteJogador extends Combatente {
           : EstadoVidaCombatente.ativo,
       pvAtual: p.pvAtual,
       pmAtual: p.pmAtual,
-      deslocamentoMetros: deslocamento,
+      deslocamentoMetros: p.deslocamentoEfetivoMetros,
     );
   }
 

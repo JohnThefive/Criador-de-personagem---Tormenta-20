@@ -9,6 +9,9 @@ import '../../../domain/entities/combate/inimigos_treino.dart';
 import '../../../domain/entities/personagem/personagem.dart';
 import '../../../domain/services/combate_services/arena_stats_collector.dart';
 import '../../../domain/services/ficha_services/personagem_storage_service.dart';
+import '../../../features/ia/application/cubits/agente_cubit.dart';
+import '../../../features/ia/data/builders/contexto_tatico_builder.dart';
+import '../../../features/ia/domain/entities/contexto_tatico.dart';
 import '../../controllers/combate_controller/combate_cubit.dart';
 import '../../controllers/combate_controller/combate_state.dart';
 import '../../widgets/app_safe_scaffold.dart';
@@ -97,10 +100,21 @@ class _ArenaScreenState extends State<ArenaScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) => CombateCubit(),
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(create: (_) => CombateCubit()),
+        BlocProvider(create: (_) => AgenteCubit<PlanoTaticoTurno>()),
+      ],
       child: BlocListener<CombateCubit, CombateState>(
         listener: (context, state) {
+          if (state.combateIniciado && state.combatenteAtual != null) {
+            final hashAtual = ContextoTaticoBuilder.deArena(
+              state,
+            ).calcularStateHash();
+            context.read<AgenteCubit<PlanoTaticoTurno>>().sincronizarHashAtual(
+              hashAtual,
+            );
+          }
           if (state.combateTerminado &&
               !_relatorioExibido &&
               _fase == FaseArena.combateAtivo) {

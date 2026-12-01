@@ -264,20 +264,23 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: Colors.red.shade900.withValues(alpha: 0.5)),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.favorite, color: Color(0xFFEF4444), size: 20),
-                const SizedBox(width: 6),
-                Text(
-                  '+${_resumo.deltaPV} PV Máx',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.favorite, color: Color(0xFFEF4444), size: 18),
+                  const SizedBox(width: 5),
+                  Text(
+                    '+${_resumo.deltaPV} PV Máx',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -291,20 +294,23 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: Colors.blue.shade900.withValues(alpha: 0.5)),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.water_drop, color: Color(0xFF3B82F6), size: 20),
-                const SizedBox(width: 6),
-                Text(
-                  '+${_resumo.deltaPM} PM Máx',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.water_drop, color: Color(0xFF3B82F6), size: 18),
+                  const SizedBox(width: 5),
+                  Text(
+                    '+${_resumo.deltaPM} PM Máx',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

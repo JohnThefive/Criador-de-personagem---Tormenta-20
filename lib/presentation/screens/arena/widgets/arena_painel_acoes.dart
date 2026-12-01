@@ -1,8 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../domain/entities/combate/combatente.dart';
 import '../../../../domain/entities/combate/monstro.dart';
 import '../../../../domain/services/combate_services/arena_stats_collector.dart';
 import '../../../../domain/services/combate_services/calculadora_tatica_t20.dart';
+import '../../../../features/ia/application/cubits/agente_cubit.dart';
+import '../../../../features/ia/data/builders/contexto_tatico_builder.dart';
+import '../../../../features/ia/domain/entities/contexto_tatico.dart';
+import '../../../../features/ia/domain/entities/proposta_agente.dart';
+import '../../../../features/ia/domain/services/tatico_planner.dart';
+import '../../../../features/ia/presentation/widgets/botao_agente.dart';
+import '../../../../features/ia/presentation/widgets/proposta_tatica_sheet.dart';
 import '../../../controllers/combate_controller/combate_cubit.dart';
 import '../../../controllers/combate_controller/combate_state.dart';
 import '../../../widgets/app_safe_scaffold.dart';
@@ -220,6 +228,15 @@ class ArenaPainelAcoes extends StatelessWidget {
                     exibirModalArbitragemVtt(context, atual, cubit),
               ),
 
+              // Botão Ajudante Tático (Top-3 sugestões sob demanda para o jogador)
+              BotaoAgente(
+                key: const Key('btn_dica_tatica_arena'),
+                agente: TipoAgente.tatico,
+                rotulo: 'Dica Tática',
+                compacto: true,
+                onPressed: () => _abrirSugestoesTaticas(context, atual),
+              ),
+
               // Botão Passar Turno
               OutlinedButton.icon(
                 icon: const Icon(Icons.skip_next, size: 16),
@@ -234,6 +251,80 @@ class ArenaPainelAcoes extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  void _abrirSugestoesTaticas(BuildContext context, Combatente heroiAtual) {
+    final agenteCubit = context.read<AgenteCubit<PlanoTaticoTurno>>();
+    const planner = TaticoPlanner();
+
+    void gerar() {
+      agenteCubit.gerar(
+        () => planner.sugerirPlanoTurno(
+          ContextoTaticoBuilder.deArena(cubit.state),
+        ),
+      );
+    }
+
+    gerar();
+    PropostaTaticaSheet.exibir(
+      context,
+      agenteCubit: agenteCubit,
+      onRegenerar: gerar,
+      onAplicarOpcao: (opcao) => _aplicarOpcaoTatica(agenteCubit, opcao),
+    );
+  }
+
+  /// Aplica a opção escolhida pelo jogador usando EXCLUSIVAMENTE os métodos manuais
+  /// existentes de [CombateCubit], validando `baseStateHash` antes.
+  void _aplicarOpcaoTatica(
+    AgenteCubit<PlanoTaticoTurno> agenteCubit,
+    AcaoTaticaSugerida opcao,
+  ) {
+    final hashAtual = ContextoTaticoBuilder.deArena(
+      cubit.state,
+    ).calcularStateHash();
+    if (agenteCubit.validarParaAplicar(hashAtual) == null) return;
+
+    for (final passo in opcao.passos) {
+      final estadoAgora = cubit.state;
+      final ator = estadoAgora.combatenteAtual;
+      if (ator == null) break;
+
+      switch (passo.tipo) {
+        case TipoPassoTatico.mover:
+          if (passo.destinoMovimento != null) {
+            cubit.moverCombatente(
+              ator.id,
+              passo.destinoMovimento!,
+              custo: passo.custoMovimentoMetros ?? 1.5,
+            );
+          }
+          break;
+        case TipoPassoTatico.atacar:
+          final alvo = estadoAgora.filaIniciativa
+              .where((c) => c.id == passo.alvoId)
+              .firstOrNull;
+          final arma = ator.armas
+              .where((a) => a.key == passo.ataqueId)
+              .firstOrNull ??
+              (ator.armas.isNotEmpty ? ator.armas.first : null);
+          if (alvo != null && arma != null) {
+            cubit.executarAtaque(defensor: alvo, arma: arma);
+          }
+          break;
+        case TipoPassoTatico.mirar:
+          cubit.executarAcaoMirar();
+          break;
+        case TipoPassoTatico.encerrarTurno:
+          cubit.proximoTurno();
+          break;
+        case TipoPassoTatico.usarHabilidade:
+        case TipoPassoTatico.recarregarHabilidade:
+          // Habilidades de monstro só aparecem em turno de ameaça (Mesa do Mestre).
+          break;
+      }
+    }
+    agenteCubit.descartar();
   }
 
   void _iniciarFluxoAtaque(

@@ -90,6 +90,8 @@ class AjusteRecursoDialog extends StatefulWidget {
   final Color corReducao;
   final String labelAumento;
   final Color corAumento;
+  final int? bonusMaximoAtual;
+  final VoidCallback? onEditarBonusMaximo;
 
   const AjusteRecursoDialog({
     super.key,
@@ -101,6 +103,8 @@ class AjusteRecursoDialog extends StatefulWidget {
     required this.corReducao,
     required this.labelAumento,
     required this.corAumento,
+    this.bonusMaximoAtual,
+    this.onEditarBonusMaximo,
   });
 
   @override
@@ -133,6 +137,7 @@ class _AjusteRecursoDialogState extends State<AjusteRecursoDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final bonusMax = widget.bonusMaximoAtual ?? 0;
     return AlertDialog(
       title: Text(widget.titulo),
       content: Column(
@@ -141,6 +146,25 @@ class _AjusteRecursoDialogState extends State<AjusteRecursoDialog> {
           Text(
             '${widget.labelRecurso}: ${widget.valorAtual} / ${widget.valorTotal}',
           ),
+          if (widget.onEditarBonusMaximo != null) ...[
+            const SizedBox(height: 6),
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+              ),
+              onPressed: () {
+                Navigator.of(context).pop(null);
+                widget.onEditarBonusMaximo!();
+              },
+              icon: const Icon(Icons.tune_rounded, size: 16),
+              label: Text(
+                bonusMax == 0
+                    ? 'Ajustar Bônus no Máximo (Outros)'
+                    : 'Bônus no Máximo: ${bonusMax > 0 ? '+$bonusMax' : '$bonusMax'} (editar)',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           TextField(
             controller: _controller,

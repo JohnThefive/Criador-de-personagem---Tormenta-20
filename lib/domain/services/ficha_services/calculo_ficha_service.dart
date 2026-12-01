@@ -754,7 +754,7 @@ class CalculoFichaService {
     // Deslocamento padrão e efetivo do personagem (considerando bônus raciais e armadura/sobrecarga)
     final descMetros = p.deslocamentoEfetivoMetros;
     final descQuadrados = (descMetros / 1.5).round();
-    String deslocamento = '${descMetros}m ($descQuadrados quadrados)';
+    String deslocamento = '${p.deslocamentoEfetivoFormatado} ($descQuadrados quadrados)';
     if (p.deslocamentoBaseMetros > descMetros) {
       deslocamento = '$deslocamento (-3m armadura pesada/sobrecarga)';
     }

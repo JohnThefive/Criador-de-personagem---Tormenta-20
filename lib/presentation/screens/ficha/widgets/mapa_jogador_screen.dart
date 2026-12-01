@@ -1580,7 +1580,12 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                   final modAtq = prev.bonusAtaqueFinal >= 0
                       ? '+${prev.bonusAtaqueFinal}'
                       : '${prev.bonusAtaqueFinal}';
-                  final avaliacao = alvoSelecionado != null
+                  final alvoTemDefesaVisivel =
+                      alvoSelecionado != null &&
+                      !alvoSelecionado.statsOcultos &&
+                      alvoSelecionado.ehHeroi &&
+                      alvoSelecionado.defesa > 0;
+                  final avaliacao = alvoTemDefesaVisivel
                       ? CalculadoraTaticaT20.calcularAvaliacaoAtaque(
                           arma: arma,
                           modAtaqueTotal: prev.bonusAtaqueFinal,
@@ -1635,6 +1640,19 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                                     '🎯 ${avaliacao.probabilidadePercentualFormatada} acerto • E[dano] ${avaliacao.danoEsperadoFormatado} (vs DEF ${alvoSelecionado.defesa})',
                                     style: TextStyle(
                                       color: corProb,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                )
+                              else if (alvoSelecionado != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Text(
+                                    '🎯 Alvo: ${alvoSelecionado.nome} • ${alvoSelecionado.estadoSaudeEfetivo.rotulo}',
+                                    style: const TextStyle(
+                                      color: Colors.amberAccent,
                                       fontSize: 10.5,
                                       fontWeight: FontWeight.w700,
                                     ),
@@ -2487,13 +2505,13 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
         .firstOrNull;
     if (tok == null) return const SizedBox.shrink();
 
-    final mostrarPv = tok.id == meuCharId || tok.ehHeroi;
+    final mostrarPv = (tok.id == meuCharId || tok.ehHeroi) && !tok.statsOcultos;
     final desl = tok.id == meuCharId
         ? meuDeslocamentoFicha
         : tok.deslocamentoMetros;
     final texto = mostrarPv
         ? '${tok.nome} • PV ${tok.pvAtual}/${tok.pvMax} • PM ${tok.pmAtual}/${tok.pmMax} • Desl ${desl.toStringAsFixed(1)}m${tok.condicoes.isNotEmpty ? ' • ${tok.condicoes.join(", ")}' : ''}'
-        : '${tok.nome} • Desl ${desl.toStringAsFixed(1)}m${tok.condicoes.isNotEmpty ? ' • Condições: ${tok.condicoes.join(", ")}' : ''}';
+        : '${tok.nome} • ${tok.estadoSaudeEfetivo.rotulo} • Desl ${desl.toStringAsFixed(1)}m${tok.condicoes.isNotEmpty ? ' • Condições: ${tok.condicoes.join(", ")}' : ''}';
 
     final conteudo = Text(
       texto,

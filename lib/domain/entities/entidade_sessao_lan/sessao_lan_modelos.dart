@@ -32,6 +32,258 @@ class CodigoSalaLan {
       regexValido.hasMatch(normalizar(codigo));
 }
 
+/// Sanitização leve para strings livres vindas de clientes na rede LAN.
+/// Remove caracteres de controle/quebras de linha e limita tamanho, reduzindo
+/// superfície de cross-client prompt injection quando dados da mesa entram no
+/// contexto dos agentes na nuvem.
+class SanitizadorLan {
+  SanitizadorLan._();
+
+  static final RegExp _controle = RegExp(r'[\x00-\x1F\x7F]+');
+  static final RegExp _espacos = RegExp(r'\s+');
+
+  static String limparTexto(
+    String raw, {
+    int maxLen = 60,
+    String fallback = '',
+  }) {
+    final limpo = raw
+        .replaceAll(_controle, ' ')
+        .replaceAll(_espacos, ' ')
+        .trim();
+    if (limpo.isEmpty) return fallback;
+    if (limpo.length <= maxLen) return limpo;
+    return limpo.substring(0, maxLen).trimRight();
+  }
+
+  static List<String> limparListaTextos(
+    Iterable<String> itens, {
+    int maxItens = 16,
+    int maxLen = 40,
+  }) {
+    final resultado = <String>[];
+    for (final item in itens) {
+      if (resultado.length >= maxItens) break;
+      final limpo = limparTexto(item, maxLen: maxLen);
+      if (limpo.isNotEmpty) resultado.add(limpo);
+    }
+    return resultado;
+  }
+
+  /// Delimita dados vindos da LAN antes de inseri-los em prompts de agentes.
+  static String envolverDadoNaoConfiavel(String campo, String valor) {
+    final seguro = limparTexto(valor, maxLen: 120)
+        .replaceAll('<', '(')
+        .replaceAll('>', ')');
+    return '<untrusted_lan field="$campo">$seguro</untrusted_lan>';
+  }
+}
+
+/// Define o escopo permitido para o agente `mestre` do aparelho.
+/// Quando conectado como Jogador numa mesa LAN, o agente `mestre` local só pode
+/// atuar como consultor de regras públicas T20, sem acesso a estado privilegiado.
+enum EscopoAgenteMestreLocal {
+  completoHost,
+  somenteRegrasPublicas,
+}
+
+/// Códigos padronizados de rejeição de comando LAN para leitura estruturada por UI e agentes.
+enum CodigoRejeicaoComandoLan {
+  outOfRange('OUT_OF_RANGE'),
+  noStandardAction('NO_STANDARD_ACTION'),
+  noMoveAction('NO_MOVE_ACTION'),
+  notYourTurn('NOT_YOUR_TURN'),
+  staleTurn('STALE_TURN'),
+  invalidTarget('INVALID_TARGET'),
+  insufficientPm('INSUFFICIENT_PM'),
+  duplicateCommand('DUPLICATE_COMMAND'),
+  unauthorized('UNAUTHORIZED'),
+  rateLimited('RATE_LIMITED'),
+  unknown('UNKNOWN');
+
+  final String codigoProtocolo;
+  const CodigoRejeicaoComandoLan(this.codigoProtocolo);
+
+  static CodigoRejeicaoComandoLan fromProtocolo(String? raw) {
+    if (raw == null) return CodigoRejeicaoComandoLan.unknown;
+    for (final v in values) {
+      if (v.codigoProtocolo == raw || v.name == raw) return v;
+    }
+    return CodigoRejeicaoComandoLan.unknown;
+  }
+}
+
+/// Resposta estruturada do Host para cada comando enviado por um cliente (`COMMAND_ACK` / `COMMAND_REJECTED`).
+class RespostaComandoLan extends Equatable {
+  final String commandId;
+  final bool aceito;
+  final CodigoRejeicaoComandoLan? codigoErro;
+  final String? mensagem;
+  final int? turnRev;
+  final bool retryable;
+
+  const RespostaComandoLan({
+    required this.commandId,
+    required this.aceito,
+    this.codigoErro,
+    this.mensagem,
+    this.turnRev,
+    this.retryable = false,
+  });
+
+  factory RespostaComandoLan.ack({
+    required String commandId,
+    int? turnRev,
+    String? mensagem,
+  }) {
+    return RespostaComandoLan(
+      commandId: commandId,
+      aceito: true,
+      turnRev: turnRev,
+      mensagem: mensagem,
+    );
+  }
+
+  factory RespostaComandoLan.rejected({
+    required String commandId,
+    required CodigoRejeicaoComandoLan codigoErro,
+    required String mensagem,
+    int? turnRev,
+    bool retryable = false,
+  }) {
+    return RespostaComandoLan(
+      commandId: commandId,
+      aceito: false,
+      codigoErro: codigoErro,
+      mensagem: mensagem,
+      turnRev: turnRev,
+      retryable: retryable,
+    );
+  }
+
+  String get tipoProtocolo => aceito ? 'COMMAND_ACK' : 'COMMAND_REJECTED';
+
+  Map<String, dynamic> toJson() => {
+    'commandId': commandId,
+    'type': tipoProtocolo,
+    'aceito': aceito,
+    if (codigoErro != null) 'code': codigoErro!.codigoProtocolo,
+    if (mensagem != null) 'message': mensagem,
+    if (turnRev != null) 'turnRev': turnRev,
+    'retryable': retryable,
+  };
+
+  factory RespostaComandoLan.fromJson(Map<String, dynamic> json) {
+    final aceito = json['aceito'] == true || json['type'] == 'COMMAND_ACK';
+    final codeRaw = json['code']?.toString();
+    return RespostaComandoLan(
+      commandId: (json['commandId'] ?? '').toString(),
+      aceito: aceito,
+      codigoErro: aceito || codeRaw == null
+          ? null
+          : CodigoRejeicaoComandoLan.fromProtocolo(codeRaw),
+      mensagem: json['message']?.toString(),
+      turnRev: (json['turnRev'] as num?)?.toInt(),
+      retryable: json['retryable'] == true,
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+    commandId,
+    aceito,
+    codigoErro,
+    mensagem,
+    turnRev,
+    retryable,
+  ];
+}
+
+/// Evento estruturado de combate publicado em paralelo ao `logCombateRecente`
+/// para que agentes na nuvem e a UI consumam o histórico sem parsing frágil de texto.
+class EventoCombateEstruturadoLan extends Equatable {
+  final int seq;
+  final String? commandId;
+  final String tipo;
+  final String? atorId;
+  final String? atorNome;
+  final List<String> alvosIds;
+  final String resumo;
+  final Map<String, dynamic> dados;
+
+  const EventoCombateEstruturadoLan({
+    required this.seq,
+    this.commandId,
+    required this.tipo,
+    this.atorId,
+    this.atorNome,
+    this.alvosIds = const [],
+    required this.resumo,
+    this.dados = const {},
+  });
+
+  Map<String, dynamic> toJson() => {
+    'seq': seq,
+    if (commandId != null) 'commandId': commandId,
+    'tipo': tipo,
+    if (atorId != null) 'atorId': atorId,
+    if (atorNome != null) 'atorNome': atorNome,
+    if (alvosIds.isNotEmpty) 'alvosIds': alvosIds,
+    'resumo': resumo,
+    if (dados.isNotEmpty) 'dados': dados,
+  };
+
+  factory EventoCombateEstruturadoLan.fromJson(Map<String, dynamic> json) {
+    return EventoCombateEstruturadoLan(
+      seq: (json['seq'] as num?)?.toInt() ?? 0,
+      commandId: json['commandId']?.toString(),
+      tipo: (json['tipo'] ?? 'EVENTO').toString(),
+      atorId: json['atorId']?.toString(),
+      atorNome: json['atorNome']?.toString(),
+      alvosIds: (json['alvosIds'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toList(growable: false),
+      resumo: (json['resumo'] ?? '').toString(),
+      dados: json['dados'] is Map
+          ? Map<String, dynamic>.from(json['dados'] as Map)
+          : const {},
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+    seq,
+    commandId,
+    tipo,
+    atorId,
+    atorNome,
+    alvosIds,
+    resumo,
+    dados,
+  ];
+}
+
+/// Sugestão de ação proposta por um agente local (`jogador` ou `tatico`) aguardando
+/// confirmação em 1 toque (Human-in-the-Loop) antes de ser enviada pela LAN.
+class IntencaoAcaoAgenteLan extends Equatable {
+  final String id;
+  final String agenteOrigem; // 'jogador' | 'tatico'
+  final String titulo;
+  final String justificativa;
+  final Map<String, dynamic> acaoMapa;
+
+  const IntencaoAcaoAgenteLan({
+    required this.id,
+    required this.agenteOrigem,
+    required this.titulo,
+    required this.justificativa,
+    required this.acaoMapa,
+  });
+
+  @override
+  List<Object?> get props => [id, agenteOrigem, titulo, justificativa, acaoMapa];
+}
+
 /// Estado de conexão da aba Sessão na Ficha do Jogador.
 enum EstadoConexaoJogador {
   desconectado,
@@ -700,11 +952,13 @@ class SnapshotMesa extends Equatable {
   final int largura;
   final int altura;
   final int rodadaCombate;
+  final int turnRev;
   final String? tokenTurnoAtualId;
   final bool aguardandoIniciativaJogadores;
   final int acoesPadraoRestantes;
   final int acoesMovimentoRestantes;
   final List<String> logCombateRecente;
+  final List<EventoCombateEstruturadoLan> eventosEstruturadosRecentes;
   final PresetFundoMapa presetFundo;
   final bool gridVisivel;
   final double opacidadeGrid;
@@ -721,11 +975,13 @@ class SnapshotMesa extends Equatable {
     required this.largura,
     required this.altura,
     this.rodadaCombate = 1,
+    this.turnRev = 0,
     this.tokenTurnoAtualId,
     this.aguardandoIniciativaJogadores = false,
     this.acoesPadraoRestantes = 1,
     this.acoesMovimentoRestantes = 1,
     this.logCombateRecente = const [],
+    this.eventosEstruturadosRecentes = const [],
     this.presetFundo = PresetFundoMapa.masmorraPedra,
     this.gridVisivel = true,
     this.opacidadeGrid = 0.35,
@@ -739,32 +995,62 @@ class SnapshotMesa extends Equatable {
 
   /// Constrói a visão segura para jogadores a partir de um [MapaBatalhaMestre].
   /// Aplica [projectMapaFor] com [VisaoMestreComoJogador] para jamais vazar
-  /// terrenos, tokens ou áreas de efeito em células sob Névoa de Guerra pela rede.
+  /// terrenos, tokens ou áreas de efeito em células sob Névoa de Guerra pela rede,
+  /// e mascara PV/PM/Defesa exatos de tokens não-heróis (`ehHeroi == false`) em
+  /// um estado qualitativo público ([EstadoSaudePublico]).
   factory SnapshotMesa.sanitizadoDeMapa(
     MapaBatalhaMestre mapa, {
     List<AreaEfeitoAtivaLan> areasEfeito = const [],
     RelatorioCombateLan? ultimoRelatorioCombate,
+    int turnRev = 0,
+    List<EventoCombateEstruturadoLan> eventosEstruturados = const [],
   }) {
     final mapaProjetado = projectMapaFor(const VisaoMestreComoJogador(), mapa);
     final tokensSeguros = mapaProjetado.tokens
         .map(
-          (t) => TokenNoMapa(
-            id: t.id,
-            nome: t.nome,
-            posicao: t.posicao,
-            ehHeroi: t.ehHeroi,
-            tipo: t.tipo,
-            pvAtual: t.pvAtual,
-            pvMax: t.pvMax,
-            pmAtual: t.pmAtual,
-            pmMax: t.pmMax,
-            defesa: t.defesa,
-            deslocamentoMetros: t.deslocamentoMetros,
-            tamanhoQuadrados: t.tamanhoQuadrados,
-            condicoes: t.condicoes,
-            visibilidade: t.visibilidade,
-            iniciativa: t.iniciativa,
-          ),
+          (t) {
+            final saudePublica = EstadoSaudePublico.calcular(t.pvAtual, t.pvMax);
+            if (!t.ehHeroi) {
+              return TokenNoMapa(
+                id: t.id,
+                nome: t.nome,
+                posicao: t.posicao,
+                ehHeroi: false,
+                tipo: t.tipo,
+                pvAtual: 0,
+                pvMax: 0,
+                pmAtual: 0,
+                pmMax: 0,
+                defesa: 0,
+                deslocamentoMetros: t.deslocamentoMetros,
+                tamanhoQuadrados: t.tamanhoQuadrados,
+                condicoes: t.condicoes,
+                visibilidade: t.visibilidade,
+                iniciativa: t.iniciativa,
+                statsOcultos: true,
+                estadoSaudePublico: saudePublica,
+              );
+            }
+            return TokenNoMapa(
+              id: t.id,
+              nome: t.nome,
+              posicao: t.posicao,
+              ehHeroi: true,
+              tipo: t.tipo,
+              pvAtual: t.pvAtual,
+              pvMax: t.pvMax,
+              pmAtual: t.pmAtual,
+              pmMax: t.pmMax,
+              defesa: t.defesa,
+              deslocamentoMetros: t.deslocamentoMetros,
+              tamanhoQuadrados: t.tamanhoQuadrados,
+              condicoes: t.condicoes,
+              visibilidade: t.visibilidade,
+              iniciativa: t.iniciativa,
+              statsOcultos: false,
+              estadoSaudePublico: saudePublica,
+            );
+          },
         )
         .toList(growable: false);
 
@@ -789,11 +1075,13 @@ class SnapshotMesa extends Equatable {
       largura: mapaProjetado.largura,
       altura: mapaProjetado.altura,
       rodadaCombate: mapaProjetado.rodadaCombate,
+      turnRev: turnRev,
       tokenTurnoAtualId: turnoVisivel,
       aguardandoIniciativaJogadores: mapaProjetado.aguardandoIniciativaJogadores,
       acoesPadraoRestantes: mapaProjetado.acoesPadraoRestantes,
       acoesMovimentoRestantes: mapaProjetado.acoesMovimentoRestantes,
       logCombateRecente: List.unmodifiable(mapaProjetado.logCombateRecente),
+      eventosEstruturadosRecentes: List.unmodifiable(eventosEstruturados),
       presetFundo: mapaProjetado.presetFundo,
       gridVisivel: mapaProjetado.gridVisivel,
       opacidadeGrid: mapaProjetado.opacidadeGrid,
@@ -812,6 +1100,7 @@ class SnapshotMesa extends Equatable {
         'largura': largura,
         'altura': altura,
         'rodadaCombate': rodadaCombate,
+        'turnRev': turnRev,
         if (tokenTurnoAtualId != null) 'tokenTurnoAtualId': tokenTurnoAtualId,
         if (aguardandoIniciativaJogadores)
           'aguardandoIniciativaJogadores': true,
@@ -819,6 +1108,10 @@ class SnapshotMesa extends Equatable {
         'acoesMovimentoRestantes': acoesMovimentoRestantes,
         if (logCombateRecente.isNotEmpty)
           'logCombateRecente': logCombateRecente,
+        if (eventosEstruturadosRecentes.isNotEmpty)
+          'eventosEstruturadosRecentes': eventosEstruturadosRecentes
+              .map((e) => e.toJson())
+              .toList(growable: false),
         'presetFundo': presetFundo.name,
         'gridVisivel': gridVisivel,
         'opacidadeGrid': opacidadeGrid,
@@ -855,6 +1148,8 @@ class SnapshotMesa extends Equatable {
     final reveladasRaw = json['celulasReveladas'] as List<dynamic>? ?? const [];
     final tokensRaw = json['tokensVisiveis'] as List<dynamic>? ?? const [];
     final areasRaw = json['areasEfeitoVisiveis'] as List<dynamic>? ?? const [];
+    final eventosRaw =
+        json['eventosEstruturadosRecentes'] as List<dynamic>? ?? const [];
     final relatorioRaw = json['ultimoRelatorioCombate'] as Map?;
 
     final mapaTerrenos = <Posicao2D, TipoTerreno>{};
@@ -888,6 +1183,7 @@ class SnapshotMesa extends Equatable {
       largura: (json['largura'] as num?)?.toInt() ?? 16,
       altura: (json['altura'] as num?)?.toInt() ?? 12,
       rodadaCombate: (json['rodadaCombate'] as num?)?.toInt() ?? 1,
+      turnRev: (json['turnRev'] as num?)?.toInt() ?? 0,
       tokenTurnoAtualId: json['tokenTurnoAtualId']?.toString(),
       aguardandoIniciativaJogadores:
           json['aguardandoIniciativaJogadores'] == true,
@@ -898,6 +1194,14 @@ class SnapshotMesa extends Equatable {
               ?.map((e) => e.toString())
               .toList(growable: false) ??
           const [],
+      eventosEstruturadosRecentes: eventosRaw
+          .whereType<Map>()
+          .map(
+            (m) => EventoCombateEstruturadoLan.fromJson(
+              Map<String, dynamic>.from(m),
+            ),
+          )
+          .toList(growable: false),
       presetFundo: PresetFundoMapa.values.firstWhere(
         (e) => e.name == json['presetFundo']?.toString(),
         orElse: () => PresetFundoMapa.masmorraPedra,
@@ -939,11 +1243,13 @@ class SnapshotMesa extends Equatable {
         largura,
         altura,
         rodadaCombate,
+        turnRev,
         tokenTurnoAtualId,
         aguardandoIniciativaJogadores,
         acoesPadraoRestantes,
         acoesMovimentoRestantes,
         logCombateRecente,
+        eventosEstruturadosRecentes,
         presetFundo,
         gridVisivel,
         opacidadeGrid,

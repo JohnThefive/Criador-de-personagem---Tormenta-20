@@ -10,6 +10,7 @@ import '../../../domain/entities/personagem/classe.dart';
 import '../../../domain/entities/personagem/classe_do_personagem.dart';
 import '../../../domain/entities/personagem/efeito_temporario.dart';
 import '../../../domain/entities/personagem/personagem.dart';
+import '../../../domain/entities/personagem/poder.dart';
 import '../../../domain/repositories/i_personagem_repository.dart';
 import '../../../domain/services/ficha_services/calculo_ficha_service.dart';
 import '../../../domain/services/data_services/call_magias.dart';
@@ -581,6 +582,93 @@ class FichaCubit extends Cubit<FichaState> {
   Future<void> definirOutrosBonusDefesa(int valor) async {
     await atualizarPersonagem(
       state.personagem.copyWith(outrosBonusDefesa: valor.clamp(-50, 99)),
+    );
+  }
+
+  /// Define um deslocamento base personalizado em metros (null restaura a sugestão racial)
+  Future<void> definirDeslocamentoCustom(double? metros) async {
+    if (metros == null) {
+      await atualizarPersonagem(
+        state.personagem.copyWith(usarDeslocamentoRacial: true),
+        mensagemSucesso:
+            'Deslocamento restaurado para a sugestão racial (${state.personagem.deslocamentoRacialSugeridoFormatado}).',
+      );
+      return;
+    }
+    final ajustado = metros.clamp(1.5, 99.0);
+    await atualizarPersonagem(
+      state.personagem.copyWith(deslocamentoCustomMetros: ajustado),
+      mensagemSucesso:
+          'Deslocamento base ajustado para ${Personagem.formatarMetros(ajustado)}.',
+    );
+  }
+
+  /// Define o bônus manual ("Outros") de um atributo na ficha (ex: itens mágicos, Aumento de Atributo)
+  Future<void> definirOutrosBonusAtributo(String sigla, int valor) async {
+    final upper = sigla.toUpperCase();
+    final mapa = Map<String, int>.from(state.personagem.outrosBonusAtributos);
+    if (valor == 0) {
+      mapa.remove(upper);
+      mapa.remove(sigla);
+    } else {
+      mapa[upper] = valor.clamp(-20, 30);
+    }
+    final atualizado = state.personagem.copyWith(outrosBonusAtributos: mapa);
+    await atualizarPersonagem(
+      atualizado.copyWith(
+        pvAtual: state.personagem.pvAtual.clamp(-999, atualizado.pvTotal),
+        pmAtual: state.personagem.pmAtual.clamp(0, atualizado.pmTotal),
+      ),
+    );
+  }
+
+  /// Define o bônus manual ("Outros") de PV Máximo
+  Future<void> definirOutrosBonusPV(int valor) async {
+    final atualizado = state.personagem.copyWith(
+      outrosBonusPV: valor.clamp(-200, 999),
+    );
+    await atualizarPersonagem(
+      atualizado.copyWith(
+        pvAtual: state.personagem.pvAtual.clamp(-999, atualizado.pvTotal),
+      ),
+    );
+  }
+
+  /// Define o bônus manual ("Outros") de PM Máximo
+  Future<void> definirOutrosBonusPM(int valor) async {
+    final atualizado = state.personagem.copyWith(
+      outrosBonusPM: valor.clamp(-200, 999),
+    );
+    await atualizarPersonagem(
+      atualizado.copyWith(
+        pmAtual: state.personagem.pmAtual.clamp(0, atualizado.pmTotal),
+      ),
+    );
+  }
+
+  /// Adiciona um poder extra/livre ou customizado diretamente em `poderesGerais`
+  Future<bool> adicionarPoderExtra(Poder poder) async {
+    final k = poder.key.trim().toLowerCase();
+    if (k.isEmpty || state.personagem.chavesPoderesAtivos.contains(k)) {
+      return false;
+    }
+    final lista = [...state.personagem.poderesGerais, poder];
+    await atualizarPersonagem(
+      state.personagem.copyWith(poderesGerais: lista),
+      mensagemSucesso: 'Poder "${poder.nome}" adicionado à ficha!',
+    );
+    return true;
+  }
+
+  /// Remove um poder extra/customizado de `poderesGerais`
+  Future<void> removerPoderExtra(String poderKey) async {
+    final upper = poderKey.trim().toUpperCase();
+    final lista = state.personagem.poderesGerais
+        .where((p) => p.key.trim().toUpperCase() != upper)
+        .toList();
+    await atualizarPersonagem(
+      state.personagem.copyWith(poderesGerais: lista),
+      mensagemSucesso: 'Poder removido da ficha.',
     );
   }
 

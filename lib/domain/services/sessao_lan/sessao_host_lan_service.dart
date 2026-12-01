@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import '../../entities/mestre/modelos_mestre.dart';
@@ -8,6 +9,9 @@ import 'sessao_lan_transport.dart';
 class SessaoHostLanService implements SessaoHostService {
   static const int portaDescobertaUdp = 45455;
   static const int maxBytesMensagem = 262144; // 256 KB
+  static const int maxConexoesSimultaneas = 12;
+  static const int maxMensagensPorSegundo = 20;
+  static const int maxHistoricoCommandIds = 500;
 
   final _solicitacoesCtrl =
       StreamController<SolicitacaoEntradaSessao>.broadcast();
@@ -25,8 +29,15 @@ class SessaoHostLanService implements SessaoHostService {
   // characterId -> WebSocket conectado (garante que cada cliente só receba/altere o seu)
   final Map<String, WebSocket> _clientesPorCharId = {};
   final Map<WebSocket, String> _charIdPorSocket = {};
+  final Set<WebSocket> _socketsAtivos = {};
   // Somente characterIds já aprovados pelo Mestre recebem snapshots da mesa e podem enviar ações.
   final Set<String> _clientesAprovados = {};
+  // Rate limiting por socket (timestamps em ms na janela de 1s)
+  final Map<WebSocket, Queue<int>> _janelasRateLimit = {};
+  // Cache FIFO de idempotência por commandId (`characterId:commandId`)
+  final LinkedHashMap<String, RespostaComandoLan> _respostasCommandId =
+      LinkedHashMap();
+  final Set<String> _commandIdsEmProcessamento = {};
 
   @override
   Stream<SolicitacaoEntradaSessao> get solicitacoesEntrada =>
@@ -184,9 +195,16 @@ class SessaoHostLanService implements SessaoHostService {
           ..close();
         return;
       }
+      if (_socketsAtivos.length >= maxConexoesSimultaneas) {
+        req.response
+          ..statusCode = HttpStatus.serviceUnavailable
+          ..close();
+        return;
+      }
       final ipRemoto = req.connectionInfo?.remoteAddress.address;
       final socket = await WebSocketTransformer.upgrade(req);
       socket.pingInterval = const Duration(seconds: 5);
+      _socketsAtivos.add(socket);
       _escutarCliente(socket, ipRemoto: ipRemoto);
     });
 
@@ -249,10 +267,104 @@ class SessaoHostLanService implements SessaoHostService {
     });
   }
 
+  bool _permitirPorRateLimit(WebSocket socket) {
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    final janela = _janelasRateLimit.putIfAbsent(socket, Queue<int>.new);
+    while (janela.isNotEmpty && agora - janela.first > 1000) {
+      janela.removeFirst();
+    }
+    if (janela.length >= maxMensagensPorSegundo) {
+      return false;
+    }
+    janela.addLast(agora);
+    return true;
+  }
+
+  Map<String, dynamic> _sanitizarAcaoMapa(Map<String, dynamic> raw) {
+    final mapa = Map<String, dynamic>.from(raw);
+    for (final campo in const [
+      'rotulo',
+      'rotuloArea',
+      'armaNome',
+      'magiaNome',
+      'expressaoDados',
+      'expressaoDano',
+      'tipoDano',
+      'commandId',
+    ]) {
+      final v = mapa[campo];
+      if (v is String) {
+        mapa[campo] = SanitizadorLan.limparTexto(
+          v,
+          maxLen: campo == 'commandId' ? 80 : 60,
+        );
+      }
+    }
+    return mapa;
+  }
+
+  SolicitacaoEntradaSessao _sanitizarSolicitacao(
+    SolicitacaoEntradaSessao sol,
+    String? ipRemoto,
+  ) {
+    return SolicitacaoEntradaSessao(
+      codigoSala: sol.codigoSala.trim().toUpperCase(),
+      characterId: SanitizadorLan.limparTexto(sol.characterId, maxLen: 80),
+      nomePersonagem: SanitizadorLan.limparTexto(
+        sol.nomePersonagem,
+        maxLen: 50,
+        fallback: 'Herói',
+      ),
+      nomeJogador: SanitizadorLan.limparTexto(
+        sol.nomeJogador,
+        maxLen: 40,
+        fallback: 'Jogador',
+      ),
+      classeResumo: SanitizadorLan.limparTexto(sol.classeResumo, maxLen: 80),
+      pvAtual: sol.pvAtual,
+      pvMax: sol.pvMax,
+      pmAtual: sol.pmAtual,
+      pmMax: sol.pmMax,
+      defesa: sol.defesa,
+      deslocamentoMetros: sol.deslocamentoMetros,
+      snapshotPersonagem: sol.snapshotPersonagem,
+      ipRemoto: ipRemoto ?? sol.ipRemoto,
+    );
+  }
+
+  void _registrarCacheResposta(String chave, RespostaComandoLan resposta) {
+    _respostasCommandId.remove(chave);
+    _respostasCommandId[chave] = resposta;
+    while (_respostasCommandId.length > maxHistoricoCommandIds) {
+      _respostasCommandId.remove(_respostasCommandId.keys.first);
+    }
+  }
+
   void _escutarCliente(WebSocket socket, {String? ipRemoto}) {
     socket.listen(
       (raw) {
         if (raw is! String || raw.length > maxBytesMensagem) return;
+        if (!_permitirPorRateLimit(socket)) {
+          try {
+            final parsed = jsonDecode(raw);
+            final cmdId = (parsed is Map && parsed['payload'] is Map)
+                ? parsed['payload']['commandId']?.toString()
+                : null;
+            if (cmdId != null && cmdId.isNotEmpty) {
+              _enviar(
+                socket,
+                'resposta_comando',
+                RespostaComandoLan.rejected(
+                  commandId: cmdId,
+                  codigoErro: CodigoRejeicaoComandoLan.rateLimited,
+                  mensagem: 'Muitos comandos em sequência. Aguarde um instante.',
+                  retryable: true,
+                ).toJson(),
+              );
+            }
+          } catch (_) {}
+          return;
+        }
         try {
           final msg = jsonDecode(raw);
           if (msg is! Map) return;
@@ -262,7 +374,10 @@ class SessaoHostLanService implements SessaoHostService {
           final mapa = Map<String, dynamic>.from(payload);
 
           if (tipo == 'join') {
-            final sol = SolicitacaoEntradaSessao.fromJson(mapa);
+            final sol = _sanitizarSolicitacao(
+              SolicitacaoEntradaSessao.fromJson(mapa),
+              ipRemoto,
+            );
             if (sol.codigoSala.trim().toUpperCase() != _codigoSalaAtivo) {
               _enviar(
                 socket,
@@ -280,15 +395,15 @@ class SessaoHostLanService implements SessaoHostService {
             final socketAnterior = _clientesPorCharId[sol.characterId];
             if (socketAnterior != null && socketAnterior != socket) {
               _charIdPorSocket.remove(socketAnterior);
+              _socketsAtivos.remove(socketAnterior);
+              _janelasRateLimit.remove(socketAnterior);
               unawaited(socketAnterior.close());
             }
 
             _clientesAprovados.remove(sol.characterId);
             _clientesPorCharId[sol.characterId] = socket;
             _charIdPorSocket[socket] = sol.characterId;
-            _solicitacoesCtrl.add(
-              sol.copyWith(ipRemoto: ipRemoto ?? sol.ipRemoto),
-            );
+            _solicitacoesCtrl.add(sol);
             _enviar(
               socket,
               'evento',
@@ -300,7 +415,22 @@ class SessaoHostLanService implements SessaoHostService {
               ).toJson(),
             );
           } else if (tipo == 'atualizacao_personagem') {
-            final dto = AtualizacaoPersonagemSessao.fromJson(mapa);
+            final dtoBruto = AtualizacaoPersonagemSessao.fromJson(mapa);
+            final dto = AtualizacaoPersonagemSessao(
+              characterId: SanitizadorLan.limparTexto(
+                dtoBruto.characterId,
+                maxLen: 80,
+              ),
+              pvAtual: dtoBruto.pvAtual,
+              pvMax: dtoBruto.pvMax,
+              pmAtual: dtoBruto.pmAtual,
+              pmMax: dtoBruto.pmMax,
+              defesa: dtoBruto.defesa,
+              iniciativa: dtoBruto.iniciativa,
+              condicoes: dtoBruto.condicoes == null
+                  ? null
+                  : SanitizadorLan.limparListaTextos(dtoBruto.condicoes!),
+            );
             // Segurança: só aceita atualização do próprio characterId aprovado no socket
             if (_charIdPorSocket[socket] != dto.characterId ||
                 !_clientesAprovados.contains(dto.characterId)) {
@@ -308,20 +438,58 @@ class SessaoHostLanService implements SessaoHostService {
             }
             _atualizacoesCtrl.add(dto);
           } else if (tipo == 'acao_mapa') {
-            final characterId = mapa['characterId']?.toString();
+            final acaoLimpa = _sanitizarAcaoMapa(mapa);
+            final characterId = acaoLimpa['characterId']?.toString();
+            final commandId = acaoLimpa['commandId']?.toString();
             // Segurança: jogador aprovado só pode mover/agir com o próprio personagem
             if (characterId == null ||
                 _charIdPorSocket[socket] != characterId ||
                 !_clientesAprovados.contains(characterId)) {
+              if (commandId != null && commandId.isNotEmpty) {
+                _enviar(
+                  socket,
+                  'resposta_comando',
+                  RespostaComandoLan.rejected(
+                    commandId: commandId,
+                    codigoErro: CodigoRejeicaoComandoLan.unauthorized,
+                    mensagem: 'Jogador não autorizado para esta ação.',
+                  ).toJson(),
+                );
+              }
               return;
             }
-            _acoesMapaCtrl.add(mapa);
+
+            // Idempotência por commandId
+            if (commandId != null && commandId.isNotEmpty) {
+              final chave = '$characterId:$commandId';
+              final anterior = _respostasCommandId[chave];
+              if (anterior != null) {
+                _enviar(socket, 'resposta_comando', anterior.toJson());
+                return;
+              }
+              if (!_commandIdsEmProcessamento.add(chave)) {
+                _enviar(
+                  socket,
+                  'resposta_comando',
+                  RespostaComandoLan.rejected(
+                    commandId: commandId,
+                    codigoErro: CodigoRejeicaoComandoLan.duplicateCommand,
+                    mensagem: 'Comando já está em processamento.',
+                  ).toJson(),
+                );
+                return;
+              }
+            }
+
+            _acoesMapaCtrl.add(acaoLimpa);
           }
         } catch (_) {
           // Ignora JSON malformado sem derrubar o host
         }
       },
       onDone: () {
+        _socketsAtivos.remove(socket);
+        _janelasRateLimit.remove(socket);
         final charId = _charIdPorSocket.remove(socket);
         if (charId != null && _clientesPorCharId[charId] == socket) {
           _clientesPorCharId.remove(charId);
@@ -338,6 +506,21 @@ class SessaoHostLanService implements SessaoHostService {
   void _enviar(WebSocket socket, String tipo, Map<String, dynamic> payload) {
     if (socket.readyState != WebSocket.open) return;
     socket.add(jsonEncode({'tipo': tipo, 'payload': payload}));
+  }
+
+  @override
+  Future<void> enviarRespostaComando(
+    String characterId,
+    RespostaComandoLan resposta,
+  ) async {
+    if (resposta.commandId.isNotEmpty) {
+      final chave = '$characterId:${resposta.commandId}';
+      _commandIdsEmProcessamento.remove(chave);
+      _registrarCacheResposta(chave, resposta);
+    }
+    final socket = _clientesPorCharId[characterId];
+    if (socket == null) return;
+    _enviar(socket, 'resposta_comando', resposta.toJson());
   }
 
   @override
@@ -391,10 +574,14 @@ class SessaoHostLanService implements SessaoHostService {
     _udpSocket?.close();
     _udpSocket = null;
 
-    final socketsAtivos = List<WebSocket>.from(_clientesPorCharId.values);
+    final socketsAtivos = List<WebSocket>.from(_socketsAtivos);
+    _socketsAtivos.clear();
     _clientesPorCharId.clear();
     _charIdPorSocket.clear();
     _clientesAprovados.clear();
+    _janelasRateLimit.clear();
+    _respostasCommandId.clear();
+    _commandIdsEmProcessamento.clear();
 
     for (final s in socketsAtivos) {
       _enviar(

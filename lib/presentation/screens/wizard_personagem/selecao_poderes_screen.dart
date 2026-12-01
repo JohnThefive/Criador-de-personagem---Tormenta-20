@@ -2,6 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../domain/entities/personagem/personagem.dart';
 import '../../../domain/entities/personagem/poder.dart';
+import '../../../domain/repositories/i_personagem_repository.dart';
+import '../../../features/ia/application/cubits/agente_cubit.dart';
+import '../../../features/ia/data/builders/contexto_mentor_builder.dart';
+import '../../../features/ia/data/firebase_agent_gateway.dart';
+import '../../../features/ia/data/preferencias_ia_repository.dart';
+import '../../../features/ia/domain/entities/contexto_mentor.dart';
+import '../../../features/ia/domain/entities/erro_agente.dart';
+import '../../../features/ia/domain/entities/proposta_agente.dart';
+import '../../../features/ia/domain/ports/agent_gateway.dart';
+import '../../../features/ia/domain/services/mentor_build_service.dart';
+import '../../../features/ia/presentation/widgets/botao_agente.dart';
+import '../../../features/ia/presentation/widgets/consentimento_ia_dialog.dart';
+import '../../../features/ia/presentation/widgets/proposta_mentor_sheet.dart';
 import '../../controllers/ficha_controller/evolucao_cubit.dart';
 import '../../widgets/app_safe_scaffold.dart';
 import '../ficha/widgets/modal_escolha_companheiro.dart';
@@ -9,30 +22,56 @@ import '../ficha/widgets/modal_escolha_companheiro.dart';
 class SelecaoPoderesScreen extends StatelessWidget {
   final Personagem personagem;
   final int indiceClasse;
+  final AgentGateway? agentGateway;
+  final PreferenciasIaRepository? preferenciasIa;
+  final IPersonagemRepository? personagemRepository;
 
   const SelecaoPoderesScreen({
     super.key,
     required this.personagem,
     this.indiceClasse = 0,
+    this.agentGateway,
+    this.preferenciasIa,
+    this.personagemRepository,
   });
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) =>
-          EvolucaoCubit(personagem: personagem, indiceClasse: indiceClasse),
-      child: const _SelecaoPoderesView(),
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(
+          create: (_) => EvolucaoCubit(
+            personagem: personagem,
+            indiceClasse: indiceClasse,
+            repository: personagemRepository,
+          ),
+        ),
+        BlocProvider(create: (_) => AgenteCubit<SugestaoBuildLevelUp>()),
+      ],
+      child: _SelecaoPoderesView(
+        agentGateway: agentGateway,
+        preferenciasIa: preferenciasIa,
+      ),
     );
   }
 }
 
 class _SelecaoPoderesView extends StatelessWidget {
-  const _SelecaoPoderesView();
+  final AgentGateway? agentGateway;
+  final PreferenciasIaRepository? preferenciasIa;
+
+  const _SelecaoPoderesView({this.agentGateway, this.preferenciasIa});
 
   @override
   Widget build(BuildContext context) {
     return BlocConsumer<EvolucaoCubit, EvolucaoState>(
       listener: (context, state) {
+        final agenteCubit = context.read<AgenteCubit<SugestaoBuildLevelUp>>();
+        final atual = agenteCubit.state;
+        if (atual is AgenteComProposta<SugestaoBuildLevelUp>) {
+          final hash = _hashMentor(state, atual.proposta.conteudo.objetivo);
+          agenteCubit.sincronizarHashAtual(hash ?? '');
+        }
         if (state.mensagemErro != null) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -87,6 +126,32 @@ class _SelecaoPoderesView extends StatelessWidget {
               iconTheme: const IconThemeData(color: Colors.white),
               actions: [
                 IconButton(
+                  key: const Key('btn_poder_customizado'),
+                  tooltip: 'Criar Poder/Habilidade Customizado',
+                  icon: const Icon(Icons.add_box_outlined, color: Colors.white),
+                  onPressed: () => _abrirDialogoPoderCustomizado(context, cubit),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: FilterChip(
+                    key: const Key('chip_modo_livre_poderes'),
+                    visualDensity: VisualDensity.compact,
+                    selected: state.modoLivre,
+                    selectedColor: Colors.amber.shade700,
+                    backgroundColor: const Color(0xFF2A2A3C),
+                    checkmarkColor: Colors.black,
+                    label: Text(
+                      'Modo Livre',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: state.modoLivre ? Colors.black : Colors.white70,
+                      ),
+                    ),
+                    onSelected: cubit.alternarModoLivre,
+                  ),
+                ),
+                IconButton(
                   tooltip: 'Concluir',
                   icon: const Icon(Icons.check, color: Colors.amber),
                   onPressed: () => Navigator.pop(context, state.personagem),
@@ -98,6 +163,34 @@ class _SelecaoPoderesView extends StatelessWidget {
               top: false,
               child: Column(
               children: [
+                if (state.modoLivre)
+                  Container(
+                    width: double.infinity,
+                    color: Colors.amber.shade900.withValues(alpha: 0.35),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 6,
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(
+                          Icons.lock_open_rounded,
+                          size: 15,
+                          color: Colors.amber,
+                        ),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Modo Livre ativo: você pode adicionar poderes extras ou fora dos pré-requisitos. Os avisos de regras continuam visíveis.',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: Colors.amberAccent,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 // 1. Painel Informativo de Evolução
                 _buildCabecalhoEvolucao(context, state, cubit),
 
@@ -119,6 +212,7 @@ class _SelecaoPoderesView extends StatelessWidget {
                             return _CardPoderEvolucao(
                               item: item,
                               temPoderPendente: state.temPoderPendente,
+                              modoLivre: state.modoLivre,
                               onAprender: () => _confirmarAprender(
                                 context,
                                 cubit,
@@ -250,6 +344,21 @@ class _SelecaoPoderesView extends StatelessWidget {
               ),
             ),
           ],
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerRight,
+            child: BotaoAgente(
+              key: const Key('btn_pedir_ao_sabio'),
+              agente: TipoAgente.mentor,
+              compacto: true,
+              motivoDesabilitado: pendentes > 0
+                  ? null
+                  : 'Sem vagas de poder livres neste nível',
+              onPressed: pendentes > 0
+                  ? () => _abrirPedirAoSabio(context, cubit)
+                  : null,
+            ),
+          ),
           if (state.categoria == CategoriaEvolucaoPoder.tormenta ||
               p.totalPoderesTormenta > 0) ...[
             const SizedBox(height: 10),
@@ -515,6 +624,89 @@ class _SelecaoPoderesView extends StatelessWidget {
     );
   }
 
+  static String? _hashMentor(EvolucaoState state, String objetivo) {
+    try {
+      return ContextoMentorBuilder.dePersonagem(
+        personagem: state.personagem,
+        indiceClasse: state.indiceClasse,
+        objetivo: objetivo,
+      ).calcularStateHash();
+    } on ErroAgente {
+      return null;
+    }
+  }
+
+  Future<void> _abrirPedirAoSabio(
+    BuildContext context,
+    EvolucaoCubit cubit,
+  ) async {
+    final repo = preferenciasIa ?? PreferenciasIaRepository();
+    final prefs = await repo.carregar();
+    if (!context.mounted) return;
+    if (!prefs.iaAtivada) {
+      final aceito = await exibirDialogoConsentimentoIa(
+        context,
+        preferencias: repo,
+      );
+      if (!aceito || !context.mounted) return;
+    }
+
+    final agenteCubit = context.read<AgenteCubit<SugestaoBuildLevelUp>>();
+    final gw = agentGateway ?? FirebaseAgentGateway(preferencias: repo);
+    final service = MentorBuildService(gw);
+
+    await PropostaMentorSheet.exibir(
+      context,
+      agenteCubit: agenteCubit,
+      onGerar: (objetivo) {
+        agenteCubit.gerar(() {
+          final ctx = ContextoMentorBuilder.dePersonagem(
+            personagem: cubit.state.personagem,
+            indiceClasse: cubit.state.indiceClasse,
+            objetivo: objetivo,
+          );
+          return service.sugerirPoderes(ctx);
+        });
+      },
+      onAplicarEscolha: (escolha) =>
+          _aplicarEscolhaSabio(context, cubit, agenteCubit, escolha),
+      onReportar: () {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('Obrigado! Seu reporte sobre a sugestão foi registrado.'),
+          ),
+        );
+      },
+    );
+  }
+
+  void _aplicarEscolhaSabio(
+    BuildContext context,
+    EvolucaoCubit cubit,
+    AgenteCubit<SugestaoBuildLevelUp> agenteCubit,
+    SugestaoPoderMentor escolha,
+  ) {
+    final atual = agenteCubit.state;
+    if (atual is! AgenteComProposta<SugestaoBuildLevelUp>) return;
+    final hashAtual = _hashMentor(
+      cubit.state,
+      atual.proposta.conteudo.objetivo,
+    );
+    if (hashAtual == null || agenteCubit.validarParaAplicar(hashAtual) == null) {
+      return;
+    }
+
+    final idClasse = cubit.state.classeAtual.classeDefinicao.idClasse;
+    final poder = ContextoMentorBuilder.resolverPoderPorKey(
+      escolha.poderKey,
+      idClasse,
+    );
+    agenteCubit.descartar();
+    if (poder != null && context.mounted) {
+      _confirmarAprender(context, cubit, poder);
+    }
+  }
+
   void _confirmarAprender(
     BuildContext context,
     EvolucaoCubit cubit,
@@ -658,17 +850,95 @@ class _SelecaoPoderesView extends StatelessWidget {
       ),
     );
   }
+
+  void _abrirDialogoPoderCustomizado(
+    BuildContext context,
+    EvolucaoCubit cubit,
+  ) {
+    final nomeCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1E1E2C),
+        title: const Text(
+          'Novo Poder / Habilidade Customizado',
+          style: TextStyle(color: Colors.white, fontSize: 16),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nomeCtrl,
+              autofocus: true,
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(
+                labelText: 'Nome do Poder ou Habilidade',
+                labelStyle: TextStyle(color: Colors.white70),
+                hintText: 'Ex.: Passo Leve (Distinção / Homebrew)',
+                hintStyle: TextStyle(color: Colors.white38),
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: descCtrl,
+              maxLines: 3,
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(
+                labelText: 'Descrição / Regra',
+                labelStyle: TextStyle(color: Colors.white70),
+                hintText: 'Descreva o efeito mecânico...',
+                hintStyle: TextStyle(color: Colors.white38),
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text(
+              'Cancelar',
+              style: TextStyle(color: Colors.white60),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.amber.shade700,
+              foregroundColor: Colors.black,
+            ),
+            onPressed: () {
+              final nome = nomeCtrl.text.trim();
+              if (nome.isEmpty) return;
+              Navigator.pop(ctx);
+              cubit.adicionarPoderCustomizado(
+                nome: nome,
+                descricao: descCtrl.text.trim(),
+              );
+            },
+            child: const Text('Adicionar'),
+          ),
+        ],
+      ),
+    ).then((_) {
+      nomeCtrl.dispose();
+      descCtrl.dispose();
+    });
+  }
 }
 
 class _CardPoderEvolucao extends StatelessWidget {
   final ItemPoderEvolucao item;
   final bool temPoderPendente;
+  final bool modoLivre;
   final VoidCallback onAprender;
   final VoidCallback onRemover;
 
   const _CardPoderEvolucao({
     required this.item,
     required this.temPoderPendente,
+    this.modoLivre = false,
     required this.onAprender,
     required this.onRemover,
   });
@@ -822,14 +1092,16 @@ class _CardPoderEvolucao extends StatelessWidget {
                     ),
                     onPressed: onRemover,
                   ),
-                ] else if (podeAprender) ...[
+                ] else if (podeAprender || modoLivre) ...[
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: temPoderPendente
-                          ? Colors.amber.shade700
+                      backgroundColor: (temPoderPendente || modoLivre)
+                          ? (podeAprender
+                                ? Colors.amber.shade700
+                                : Colors.deepOrange.shade600)
                           : Colors.grey.shade700,
-                      foregroundColor: temPoderPendente
-                          ? Colors.black
+                      foregroundColor: (temPoderPendente || modoLivre)
+                          ? (podeAprender ? Colors.black : Colors.white)
                           : Colors.white70,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -838,19 +1110,27 @@ class _CardPoderEvolucao extends StatelessWidget {
                       visualDensity: VisualDensity.compact,
                     ),
                     icon: Icon(
-                      temPoderPendente ? Icons.add : Icons.lock_clock,
+                      (temPoderPendente || modoLivre)
+                          ? (podeAprender ? Icons.add : Icons.lock_open_rounded)
+                          : Icons.lock_clock,
                       size: 16,
                     ),
                     label: Text(
-                      temPoderPendente
-                          ? 'Aprender Poder'
-                          : 'Sem Vagas de Poder',
+                      modoLivre && !podeAprender
+                          ? 'Adicionar (Modo Livre)'
+                          : (modoLivre && !temPoderPendente
+                                ? 'Adicionar Extra'
+                                : (temPoderPendente
+                                      ? 'Aprender Poder'
+                                      : 'Sem Vagas de Poder')),
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    onPressed: temPoderPendente ? onAprender : null,
+                    onPressed: (temPoderPendente || modoLivre)
+                        ? onAprender
+                        : null,
                   ),
                 ] else ...[
                   Container(

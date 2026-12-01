@@ -3,8 +3,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../domain/entities/combate/monstro.dart';
 import '../../../../domain/entities/equipamento/arma.dart';
+import '../../../../domain/entities/mestre/modelos_mestre.dart';
 import '../../../../domain/services/combate_services/dice_roll_service.dart';
 import '../../../../domain/services/data_services/call_ameacas.dart';
+import '../../../../features/ia/application/cubits/agente_cubit.dart';
+import '../../../../features/ia/data/builders/contexto_co_mestre_builder.dart';
+import '../../../../features/ia/data/firebase_agent_gateway.dart';
+import '../../../../features/ia/data/preferencias_ia_repository.dart';
+import '../../../../features/ia/domain/entities/contexto_co_mestre.dart';
+import '../../../../features/ia/domain/entities/proposta_agente.dart';
+import '../../../../features/ia/domain/ports/agent_gateway.dart';
+import '../../../../features/ia/domain/services/co_mestre_service.dart';
+import '../../../../features/ia/presentation/widgets/botao_agente.dart';
+import '../../../../features/ia/presentation/widgets/consentimento_ia_dialog.dart';
+import '../../../../features/ia/presentation/widgets/proposta_encontro_sheet.dart';
 import '../../../controllers/mestre_controller/mestre_cubit.dart';
 import '../../../controllers/mestre_controller/mestre_state.dart';
 
@@ -15,12 +27,16 @@ class TelaBestiarioMestre extends StatefulWidget {
   final MestreCubit cubit;
   final ValueChanged<Monstro>? onAmeacaAdicionada;
   final bool autoCarregar;
+  final AgentGateway? agentGateway;
+  final PreferenciasIaRepository? preferenciasIa;
 
   const TelaBestiarioMestre({
     super.key,
     required this.cubit,
     this.onAmeacaAdicionada,
     this.autoCarregar = true,
+    this.agentGateway,
+    this.preferenciasIa,
   });
 
   @override
@@ -29,6 +45,7 @@ class TelaBestiarioMestre extends StatefulWidget {
 
 class _TelaBestiarioMestreState extends State<TelaBestiarioMestre> {
   final TextEditingController _buscaController = TextEditingController();
+  final _agenteEncontro = AgenteCubit<SugestaoEncontroCoMestre>();
   String _busca = '';
   PapelMonstro? _papelFiltro;
   String? _regiaoFiltro;
@@ -57,8 +74,97 @@ class _TelaBestiarioMestreState extends State<TelaBestiarioMestre> {
 
   @override
   void dispose() {
+    _agenteEncontro.close();
     _buscaController.dispose();
     super.dispose();
+  }
+
+  Future<void> _abrirGeradorEncontro() async {
+    final repo = widget.preferenciasIa ?? PreferenciasIaRepository();
+    final prefs = await repo.carregar();
+    if (!mounted) return;
+    if (!prefs.iaAtivada) {
+      final aceito = await exibirDialogoConsentimentoIa(
+        context,
+        preferencias: repo,
+      );
+      if (!aceito || !mounted) return;
+    }
+
+    final resumoGrupo = ContextoCoMestreBuilder.extrairResumoGrupo(
+      widget.cubit.state,
+    );
+    final gw = widget.agentGateway ?? FirebaseAgentGateway(preferencias: repo);
+    final service = CoMestreService(gw);
+    PedidoEncontroParams? ultimoPedido;
+
+    await PropostaEncontroSheet.exibir(
+      context,
+      agenteCubit: _agenteEncontro,
+      qtdJogadoresInicial: resumoGrupo.qtdJogadores,
+      nivelMedioInicial: resumoGrupo.nivelMedio,
+      resumoGrupo: resumoGrupo.descricao,
+      regioesDisponiveis: BancoDeAmeacas.regioes,
+      regiaoInicial: _regiaoFiltro,
+      onGerar: (params) {
+        ultimoPedido = params;
+        _agenteEncontro.gerar(() {
+          final ctx = ContextoCoMestreBuilder.deEncontro(
+            widget.cubit.state,
+            dificuldade: params.dificuldade,
+            regiaoFiltro: params.regiao,
+            tema: params.tema,
+            qtdJogadoresOverride: params.qtdJogadores,
+            nivelMedioOverride: params.nivelMedio,
+          );
+          return service.gerarEncontro(ctx);
+        });
+      },
+      onAplicar: (sugestao) async {
+        final p = ultimoPedido;
+        if (p != null) {
+          final hashAtual = ContextoCoMestreBuilder.deEncontro(
+            widget.cubit.state,
+            dificuldade: p.dificuldade,
+            regiaoFiltro: p.regiao,
+            tema: p.tema,
+            qtdJogadoresOverride: p.qtdJogadores,
+            nivelMedioOverride: p.nivelMedio,
+          ).calcularStateHash();
+          if (_agenteEncontro.validarParaAplicar(hashAtual) == null) return;
+        }
+
+        int adicionadas = 0;
+        for (final item in sugestao.itens) {
+          final monstro = await BancoDeAmeacas.getByIdAsync(item.ameacaId);
+          if (monstro != null) {
+            widget.cubit.adicionarAmeacaNoMapa(
+              monstro,
+              quantidade: item.quantidade,
+            );
+            widget.onAmeacaAdicionada?.call(monstro);
+            adicionadas += item.quantidade;
+          }
+        }
+        _agenteEncontro.descartar();
+        if (mounted && adicionadas > 0) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '$adicionadas ameaça(s) do encontro adicionada(s) ao mapa.',
+              ),
+            ),
+          );
+        }
+      },
+      onReportar: () {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('Obrigado! Seu reporte sobre o encontro foi registrado.'),
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _carregarIndice() async {
@@ -413,6 +519,19 @@ class _TelaBestiarioMestreState extends State<TelaBestiarioMestre> {
                       ),
                     ],
                   ),
+                  if (widget.cubit.state.papelVisualizacao is VisaoMestre) ...[
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: BotaoAgente(
+                        key: const Key('btn_co_mestre_encontro'),
+                        agente: TipoAgente.coMestre,
+                        rotulo: 'Gerar Encontro',
+                        compacto: true,
+                        onPressed: _abrirGeradorEncontro,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,

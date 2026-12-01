@@ -3,6 +3,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../domain/entities/mestre/modelos_mestre.dart';
+import '../../../../features/ia/application/cubits/agente_cubit.dart';
+import '../../../../features/ia/data/builders/contexto_co_mestre_builder.dart';
+import '../../../../features/ia/data/firebase_agent_gateway.dart';
+import '../../../../features/ia/data/preferencias_ia_repository.dart';
+import '../../../../features/ia/domain/entities/contexto_co_mestre.dart';
+import '../../../../features/ia/domain/entities/proposta_agente.dart';
+import '../../../../features/ia/domain/ports/agent_gateway.dart';
+import '../../../../features/ia/domain/services/co_mestre_service.dart';
+import '../../../../features/ia/presentation/widgets/botao_agente.dart';
+import '../../../../features/ia/presentation/widgets/consentimento_ia_dialog.dart';
+import '../../../../features/ia/presentation/widgets/proposta_nota_sheet.dart';
 import '../../../controllers/mestre_controller/mestre_cubit.dart';
 import '../../../controllers/mestre_controller/mestre_state.dart';
 import '../../../widgets/app_safe_scaffold.dart';
@@ -14,11 +25,15 @@ import '../theme/mestre_theme.dart';
 class TelaEscudoNotas extends StatefulWidget {
   final MestreCubit cubit;
   final int abaInicial;
+  final AgentGateway? agentGateway;
+  final PreferenciasIaRepository? preferenciasIa;
 
   const TelaEscudoNotas({
     super.key,
     required this.cubit,
     this.abaInicial = 0,
+    this.agentGateway,
+    this.preferenciasIa,
   });
 
   @override
@@ -29,6 +44,7 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final TextEditingController _buscaController = TextEditingController();
+  final _agenteNota = AgenteCubit<RascunhoNarrativoMestre>();
   String _termoBusca = '';
 
   // Filtros do Gerador de Nomes
@@ -62,6 +78,7 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
 
   @override
   void dispose() {
+    _agenteNota.close();
     if (_debounceNotas?.isActive ?? false) {
       _debounceNotas?.cancel();
       if (!widget.cubit.isClosed) {
@@ -75,6 +92,81 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
     _novaTarefaController.dispose();
     _notasEditorController.dispose();
     super.dispose();
+  }
+
+  Future<void> _abrirCoMestreNota() async {
+    final repo = widget.preferenciasIa ?? PreferenciasIaRepository();
+    final prefs = await repo.carregar();
+    if (!mounted) return;
+    if (!prefs.iaAtivada) {
+      final aceito = await exibirDialogoConsentimentoIa(
+        context,
+        preferencias: repo,
+      );
+      if (!aceito || !mounted) return;
+    }
+
+    final gw = widget.agentGateway ?? FirebaseAgentGateway(preferencias: repo);
+    final service = CoMestreService(gw);
+    TipoRascunhoNarrativo? ultimoTipo;
+    String ultimoTema = '';
+
+    await PropostaNotaSheet.exibir(
+      context,
+      agenteCubit: _agenteNota,
+      onGerar: (tipo, tema) {
+        ultimoTipo = tipo;
+        ultimoTema = tema;
+        _agenteNota.gerar(() {
+          final ctx = ContextoCoMestreBuilder.deNota(
+            widget.cubit.state,
+            tipo: tipo,
+            tema: tema,
+          );
+          return service.gerarRascunhoNarrativo(ctx);
+        });
+      },
+      onSalvarPrivado: (rascunho) {
+        if (ultimoTipo != null) {
+          final hashAtual = ContextoCoMestreBuilder.deNota(
+            widget.cubit.state,
+            tipo: ultimoTipo!,
+            tema: ultimoTema,
+          ).calcularStateHash();
+          if (_agenteNota.validarParaAplicar(hashAtual) == null) return;
+        }
+
+        final atual = _notasEditorController.text.trimRight();
+        final bloco =
+            '[Co-Mestre • ${rascunho.tipo.rotulo} • Somente Mestre]\n'
+            '${rascunho.titulo}\n'
+            '${rascunho.conteudo}';
+        final novoTexto = atual.isEmpty ? bloco : '$atual\n\n$bloco';
+
+        _debounceNotas?.cancel();
+        _notasEditorController.text = novoTexto;
+        widget.cubit.atualizarNotasSessao(novoTexto);
+        for (final item in rascunho.itensChecklist) {
+          widget.cubit.adicionarItemChecklist(item);
+        }
+        _agenteNota.descartar();
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Rascunho salvo nas suas notas privadas (Somente Mestre).'),
+            ),
+          );
+        }
+      },
+      onReportar: () {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('Obrigado! Seu reporte sobre o rascunho foi registrado.'),
+          ),
+        );
+      },
+    );
   }
 
   void _agendarAtualizacaoNotas(String texto) {
@@ -1051,6 +1143,16 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  if (widget.cubit.state.papelVisualizacao is VisaoMestre) ...[
+                    BotaoAgente(
+                      key: const Key('btn_co_mestre_nota'),
+                      agente: TipoAgente.coMestre,
+                      rotulo: 'Co-Mestre',
+                      compacto: true,
+                      onPressed: _abrirCoMestreNota,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
                   IconButton(
                     icon: Icon(
                       info.notaFixada

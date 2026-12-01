@@ -52,11 +52,11 @@ class MestreState {
   final List<Posicao2D> pingsAtivos;
   final int revisaoBestiario;
 
-  // Ferramenta de Área de Efeito T20 e Magias vindas da LAN
+  // Ferramenta de Área de Efeito T20 e Fila de Arbitragem de Magias vindas da LAN
   final List<AreaEfeitoAtivaLan> areasEfeitoAtivas;
   final TipoArea formaAreaMestre;
   final double tamanhoAreaMestreMetros;
-  final EventoMagiaLanPendente? magiaLanPendente;
+  final List<EventoMagiaLanPendente> magiasLanPendentes;
   final RelatorioCombateLan? ultimoRelatorioCombate;
 
   const MestreState({
@@ -90,9 +90,13 @@ class MestreState {
     this.areasEfeitoAtivas = const [],
     this.formaAreaMestre = TipoArea.esfera,
     this.tamanhoAreaMestreMetros = 6.0,
-    this.magiaLanPendente,
+    this.magiasLanPendentes = const [],
     this.ultimoRelatorioCombate,
   });
+
+  /// Cabeça da fila de arbitragem LAN (compatibilidade com a UI de resolução rápida).
+  EventoMagiaLanPendente? get magiaLanPendente =>
+      magiasLanPendentes.firstOrNull;
 
   CampanhaMestre? get campanhaAtual {
     if (campanhas.isEmpty) return null;
@@ -171,11 +175,16 @@ class MestreState {
     List<AreaEfeitoAtivaLan>? areasEfeitoAtivas,
     TipoArea? formaAreaMestre,
     double? tamanhoAreaMestreMetros,
-    EventoMagiaLanPendente? magiaLanPendente,
+    List<EventoMagiaLanPendente>? magiasLanPendentes,
     bool limparMagiaLanPendente = false,
     RelatorioCombateLan? ultimoRelatorioCombate,
     bool limparRelatorioCombate = false,
   }) {
+    final filaMagias = limparMagiaLanPendente
+        ? (this.magiasLanPendentes.length > 1
+              ? this.magiasLanPendentes.sublist(1)
+              : const <EventoMagiaLanPendente>[])
+        : (magiasLanPendentes ?? this.magiasLanPendentes);
     return MestreState(
       campanhas: campanhas ?? this.campanhas,
       campanhaSelecionadaId: limparSelecaoContexto
@@ -224,9 +233,7 @@ class MestreState {
       formaAreaMestre: formaAreaMestre ?? this.formaAreaMestre,
       tamanhoAreaMestreMetros:
           tamanhoAreaMestreMetros ?? this.tamanhoAreaMestreMetros,
-      magiaLanPendente: limparMagiaLanPendente
-          ? null
-          : (magiaLanPendente ?? this.magiaLanPendente),
+      magiasLanPendentes: filaMagias,
       ultimoRelatorioCombate: limparRelatorioCombate
           ? null
           : (ultimoRelatorioCombate ?? this.ultimoRelatorioCombate),

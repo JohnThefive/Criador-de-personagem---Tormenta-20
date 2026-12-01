@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import '../../entities/entidade_sessao_lan/sessao_lan_modelos.dart';
+import 'sessao_host_lan_service.dart';
 import 'sessao_lan_transport.dart';
 
 class SessaoClienteLanService implements SessaoClienteService {
@@ -12,6 +13,8 @@ class SessaoClienteLanService implements SessaoClienteService {
 
   final _eventosCtrl = StreamController<EventoSessaoCliente>.broadcast();
   final _snapshotCtrl = StreamController<SnapshotMesa>.broadcast();
+  final _respostasComandoCtrl =
+      StreamController<RespostaComandoLan>.broadcast();
 
   WebSocket? _socket;
   StreamSubscription<dynamic>? _socketSub;
@@ -29,6 +32,96 @@ class SessaoClienteLanService implements SessaoClienteService {
 
   @override
   Stream<SnapshotMesa> get streamEstadoMesa => _snapshotCtrl.stream;
+
+  @override
+  Stream<RespostaComandoLan> get respostasComando =>
+      _respostasComandoCtrl.stream;
+
+  /// Seleciona o IPv4 local da interface LAN (Wi-Fi/Hotspot) na mesma sub-rede do
+  /// destino para bind **por socket** (`sourceAddress`). Isso mantém os dados móveis
+  /// (4G/5G) livres para os 3 agentes na nuvem, sem usar `bindProcessToNetwork` global.
+  static String? selecionarIpLocalParaDestino(
+    String destinoIp,
+    Iterable<({String interfaceName, String address})> candidatos,
+  ) {
+    final alvo = destinoIp.trim();
+    if (alvo.isEmpty ||
+        alvo == 'localhost' ||
+        alvo.startsWith('127.') ||
+        alvo == '::1') {
+      return null;
+    }
+    final partesAlvo = alvo.split('.');
+    if (partesAlvo.length == 4) {
+      final prefixo24 = '${partesAlvo[0]}.${partesAlvo[1]}.${partesAlvo[2]}.';
+      for (final c in candidatos) {
+        if (c.address.startsWith(prefixo24)) {
+          return c.address;
+        }
+      }
+    }
+    return SessaoHostLanService.selecionarMelhorIpLan(candidatos);
+  }
+
+  Future<InternetAddress?> _descobrirSourceAddressLan(String destinoIp) async {
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLinkLocal: false,
+      );
+      final candidatos = <({String interfaceName, String address})>[];
+      for (final iface in interfaces) {
+        for (final addr in iface.addresses) {
+          if (!addr.isLoopback) {
+            candidatos.add((
+              interfaceName: iface.name,
+              address: addr.address,
+            ));
+          }
+        }
+      }
+      final ipLocal = selecionarIpLocalParaDestino(destinoIp, candidatos);
+      if (ipLocal == null) return null;
+      return InternetAddress(ipLocal);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Abre o WebSocket LAN vinculando apenas este socket à interface Wi-Fi/Hotspot
+  /// quando disponível, sem alterar a tabela de roteamento do processo inteiro.
+  Future<WebSocket> _conectarWebSocketPorSocket(
+    String host,
+    int porta,
+  ) async {
+    final uri = 'ws://$host:$porta';
+    final sourceAddr = await _descobrirSourceAddressLan(host);
+    if (sourceAddr == null) {
+      return WebSocket.connect(uri).timeout(timeoutConexao);
+    }
+
+    final httpClient = HttpClient();
+    httpClient.connectionTimeout = timeoutConexao;
+    httpClient.connectionFactory =
+        (Uri targetUri, String? proxyHost, int? proxyPort) {
+          return Socket.startConnect(
+            targetUri.host,
+            targetUri.port,
+            sourceAddress: sourceAddr,
+          );
+        };
+    try {
+      return await WebSocket.connect(
+        uri,
+        customClient: httpClient,
+      ).timeout(timeoutConexao);
+    } catch (_) {
+      // Fallback seguro se o SO rejeitar bind explícito na interface
+      return WebSocket.connect(uri).timeout(timeoutConexao);
+    } finally {
+      httpClient.close();
+    }
+  }
 
   @override
   Future<void> conectar(
@@ -82,8 +175,7 @@ class SessaoClienteLanService implements SessaoClienteService {
         return;
       }
 
-      final uri = 'ws://${destino.$1}:${destino.$2}';
-      final socket = await WebSocket.connect(uri).timeout(timeoutConexao);
+      final socket = await _conectarWebSocketPorSocket(destino.$1, destino.$2);
       socket.pingInterval = const Duration(seconds: 5);
 
       await _socketSub?.cancel();
@@ -179,6 +271,8 @@ class SessaoClienteLanService implements SessaoClienteService {
         _eventosCtrl.add(EventoSessaoCliente.fromJson(mapa));
       } else if (tipo == 'snapshot_mesa') {
         _snapshotCtrl.add(SnapshotMesa.fromJson(mapa));
+      } else if (tipo == 'resposta_comando') {
+        _respostasComandoCtrl.add(RespostaComandoLan.fromJson(mapa));
       }
     } catch (_) {
       // Ignora mensagem malformada
@@ -255,5 +349,6 @@ class SessaoClienteLanService implements SessaoClienteService {
     _disposed = true;
     await _eventosCtrl.close();
     await _snapshotCtrl.close();
+    await _respostasComandoCtrl.close();
   }
 }

@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../domain/entities/personagem/personagem.dart';
+import '../../../features/ia/presentation/widgets/consentimento_ia_dialog.dart';
 import '../../controllers/home_controller/home_cubit.dart';
 import '../../widgets/app_safe_scaffold.dart';
 import '../ficha/ficha_screen.dart';
@@ -271,6 +272,17 @@ class HomeScreen extends StatelessWidget {
                         onPressed: () => Scaffold.of(ctx).openDrawer(),
                       ),
                     ),
+                    actions: [
+                      IconButton(
+                        key: const Key('btn_config_ia_home'),
+                        icon: Icon(
+                          Icons.auto_awesome_outlined,
+                          color: colorScheme.onSurface,
+                        ),
+                        tooltip: 'Configurações de IA',
+                        onPressed: () => exibirConfiguracoesIaSheet(context),
+                      ),
+                    ],
                   ),
                   body: buildConteudoAdaptativo(),
                 );

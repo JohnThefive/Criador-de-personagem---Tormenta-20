@@ -529,6 +529,7 @@ class AbaGeralView extends StatelessWidget {
         final p1 = prev.personagem;
         final p2 = curr.personagem;
         return p1.atributos != p2.atributos ||
+            p1.outrosBonusAtributos != p2.outrosBonusAtributos ||
             p1.nivelPersonagem != p2.nivelPersonagem ||
             p1.experienciaAtual != p2.experienciaAtual ||
             p1.pvAtual != p2.pvAtual ||
@@ -536,6 +537,8 @@ class AbaGeralView extends StatelessWidget {
             p1.pmAtual != p2.pmAtual ||
             p1.pmTotal != p2.pmTotal ||
             p1.outrosBonusDefesa != p2.outrosBonusDefesa ||
+            p1.deslocamentoCustomMetros != p2.deslocamentoCustomMetros ||
+            p1.deslocamentoEfetivoMetros != p2.deslocamentoEfetivoMetros ||
             p1.rdPadrao != p2.rdPadrao ||
             p1.rdsDiversas != p2.rdsDiversas ||
             p1.armaduraEquipada != p2.armaduraEquipada ||
@@ -570,7 +573,7 @@ class AbaGeralView extends StatelessWidget {
               sliver: SliverList.list(
                 children: [
             // 1. ATRIBUTOS (GATILHO ROLAGEM 1 TOQUE - HORIZONTAIS / DEITADOS ESTILO T20)
-            _buildBarraAtributosHorizontal(context, p),
+            _buildBarraAtributosHorizontal(context, cubit, p),
 
             const SizedBox(height: 12),
 
@@ -798,7 +801,7 @@ class AbaGeralView extends StatelessWidget {
             const SizedBox(height: 12),
 
             // 3. RESUMO TÁTICO EXPANDIDO (DESLOCAMENTO, PENALIDADE E CARGA)
-            _buildResumoTatico(p),
+            _buildResumoTatico(context, cubit, p),
 
             const SizedBox(height: 14),
 
@@ -1013,14 +1016,282 @@ class AbaGeralView extends StatelessWidget {
     );
   }
 
-  Widget _buildBarraAtributosHorizontal(BuildContext context, Personagem p) {
+  Future<void> _abrirEditorAtributosOutros(
+    BuildContext context,
+    FichaCubit cubit,
+  ) async {
+    final p = cubit.personagem;
+    final valores = {
+      for (final sigla in CalculoFichaService.ordemAtributos)
+        sigla: p.obterOutrosBonusAtributo(sigla),
+    };
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setStateDialog) => AlertDialog(
+          title: const Text('Ajustar Atributos (Bônus "Outros")'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Use para itens mágicos, Aumento de Atributo, Desejo ou regras da mesa. Os valores base e raciais permanecem preservados.',
+                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+                const SizedBox(height: 12),
+                ...CalculoFichaService.ordemAtributos.map((sigla) {
+                  final atualOutros = valores[sigla] ?? 0;
+                  final baseSemOutros =
+                      p.getValorFinal(sigla) - p.obterOutrosBonusAtributo(sigla);
+                  final finalPreview = baseSemOutros + atualOutros;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 42,
+                          child: Text(
+                            sigla,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFFC62828),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            'Final: ${finalPreview >= 0 ? '+$finalPreview' : '$finalPreview'}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => setStateDialog(() {
+                            valores[sigla] = (atualOutros - 1).clamp(-20, 30);
+                          }),
+                          icon: const Icon(Icons.remove_circle_outline),
+                        ),
+                        SizedBox(
+                          width: 34,
+                          child: Text(
+                            atualOutros >= 0 ? '+$atualOutros' : '$atualOutros',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => setStateDialog(() {
+                            valores[sigla] = (atualOutros + 1).clamp(-20, 30);
+                          }),
+                          icon: const Icon(Icons.add_circle_outline),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('CANCELAR'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFD32F2F),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () async {
+                Navigator.pop(ctx);
+                for (final entry in valores.entries) {
+                  if (entry.value != p.obterOutrosBonusAtributo(entry.key)) {
+                    await cubit.definirOutrosBonusAtributo(
+                      entry.key,
+                      entry.value,
+                    );
+                  }
+                }
+              },
+              child: const Text('SALVAR'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _abrirEditorDeslocamento(
+    BuildContext context,
+    FichaCubit cubit,
+  ) async {
+    final p = cubit.personagem;
+    double valorEditado = p.deslocamentoBaseMetros;
+    final ctrl = TextEditingController(
+      text: valorEditado == valorEditado.truncateToDouble()
+          ? '${valorEditado.toInt()}'
+          : valorEditado.toStringAsFixed(1),
+    );
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setStateDialog) {
+          final sofreReducao = p.sofreReducaoDeslocamentoArmaduraOuCarga;
+          final efetivoPreview = sofreReducao
+              ? (valorEditado - 3.0).clamp(1.5, 99.0)
+              : valorEditado;
+          return AlertDialog(
+            title: const Text('Personalizar Deslocamento'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Sugestão da raça (${p.raca?.nome ?? 'Padrão'}): ${p.deslocamentoRacialSugeridoFormatado}',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF334155),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: '-1,5m (1 quadrado)',
+                        onPressed: () => setStateDialog(() {
+                          valorEditado = (valorEditado - 1.5).clamp(1.5, 99.0);
+                          ctrl.text =
+                              valorEditado == valorEditado.truncateToDouble()
+                              ? '${valorEditado.toInt()}'
+                              : valorEditado.toStringAsFixed(1);
+                        }),
+                        icon: const Icon(Icons.remove_circle_outline),
+                      ),
+                      Expanded(
+                        child: TextField(
+                          key: const Key('campo_deslocamento_custom'),
+                          controller: ctrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          textAlign: TextAlign.center,
+                          decoration: const InputDecoration(
+                            labelText: 'Base (metros)',
+                            suffixText: 'm',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          onChanged: (v) {
+                            final parsed = double.tryParse(
+                              v.trim().replaceAll(',', '.'),
+                            );
+                            if (parsed != null && parsed >= 1.5) {
+                              setStateDialog(
+                                () => valorEditado = parsed.clamp(1.5, 99.0),
+                              );
+                            }
+                          },
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '+1,5m (1 quadrado)',
+                        onPressed: () => setStateDialog(() {
+                          valorEditado = (valorEditado + 1.5).clamp(1.5, 99.0);
+                          ctrl.text =
+                              valorEditado == valorEditado.truncateToDouble()
+                              ? '${valorEditado.toInt()}'
+                              : valorEditado.toStringAsFixed(1);
+                        }),
+                        icon: const Icon(Icons.add_circle_outline),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Efetivo no combate/mapa: ${Personagem.formatarMetros(efetivoPreview)} (${(efetivoPreview / 1.5).floor()}□)',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF0284C7),
+                    ),
+                  ),
+                  if (sofreReducao) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF3C7),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFF59E0B)),
+                      ),
+                      child: const Text(
+                        '⚠ Redução automática de -3m ativa por armadura pesada ou sobrecarga. Se alguma habilidade dispensar essa redução, compense somando +3m na base acima.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: Color(0xFF92400E),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              if (p.usaDeslocamentoCustomizado)
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    cubit.definirDeslocamentoCustom(null);
+                  },
+                  child: const Text('USAR RAÇA'),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('CANCELAR'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF0284C7),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () {
+                  final parsed = double.tryParse(
+                    ctrl.text.trim().replaceAll(',', '.'),
+                  );
+                  Navigator.pop(ctx);
+                  cubit.definirDeslocamentoCustom(parsed ?? valorEditado);
+                },
+                child: const Text('SALVAR'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    ctrl.dispose();
+  }
+
+  Widget _buildBarraAtributosHorizontal(
+    BuildContext context,
+    FichaCubit cubit,
+    Personagem p,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: const [
-            Text(
+          children: [
+            const Text(
               'Atributos',
               style: TextStyle(
                 fontSize: 14.5,
@@ -1028,12 +1299,49 @@ class AbaGeralView extends StatelessWidget {
                 color: Color(0xFF0F172A),
               ),
             ),
-            Flexible(
-              child: Text(
-                'Toque para rolar 1d20 + Atributo',
-                style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                overflow: TextOverflow.ellipsis,
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Toque p/ rolar',
+                  style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                ),
+                const SizedBox(width: 6),
+                InkWell(
+                  key: const Key('btn_editar_outros_atributos'),
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: () => _abrirEditorAtributosOutros(context, cubit),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.tune_rounded,
+                          size: 13,
+                          color: p.outrosBonusAtributos.isNotEmpty
+                              ? const Color(0xFFD32F2F)
+                              : const Color(0xFF64748B),
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          'Ajustar',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: p.outrosBonusAtributos.isNotEmpty
+                                ? const Color(0xFFD32F2F)
+                                : const Color(0xFF475569),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -1131,9 +1439,22 @@ class AbaGeralView extends StatelessWidget {
     );
   }
 
-  Widget _buildResumoTatico(Personagem p) {
+  Widget _buildResumoTatico(
+    BuildContext context,
+    FichaCubit cubit,
+    Personagem p,
+  ) {
     final penalidade = p.penalidadeArmaduraTotal;
     final estaSobrecarregado = p.estaSobrecarregado;
+    final String? subtituloDesl;
+    if (p.deslocamentoEfetivoMetros != p.deslocamentoBaseMetros) {
+      subtituloDesl =
+          'Base ${p.deslocamentoBaseFormatado} (-3m)';
+    } else if (p.usaDeslocamentoCustomizado) {
+      subtituloDesl = 'Raça ${p.deslocamentoRacialSugeridoFormatado}';
+    } else {
+      subtituloDesl = 'Toque p/ editar';
+    }
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -1144,16 +1465,19 @@ class AbaGeralView extends StatelessWidget {
       ),
       child: Row(
         children: [
-          // Deslocamento
+          // Deslocamento (clicável para personalização)
           Expanded(
-            child: _buildItemTatico(
-              icone: Icons.directions_run_rounded,
-              corIcone: const Color(0xFF0284C7),
-              rotulo: 'DESLOCAMENTO',
-              valor: '${p.deslocamentoEfetivoMetros}m',
-              subtitulo: p.deslocamentoEfetivoMetros != p.deslocamentoBaseMetros
-                  ? 'Base ${p.deslocamentoBaseMetros}m'
-                  : null,
+            child: InkWell(
+              key: const Key('btn_editar_deslocamento'),
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => _abrirEditorDeslocamento(context, cubit),
+              child: _buildItemTatico(
+                icone: Icons.directions_run_rounded,
+                corIcone: const Color(0xFF0284C7),
+                rotulo: 'DESLOCAMENTO',
+                valor: p.deslocamentoEfetivoFormatado,
+                subtitulo: subtituloDesl,
+              ),
             ),
           ),
           Container(width: 1, height: 28, color: const Color(0xFFE2E8F0)),

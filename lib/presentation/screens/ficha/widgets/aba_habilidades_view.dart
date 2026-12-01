@@ -60,8 +60,9 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
     final p = cubit.personagem;
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
           child: Column(
             mainAxisSize: MainAxisSize.min,

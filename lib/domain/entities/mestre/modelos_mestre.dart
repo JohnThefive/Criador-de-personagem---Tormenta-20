@@ -252,6 +252,31 @@ enum TipoCombatenteMapa {
 }
 
 /// Token posicionado no Mapa de Batalha do Mestre.
+/// Estado qualitativo público de saúde de um combatente para exibição segura
+/// na rede LAN (evita vazamento de PV/PM/Defesa exatos de inimigos para jogadores ou agentes).
+enum EstadoSaudePublico {
+  intacto,
+  ferido,
+  gravementeFerido,
+  caido;
+
+  String get rotulo => switch (this) {
+    EstadoSaudePublico.intacto => 'Intacto',
+    EstadoSaudePublico.ferido => 'Ferido',
+    EstadoSaudePublico.gravementeFerido => 'Gravemente ferido',
+    EstadoSaudePublico.caido => 'Caído',
+  };
+
+  static EstadoSaudePublico calcular(int pvAtual, int pvMax) {
+    if (pvAtual <= 0) return EstadoSaudePublico.caido;
+    if (pvMax <= 0) return EstadoSaudePublico.intacto;
+    final ratio = pvAtual / pvMax;
+    if (ratio >= 1.0) return EstadoSaudePublico.intacto;
+    if (ratio <= 0.25) return EstadoSaudePublico.gravementeFerido;
+    return EstadoSaudePublico.ferido;
+  }
+}
+
 class TokenNoMapa {
   final String id;
   final String nome;
@@ -272,6 +297,8 @@ class TokenNoMapa {
   final String? monstroId;
   final Monstro? monstro;
   final List<String> habilidadesGastas;
+  final bool statsOcultos;
+  final EstadoSaudePublico? estadoSaudePublico;
 
   const TokenNoMapa({
     required this.id,
@@ -293,9 +320,14 @@ class TokenNoMapa {
     this.monstroId,
     this.monstro,
     this.habilidadesGastas = const [],
+    this.statsOcultos = false,
+    this.estadoSaudePublico,
   }) : tipo = tipo ?? (ehHeroi ? TipoCombatenteMapa.heroi : TipoCombatenteMapa.inimigo);
 
   bool get visivelParaJogadores => visibilidade is! SomenteMestre;
+
+  EstadoSaudePublico get estadoSaudeEfetivo =>
+      estadoSaudePublico ?? EstadoSaudePublico.calcular(pvAtual, pvMax);
 
   TokenNoMapa copyWith({
     String? nome,
@@ -317,6 +349,8 @@ class TokenNoMapa {
     String? monstroId,
     Monstro? monstro,
     List<String>? habilidadesGastas,
+    bool? statsOcultos,
+    EstadoSaudePublico? estadoSaudePublico,
   }) {
     return TokenNoMapa(
       id: id,
@@ -338,10 +372,31 @@ class TokenNoMapa {
       monstroId: monstroId ?? this.monstroId,
       monstro: monstro ?? this.monstro,
       habilidadesGastas: habilidadesGastas ?? this.habilidadesGastas,
+      statsOcultos: statsOcultos ?? this.statsOcultos,
+      estadoSaudePublico: estadoSaudePublico ?? this.estadoSaudePublico,
     );
   }
 
   Map<String, dynamic> toJson() {
+    if (statsOcultos) {
+      return {
+        'id': id,
+        'nome': nome,
+        'x': posicao.x,
+        'y': posicao.y,
+        'ehHeroi': ehHeroi,
+        'tipo': tipo.name,
+        'statsOcultos': true,
+        'estadoSaudePublico': estadoSaudeEfetivo.name,
+        'tamanhoQuadrados': tamanhoQuadrados,
+        if (iniciativa != null) 'iniciativa': iniciativa,
+        if (condicoes.isNotEmpty) 'condicoes': condicoes,
+        if (retrato != null) 'retrato': retrato,
+        'deslocamentoMetros': deslocamentoMetros,
+        'visibilidade': visibilidade.toJson(),
+      };
+    }
+
     final omitirMonstroCatalogo =
         monstro != null &&
         !monstro!.customizado &&
@@ -359,6 +414,8 @@ class TokenNoMapa {
       'pmAtual': pmAtual,
       'pmMax': pmMax,
       'defesa': defesa,
+      if (estadoSaudePublico != null)
+        'estadoSaudePublico': estadoSaudePublico!.name,
       'tamanhoQuadrados': tamanhoQuadrados,
       if (iniciativa != null) 'iniciativa': iniciativa,
       if (condicoes.isNotEmpty) 'condicoes': condicoes,
@@ -374,11 +431,22 @@ class TokenNoMapa {
 
   factory TokenNoMapa.fromJson(Map<String, dynamic> json) {
     final ehHeroi = json['ehHeroi'] != false;
-    final monstroId = json['monstroId']?.toString();
-    final monstroJson = json['monstro'];
-    final monstroResolvido = monstroJson is Map
-        ? Monstro.fromJson(Map<String, dynamic>.from(monstroJson))
-        : (monstroId != null ? BancoDeAmeacas.getById(monstroId) : null);
+    final statsOcultos = json['statsOcultos'] == true;
+    final saudeStr = json['estadoSaudePublico']?.toString();
+    final estadoSaude = saudeStr == null
+        ? null
+        : _enumByName(
+            EstadoSaudePublico.values,
+            saudeStr,
+            EstadoSaudePublico.intacto,
+          );
+    final monstroId = statsOcultos ? null : json['monstroId']?.toString();
+    final monstroJson = statsOcultos ? null : json['monstro'];
+    final monstroResolvido = statsOcultos
+        ? null
+        : (monstroJson is Map
+            ? Monstro.fromJson(Map<String, dynamic>.from(monstroJson))
+            : (monstroId != null ? BancoDeAmeacas.getById(monstroId) : null));
     return TokenNoMapa(
       id: json['id']?.toString() ?? '',
       nome: json['nome']?.toString() ?? 'Combatente',
@@ -392,11 +460,11 @@ class TokenNoMapa {
         json['tipo'],
         ehHeroi ? TipoCombatenteMapa.heroi : TipoCombatenteMapa.inimigo,
       ),
-      pvAtual: (json['pvAtual'] as num?)?.toInt() ?? 20,
-      pvMax: (json['pvMax'] as num?)?.toInt() ?? 20,
-      pmAtual: (json['pmAtual'] as num?)?.toInt() ?? 10,
-      pmMax: (json['pmMax'] as num?)?.toInt() ?? 10,
-      defesa: (json['defesa'] as num?)?.toInt() ?? 15,
+      pvAtual: statsOcultos ? 0 : ((json['pvAtual'] as num?)?.toInt() ?? 20),
+      pvMax: statsOcultos ? 0 : ((json['pvMax'] as num?)?.toInt() ?? 20),
+      pmAtual: statsOcultos ? 0 : ((json['pmAtual'] as num?)?.toInt() ?? 10),
+      pmMax: statsOcultos ? 0 : ((json['pmMax'] as num?)?.toInt() ?? 10),
+      defesa: statsOcultos ? 0 : ((json['defesa'] as num?)?.toInt() ?? 15),
       tamanhoQuadrados: (json['tamanhoQuadrados'] as num?)?.toInt() ?? 1,
       iniciativa: (json['iniciativa'] as num?)?.toInt(),
       condicoes: (json['condicoes'] as List<dynamic>? ?? const [])
@@ -411,10 +479,13 @@ class TokenNoMapa {
           : const ParaTodos(),
       monstroId: monstroId,
       monstro: monstroResolvido,
-      habilidadesGastas:
-          (json['habilidadesGastas'] as List<dynamic>? ?? const [])
+      habilidadesGastas: statsOcultos
+          ? const []
+          : (json['habilidadesGastas'] as List<dynamic>? ?? const [])
               .map((e) => e.toString())
               .toList(),
+      statsOcultos: statsOcultos,
+      estadoSaudePublico: estadoSaude,
     );
   }
 }

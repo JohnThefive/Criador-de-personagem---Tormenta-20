@@ -9,6 +9,9 @@ class SessaoJogadorState extends Equatable {
   final String? mensagemErro;
   final String? notaDoMestre;
   final SnapshotMesa? ultimoSnapshot;
+  final RespostaComandoLan? ultimaRespostaComando;
+  final Set<String> comandosEmVoo;
+  final IntencaoAcaoAgenteLan? intencaoAgentePendente;
 
   const SessaoJogadorState({
     this.estadoConexao = EstadoConexaoJogador.desconectado,
@@ -18,11 +21,20 @@ class SessaoJogadorState extends Equatable {
     this.mensagemErro,
     this.notaDoMestre,
     this.ultimoSnapshot,
+    this.ultimaRespostaComando,
+    this.comandosEmVoo = const {},
+    this.intencaoAgentePendente,
   });
 
   bool get codigoValido => RegExp(r'^T20-\d{4}$').hasMatch(codigoSala);
 
   bool get estaConectado => estadoConexao == EstadoConexaoJogador.conectado;
+
+  /// Quando conectado como cliente LAN (Jogador), o agente `mestre` local só
+  /// pode operar como consultor de regras públicas T20, sem acesso a estado privilegiado.
+  EscopoAgenteMestreLocal get escopoAgenteMestreLocal => estaConectado
+      ? EscopoAgenteMestreLocal.somenteRegrasPublicas
+      : EscopoAgenteMestreLocal.completoHost;
 
   bool get podeEditarConexao =>
       estadoConexao == EstadoConexaoJogador.desconectado ||
@@ -39,6 +51,11 @@ class SessaoJogadorState extends Equatable {
     bool limparNotaMestre = false,
     SnapshotMesa? ultimoSnapshot,
     bool limparSnapshot = false,
+    RespostaComandoLan? ultimaRespostaComando,
+    bool limparRespostaComando = false,
+    Set<String>? comandosEmVoo,
+    IntencaoAcaoAgenteLan? intencaoAgentePendente,
+    bool limparIntencaoAgente = false,
   }) {
     return SessaoJogadorState(
       estadoConexao: estadoConexao ?? this.estadoConexao,
@@ -52,6 +69,13 @@ class SessaoJogadorState extends Equatable {
       ultimoSnapshot: limparSnapshot
           ? null
           : (ultimoSnapshot ?? this.ultimoSnapshot),
+      ultimaRespostaComando: limparRespostaComando
+          ? null
+          : (ultimaRespostaComando ?? this.ultimaRespostaComando),
+      comandosEmVoo: comandosEmVoo ?? this.comandosEmVoo,
+      intencaoAgentePendente: limparIntencaoAgente
+          ? null
+          : (intencaoAgentePendente ?? this.intencaoAgentePendente),
     );
   }
 
@@ -64,5 +88,8 @@ class SessaoJogadorState extends Equatable {
     mensagemErro,
     notaDoMestre,
     ultimoSnapshot,
+    ultimaRespostaComando,
+    comandosEmVoo,
+    intencaoAgentePendente,
   ];
 }

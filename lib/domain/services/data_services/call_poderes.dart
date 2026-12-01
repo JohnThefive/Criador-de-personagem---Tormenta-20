@@ -260,6 +260,10 @@ class BancoDePoderes {
     return _dados[idClasse.toUpperCase()] ?? [];
   }
 
+  /// Visão imutável de todos os poderes agrupados por id de classe (em maiúsculo).
+  static Map<String, List<Poder>> get todosPorClasse =>
+      UnmodifiableMapView(_dados);
+
   /// Retorna o conjunto de IDs de classes (em maiúsculo) que possuem este poder como poder de classe,
   /// ou vazio caso seja um poder geral / customizado fora do catálogo de classes.
   static Set<String> obterClassesDonasDoPoder(String poderKey) {

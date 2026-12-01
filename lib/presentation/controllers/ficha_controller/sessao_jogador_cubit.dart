@@ -21,6 +21,10 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
 
   StreamSubscription<EventoSessaoCliente>? _eventosSub;
   StreamSubscription<SnapshotMesa>? _snapshotSub;
+  StreamSubscription<RespostaComandoLan>? _respostasSub;
+  int _seqComandoLocal = 0;
+  DateTime? _ultimoEnvioAgenteAuto;
+  static const Duration _debounceEnvioAgente = Duration(milliseconds: 350);
 
   SessaoJogadorCubit({
     required SessaoClienteService clienteService,
@@ -35,9 +39,73 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
        super(const SessaoJogadorState()) {
     _eventosSub = _clienteService.eventos.listen(_aoReceberEvento);
     _snapshotSub = _clienteService.streamEstadoMesa.listen(_aoReceberSnapshot);
+    _respostasSub = _clienteService.respostasComando.listen(
+      _aoReceberRespostaComando,
+    );
     if (autoCarregarPreferencias) {
       carregarPreferencias();
     }
+  }
+
+  String _gerarCommandId(String charId) {
+    _seqComandoLocal++;
+    return 'cmd_${charId}_${_seqComandoLocal}_${DateTime.now().microsecondsSinceEpoch}';
+  }
+
+  Future<String?> _enviarAcaoMapaComProtocolo(
+    Map<String, dynamic> acaoBase, {
+    bool incluirTurnRev = true,
+  }) async {
+    if (state.estadoConexao != EstadoConexaoJogador.conectado) return null;
+    final charId = _lerFichaState().personagem.id;
+    final commandId =
+        (acaoBase['commandId']?.toString().isNotEmpty ?? false)
+            ? acaoBase['commandId'].toString()
+            : _gerarCommandId(charId);
+    final payload = <String, dynamic>{
+      ...acaoBase,
+      'characterId': charId,
+      'commandId': commandId,
+      if (incluirTurnRev && state.ultimoSnapshot != null)
+        'turnRev': state.ultimoSnapshot!.turnRev,
+    };
+    if (!isClosed) {
+      emit(
+        state.copyWith(
+          comandosEmVoo: {...state.comandosEmVoo, commandId},
+        ),
+      );
+    }
+    await _clienteService.enviarAcaoMapa(payload);
+    return commandId;
+  }
+
+  /// Gate Human-in-the-Loop: registra uma sugestão de ação montada por um agente
+  /// local (`jogador` ou `tatico`) aguardando confirmação em 1 toque do usuário.
+  void proporIntencaoAgente(IntencaoAcaoAgenteLan intencao) {
+    if (isClosed) return;
+    emit(state.copyWith(intencaoAgentePendente: intencao));
+  }
+
+  /// Confirma em 1 toque a intenção proposta pelo agente e envia pela LAN com
+  /// `commandId` e `turnRev` (com debounce de segurança contra rajadas).
+  Future<String?> confirmarIntencaoAgente({bool respeitarDebounce = true}) async {
+    final pendente = state.intencaoAgentePendente;
+    if (pendente == null) return null;
+    if (respeitarDebounce && _ultimoEnvioAgenteAuto != null) {
+      if (DateTime.now().difference(_ultimoEnvioAgenteAuto!) <
+          _debounceEnvioAgente) {
+        return null;
+      }
+    }
+    _ultimoEnvioAgenteAuto = DateTime.now();
+    emit(state.copyWith(limparIntencaoAgente: true));
+    return _enviarAcaoMapaComProtocolo(pendente.acaoMapa);
+  }
+
+  void descartarIntencaoAgente() {
+    if (isClosed || state.intencaoAgentePendente == null) return;
+    emit(state.copyWith(limparIntencaoAgente: true));
   }
 
   /// Normaliza entrada do usuário: uppercase e prefixo `T20-` automático quando
@@ -143,6 +211,9 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
         limparErro: true,
         limparNotaMestre: true,
         limparSnapshot: true,
+        limparRespostaComando: true,
+        limparIntencaoAgente: true,
+        comandosEmVoo: const {},
       ),
     );
   }
@@ -189,11 +260,8 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
 
   /// Solicita movimentação apenas do próprio token na sessão conectada.
   Future<void> moverMeuToken(Posicao2D destino) async {
-    if (state.estadoConexao != EstadoConexaoJogador.conectado) return;
-    final charId = _lerFichaState().personagem.id;
-    await _clienteService.enviarAcaoMapa({
+    await _enviarAcaoMapaComProtocolo({
       'tipo': 'mover',
-      'characterId': charId,
       'x': destino.x,
       'y': destino.y,
     });
@@ -207,29 +275,27 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
     VerticeGrid? verticeAlvo,
     String? rotulo,
   }) async {
-    if (state.estadoConexao != EstadoConexaoJogador.conectado) return;
-    final charId = _lerFichaState().personagem.id;
-    await _clienteService.enviarAcaoMapa({
-      'tipo': 'projetar_area',
-      'characterId': charId,
-      'forma': tipo.name,
-      'tamanhoMetros': tamanhoMetros,
-      if (pontoAlvo != null) 'x': pontoAlvo.x,
-      if (pontoAlvo != null) 'y': pontoAlvo.y,
-      if (verticeAlvo != null) 'vx': verticeAlvo.vx,
-      if (verticeAlvo != null) 'vy': verticeAlvo.vy,
-      'rotulo': ?rotulo,
-    });
+    await _enviarAcaoMapaComProtocolo(
+      {
+        'tipo': 'projetar_area',
+        'forma': tipo.name,
+        'tamanhoMetros': tamanhoMetros,
+        if (pontoAlvo != null) 'x': pontoAlvo.x,
+        if (pontoAlvo != null) 'y': pontoAlvo.y,
+        if (verticeAlvo != null) 'vx': verticeAlvo.vx,
+        if (verticeAlvo != null) 'vy': verticeAlvo.vy,
+        'rotulo': ?rotulo,
+      },
+      incluirTurnRev: false,
+    );
   }
 
   /// Limpa o template de Área de Efeito projetado por este jogador.
   Future<void> limparMinhaAreaNoMapa() async {
-    if (state.estadoConexao != EstadoConexaoJogador.conectado) return;
-    final charId = _lerFichaState().personagem.id;
-    await _clienteService.enviarAcaoMapa({
-      'tipo': 'limpar_area',
-      'characterId': charId,
-    });
+    await _enviarAcaoMapaComProtocolo(
+      {'tipo': 'limpar_area'},
+      incluirTurnRev: false,
+    );
   }
 
   /// Envia o lançamento de uma magia (`NdX + Mod` + PM) com os alvos atingidos
@@ -245,11 +311,8 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
     bool ehAcaoMovimento = false,
     bool aplicarAutomatico = false,
   }) async {
-    if (state.estadoConexao != EstadoConexaoJogador.conectado) return;
-    final charId = _lerFichaState().personagem.id;
-    await _clienteService.enviarAcaoMapa({
+    await _enviarAcaoMapaComProtocolo({
       'tipo': 'lancar_magia',
-      'characterId': charId,
       'magiaNome': magiaNome,
       'custoPm': custoPm,
       'expressaoDados': expressaoDados,
@@ -275,11 +338,8 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
     bool ehCorpoACorpo = false,
     String? tipoDano,
   }) async {
-    if (state.estadoConexao != EstadoConexaoJogador.conectado) return;
-    final charId = _lerFichaState().personagem.id;
-    await _clienteService.enviarAcaoMapa({
+    await _enviarAcaoMapaComProtocolo({
       'tipo': 'ataque_arma',
-      'characterId': charId,
       'armaNome': armaNome,
       'd20': d20,
       'totalAtaque': totalAtaque,
@@ -294,12 +354,7 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
 
   /// Encerra o turno do jogador atual na mesa LAN (avança a iniciativa no Mestre).
   Future<void> passarMeuTurno() async {
-    if (state.estadoConexao != EstadoConexaoJogador.conectado) return;
-    final charId = _lerFichaState().personagem.id;
-    await _clienteService.enviarAcaoMapa({
-      'tipo': 'passar_turno',
-      'characterId': charId,
-    });
+    await _enviarAcaoMapaComProtocolo({'tipo': 'passar_turno'});
   }
 
   void _aoReceberEvento(EventoSessaoCliente evento) {
@@ -326,6 +381,9 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
         notaDoMestre: novaNota,
         limparNotaMestre: limparTudo,
         limparSnapshot: limparTudo,
+        limparRespostaComando: limparTudo,
+        limparIntencaoAgente: limparTudo,
+        comandosEmVoo: limparTudo ? const {} : null,
       ),
     );
   }
@@ -335,10 +393,23 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
     emit(state.copyWith(ultimoSnapshot: snapshot));
   }
 
+  void _aoReceberRespostaComando(RespostaComandoLan resposta) {
+    if (isClosed) return;
+    final restantes = Set<String>.from(state.comandosEmVoo)
+      ..remove(resposta.commandId);
+    emit(
+      state.copyWith(
+        ultimaRespostaComando: resposta,
+        comandosEmVoo: restantes,
+      ),
+    );
+  }
+
   @override
   Future<void> close() async {
     await _eventosSub?.cancel();
     await _snapshotSub?.cancel();
+    await _respostasSub?.cancel();
     if (_disposeClienteAoFechar) {
       await _clienteService.dispose();
     }

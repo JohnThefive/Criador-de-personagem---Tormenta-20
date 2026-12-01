@@ -238,9 +238,12 @@ class MotorMulticlasseService {
       }
     }
 
-    return totalPV +
+    final total =
+        totalPV +
         p.bonusRacialPV +
-        MotorModificadoresService.calcularBonusDeclarativoPV(p);
+        MotorModificadoresService.calcularBonusDeclarativoPV(p) +
+        p.outrosBonusPV;
+    return max(1, total);
   }
 
   /// RF07 / RN05 — Calcula os Pontos de Mana totais somando os PM provenientes de todas as classes,
@@ -274,9 +277,12 @@ class MotorMulticlasseService {
       }
     }
 
-    return totalPM +
+    final total =
+        totalPM +
         p.bonusRacialPM +
-        MotorModificadoresService.calcularBonusDeclarativoPM(p);
+        MotorModificadoresService.calcularBonusDeclarativoPM(p) +
+        p.outrosBonusPM;
+    return max(0, total);
   }
 
   /// Retorna o atributo-chave somado aos PM pelas habilidades de 1º nível da classe (Magias / Abençoado).

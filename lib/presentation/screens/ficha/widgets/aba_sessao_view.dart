@@ -662,7 +662,7 @@ class _AbaSessaoViewState extends State<AbaSessaoView> {
                   _chipResumo('PV ${p.pvAtual}/${p.pvTotal}'),
                   _chipResumo('PM ${p.pmAtual}/${p.pmTotal}'),
                   _chipResumo('Defesa ${p.defesaFinal}'),
-                  _chipResumo('Desl ${p.deslocamentoEfetivoMetros}m'),
+                  _chipResumo('Desl ${p.deslocamentoEfetivoFormatado}'),
                 ],
               ),
             ],

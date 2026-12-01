@@ -45,6 +45,86 @@ class MestreCubit extends Cubit<MestreState> {
   StreamSubscription<String>? _desconexoesLanSub;
   final Map<String, Map<String, dynamic>> _snapshotsFichasLan = {};
   final Map<String, ArenaStatsCollector> _statsCombatePorHeroi = {};
+  int _turnRev = 0;
+  int _seqEventoEstruturado = 0;
+  final List<EventoCombateEstruturadoLan> _eventosEstruturadosLan = [];
+
+  int get turnRevAtual => _turnRev;
+
+  SnapshotMesa _criarSnapshotLanSeguro(MapaBatalhaMestre mapa) {
+    return SnapshotMesa.sanitizadoDeMapa(
+      mapa,
+      areasEfeito: state.areasEfeitoAtivas,
+      ultimoRelatorioCombate: state.ultimoRelatorioCombate,
+      turnRev: _turnRev,
+      eventosEstruturados: List.unmodifiable(_eventosEstruturadosLan),
+    );
+  }
+
+  void _registrarEventoEstruturado({
+    required String tipo,
+    required String resumo,
+    String? commandId,
+    String? atorId,
+    String? atorNome,
+    List<String> alvosIds = const [],
+    Map<String, dynamic> dados = const {},
+  }) {
+    _seqEventoEstruturado++;
+    _eventosEstruturadosLan.add(
+      EventoCombateEstruturadoLan(
+        seq: _seqEventoEstruturado,
+        commandId: commandId,
+        tipo: tipo,
+        atorId: atorId,
+        atorNome: atorNome,
+        alvosIds: alvosIds,
+        resumo: resumo,
+        dados: dados,
+      ),
+    );
+    if (_eventosEstruturadosLan.length > 30) {
+      _eventosEstruturadosLan.removeAt(0);
+    }
+  }
+
+  void _responderComandoLan(
+    String characterId,
+    String? commandId, {
+    required bool aceito,
+    CodigoRejeicaoComandoLan? codigoErro,
+    String? mensagem,
+    bool retryable = false,
+  }) {
+    if (_hostService == null || commandId == null || commandId.isEmpty) return;
+    final resposta = aceito
+        ? RespostaComandoLan.ack(
+            commandId: commandId,
+            turnRev: _turnRev,
+            mensagem: mensagem,
+          )
+        : RespostaComandoLan.rejected(
+            commandId: commandId,
+            codigoErro: codigoErro ?? CodigoRejeicaoComandoLan.unknown,
+            mensagem: mensagem ?? 'Comando rejeitado pelo Host.',
+            turnRev: _turnRev,
+            retryable: retryable,
+          );
+    unawaited(_hostService!.enviarRespostaComando(characterId, resposta));
+  }
+
+  CodigoRejeicaoComandoLan _classificarErroAcaoCombate(
+    MapaBatalhaMestre mapa,
+    String charId, {
+    required bool movimento,
+  }) {
+    if (mapa.tokenTurnoAtualId != null && mapa.tokenTurnoAtualId != charId) {
+      return CodigoRejeicaoComandoLan.notYourTurn;
+    }
+    return movimento
+        ? CodigoRejeicaoComandoLan.noMoveAction
+        : CodigoRejeicaoComandoLan.noStandardAction;
+  }
 
   ArenaStatsCollector _obterStatsHeroi(String charId) =>
       _statsCombatePorHeroi.putIfAbsent(charId, ArenaStatsCollector.new);
@@ -99,13 +179,7 @@ class MestreCubit extends Cubit<MestreState> {
       return;
     }
     unawaited(
-      _hostService!.publicarSnapshotMesa(
-        SnapshotMesa.sanitizadoDeMapa(
-          areasEfeito: state.areasEfeitoAtivas,
-          ultimoRelatorioCombate: state.ultimoRelatorioCombate,
-          mapa,
-        ),
-      ),
+      _hostService!.publicarSnapshotMesa(_criarSnapshotLanSeguro(mapa)),
     );
   }
 
@@ -486,7 +560,7 @@ class MestreCubit extends Cubit<MestreState> {
     final mapa = state.mapaAtual;
     if (mapa != null) {
       await _hostService!.publicarSnapshotMesa(
-        SnapshotMesa.sanitizadoDeMapa(areasEfeito: state.areasEfeitoAtivas, mapa),
+        _criarSnapshotLanSeguro(mapa),
       );
     }
   }
@@ -1104,7 +1178,7 @@ class MestreCubit extends Cubit<MestreState> {
       if (mapa != null && state.statusLan != StatusConexaoLan.desligado) {
         unawaited(
           _hostService!.publicarSnapshotMesa(
-            SnapshotMesa.sanitizadoDeMapa(areasEfeito: state.areasEfeitoAtivas, mapa),
+            _criarSnapshotLanSeguro(mapa),
           ),
         );
       }
@@ -1174,7 +1248,7 @@ class MestreCubit extends Cubit<MestreState> {
         state.statusLan != StatusConexaoLan.desligado) {
       unawaited(
         _hostService!.publicarSnapshotMesa(
-          SnapshotMesa.sanitizadoDeMapa(areasEfeito: state.areasEfeitoAtivas, mapa),
+          _criarSnapshotLanSeguro(mapa),
         ),
       );
     }
@@ -1662,6 +1736,8 @@ class MestreCubit extends Cubit<MestreState> {
   void aplicarAcaoMapaJogadorLan(Map<String, dynamic> acao) {
     final tipo = acao['tipo']?.toString();
     final charId = acao['characterId']?.toString();
+    final commandId = acao['commandId']?.toString();
+    final turnRevRecebido = (acao['turnRev'] as num?)?.toInt();
     if (tipo == null || charId == null || charId.isEmpty) return;
 
     final ses = state.sessaoAtual;
@@ -1672,14 +1748,45 @@ class MestreCubit extends Cubit<MestreState> {
               e.statusRevisao == StatusRevisaoFicha.aprovada,
         )
         .firstOrNull;
-    if (entradaElenco == null) return;
+    if (entradaElenco == null) {
+      _responderComandoLan(
+        charId,
+        commandId,
+        aceito: false,
+        codigoErro: CodigoRejeicaoComandoLan.unauthorized,
+        mensagem: 'Ficha não aprovada na sessão.',
+      );
+      return;
+    }
 
     final mapa = state.mapaAtual;
     if (mapa == null) return;
     final token = mapa.tokens.where((t) => t.id == charId).firstOrNull;
 
+    final dependeDeTurno =
+        tipo == 'mover' ||
+        tipo == 'lancar_magia' ||
+        tipo == 'ataque_arma' ||
+        tipo == 'passar_turno';
+    if (dependeDeTurno &&
+        turnRevRecebido != null &&
+        mapa.tokenTurnoAtualId != null &&
+        turnRevRecebido != _turnRev) {
+      _responderComandoLan(
+        charId,
+        commandId,
+        aceito: false,
+        codigoErro: CodigoRejeicaoComandoLan.staleTurn,
+        mensagem:
+            'Estado de turno defasado (recebido $turnRevRecebido, atual $_turnRev). Sincronize e tente novamente.',
+        retryable: true,
+      );
+      return;
+    }
+
     if (tipo == 'limpar_area') {
       limparAreasEfeito(criadorId: charId);
+      _responderComandoLan(charId, commandId, aceito: true);
       return;
     }
 
@@ -1695,8 +1802,10 @@ class MestreCubit extends Cubit<MestreState> {
       final y = (acao['y'] as num?)?.toInt();
       final vx = (acao['vx'] as num?)?.toInt();
       final vy = (acao['vy'] as num?)?.toInt();
-      final rotulo = acao['rotulo']?.toString() ??
-          '${entradaElenco.nomePersonagem} • ${tipoArea.name.toUpperCase()}';
+      final rotuloBruto = acao['rotulo']?.toString();
+      final rotulo = (rotuloBruto != null && rotuloBruto.trim().isNotEmpty)
+          ? SanitizadorLan.limparTexto(rotuloBruto, maxLen: 60)
+          : '${entradaElenco.nomePersonagem} • ${tipoArea.name.toUpperCase()}';
 
       final posOrigem = token?.posicao ?? const Posicao2D(0, 0);
       final pontoAlvo = (x != null && y != null)
@@ -1737,12 +1846,29 @@ class MestreCubit extends Cubit<MestreState> {
           .toList();
       emit(state.copyWith(areasEfeitoAtivas: [...outras, novaArea]));
       _agendarPublicacaoSnapshotLan(mapa);
+      _responderComandoLan(charId, commandId, aceito: true);
       return;
     }
 
     if (tipo == 'passar_turno') {
       if (mapa.tokenTurnoAtualId != null && mapa.tokenTurnoAtualId == charId) {
+        _registrarEventoEstruturado(
+          tipo: 'TURNO_ENCERRADO',
+          commandId: commandId,
+          atorId: charId,
+          atorNome: entradaElenco.nomePersonagem,
+          resumo: '${entradaElenco.nomePersonagem} encerrou o turno.',
+        );
         avancarTurno();
+        _responderComandoLan(charId, commandId, aceito: true);
+      } else {
+        _responderComandoLan(
+          charId,
+          commandId,
+          aceito: false,
+          codigoErro: CodigoRejeicaoComandoLan.notYourTurn,
+          mensagem: 'Não é o seu turno para encerrar.',
+        );
       }
       return;
     }
@@ -1755,20 +1881,43 @@ class MestreCubit extends Cubit<MestreState> {
         movimento: ehAcaoMovimento,
       );
       if (!aplicacaoAcao.ok) {
+        final codigoErro = _classificarErroAcaoCombate(
+          mapa,
+          charId,
+          movimento: ehAcaoMovimento,
+        );
         final aviso = '⚠️ ${entradaElenco.nomePersonagem}: ${aplicacaoAcao.motivo}';
         _atualizarMapaAtual(_anexarLogCombateMapa(mapa, aviso));
         emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(aviso)));
+        _responderComandoLan(
+          charId,
+          commandId,
+          aceito: false,
+          codigoErro: codigoErro,
+          mensagem: aplicacaoAcao.motivo ?? 'Sem ação disponível.',
+        );
         return;
       }
 
-      final magiaNome = acao['magiaNome']?.toString() ?? 'Magia';
+      final magiaNome = SanitizadorLan.limparTexto(
+        acao['magiaNome']?.toString() ?? 'Magia',
+        maxLen: 60,
+        fallback: 'Magia',
+      );
       final custoPm = ((acao['custoPm'] as num?)?.toInt() ?? 1).clamp(0, 99);
-      final expressaoDados = acao['expressaoDados']?.toString() ?? '1d6';
+      final expressaoDados = SanitizadorLan.limparTexto(
+        acao['expressaoDados']?.toString() ?? '1d6',
+        maxLen: 40,
+        fallback: '1d6',
+      );
       final valorRolado =
           ((acao['valorRolado'] as num?)?.toInt() ?? 0).clamp(0, 999);
       final ehCura = acao['ehCura'] == true;
       final aplicarAutomatico = acao['aplicarAutomatico'] == true;
-      final rotuloArea = acao['rotuloArea']?.toString();
+      final rotuloAreaRaw = acao['rotuloArea']?.toString();
+      final rotuloArea = rotuloAreaRaw == null
+          ? null
+          : SanitizadorLan.limparTexto(rotuloAreaRaw, maxLen: 60);
       final alvosRaw = (acao['alvosIds'] as List<dynamic>? ?? const [])
           .map((e) => e.toString())
           .toSet();
@@ -1823,21 +1972,36 @@ class MestreCubit extends Cubit<MestreState> {
           custoPm: custoPm,
           dano: danoTotalMagia,
         );
+        _registrarEventoEstruturado(
+          tipo: 'MAGIA_APLICADA',
+          commandId: commandId,
+          atorId: charId,
+          atorNome: entradaElenco.nomePersonagem,
+          alvosIds: alvosValidosIds,
+          resumo: msgLog,
+          dados: {
+            'magiaNome': magiaNome,
+            'custoPm': custoPm,
+            'valorRolado': valorRolado,
+            'ehCura': ehCura,
+          },
+        );
         final mapaAtualizado = _anexarLogCombateMapa(
           mapaPosAcao.copyWith(tokens: novosTokens),
           msgLog,
         );
         _atualizarMapaAtual(mapaAtualizado);
         emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(msgLog)));
+        _responderComandoLan(charId, commandId, aceito: true);
         _verificarFimDeCombateAutomatico(mapaAtualizado);
         return;
       }
 
       _obterStatsHeroi(charId).registrarMagia(custoPm: custoPm, dano: 0);
 
-      // Magias com resistência / arbitragem do Mestre: card de 1 toque (Total / Metade / Ignorar)
+      // Magias com resistência / arbitragem do Mestre: enfileira na fila FIFO de arbitragem
       final evento = EventoMagiaLanPendente(
-        id: 'mag_lan_${DateTime.now().millisecondsSinceEpoch}',
+        id: 'mag_lan_${DateTime.now().microsecondsSinceEpoch}',
         lancadorId: charId,
         lancadorNome: entradaElenco.nomePersonagem,
         magiaNome: magiaNome,
@@ -1849,12 +2013,32 @@ class MestreCubit extends Cubit<MestreState> {
         alvosPendentesIds: alvosValidosIds,
       );
 
+      _registrarEventoEstruturado(
+        tipo: 'MAGIA_PENDENTE_ARBITRAGEM',
+        commandId: commandId,
+        atorId: charId,
+        atorNome: entradaElenco.nomePersonagem,
+        alvosIds: alvosValidosIds,
+        resumo: msgLog,
+        dados: {
+          'magiaNome': magiaNome,
+          'custoPm': custoPm,
+          'valorRolado': valorRolado,
+          'ehCura': ehCura,
+        },
+      );
       _atualizarMapaAtual(_anexarLogCombateMapa(mapaPosAcao, msgLog));
       emit(
         state.copyWith(
-          magiaLanPendente: evento,
+          magiasLanPendentes: [...state.magiasLanPendentes, evento],
           logsRedeLan: _anexarLogRedeLan(msgLog),
         ),
+      );
+      _responderComandoLan(
+        charId,
+        commandId,
+        aceito: true,
+        mensagem: 'Magia enfileirada para arbitragem do Mestre.',
       );
       return;
     }
@@ -1866,23 +2050,46 @@ class MestreCubit extends Cubit<MestreState> {
         movimento: false,
       );
       if (!aplicacaoAcao.ok) {
+        final codigoErro = _classificarErroAcaoCombate(
+          mapa,
+          charId,
+          movimento: false,
+        );
         final aviso = '⚠️ ${entradaElenco.nomePersonagem}: ${aplicacaoAcao.motivo}';
         _atualizarMapaAtual(_anexarLogCombateMapa(mapa, aviso));
         emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(aviso)));
+        _responderComandoLan(
+          charId,
+          commandId,
+          aceito: false,
+          codigoErro: codigoErro,
+          mensagem: aplicacaoAcao.motivo ?? 'Sem ação padrão disponível.',
+        );
         return;
       }
 
-      final armaNome = acao['armaNome']?.toString() ?? 'Ataque';
+      final armaNome = SanitizadorLan.limparTexto(
+        acao['armaNome']?.toString() ?? 'Ataque',
+        maxLen: 60,
+        fallback: 'Ataque',
+      );
       final d20 = ((acao['d20'] as num?)?.toInt() ?? 10).clamp(1, 20);
       final totalAtaque = (acao['totalAtaque'] as num?)?.toInt() ?? d20;
       final critico = acao['critico'] == true;
-      final expressaoDano = acao['expressaoDano']?.toString() ?? '1d6';
+      final expressaoDano = SanitizadorLan.limparTexto(
+        acao['expressaoDano']?.toString() ?? '1d6',
+        maxLen: 40,
+        fallback: '1d6',
+      );
       final valorDano = ((acao['valorDano'] as num?)?.toInt() ?? 0).clamp(
         0,
         999,
       );
       final ehCorpoACorpo = acao['ehCorpoACorpo'] == true;
-      final tipoDano = acao['tipoDano']?.toString();
+      final tipoDanoRaw = acao['tipoDano']?.toString();
+      final tipoDano = tipoDanoRaw == null
+          ? null
+          : SanitizadorLan.limparTexto(tipoDanoRaw, maxLen: 30);
       final alvosRaw = (acao['alvosIds'] as List<dynamic>? ?? const [])
           .map((e) => e.toString())
           .toSet();
@@ -1909,6 +2116,13 @@ class MestreCubit extends Cubit<MestreState> {
                 '⚠️ ${entradaElenco.nomePersonagem}: ${alvo.nome} fora de alcance (${dist.toStringAsFixed(1)}m) para $armaNome corpo a corpo!';
             _atualizarMapaAtual(_anexarLogCombateMapa(mapa, aviso));
             emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(aviso)));
+            _responderComandoLan(
+              charId,
+              commandId,
+              aceito: false,
+              codigoErro: CodigoRejeicaoComandoLan.outOfRange,
+              mensagem: aviso,
+            );
             return;
           }
         }
@@ -1925,11 +2139,28 @@ class MestreCubit extends Cubit<MestreState> {
           );
           final motivoErro = d20 == 1
               ? 'Falha Crítica (1 natural)'
-              : 'Atq $totalAtaque vs DEF $defesaAlvo';
+              : (alvo.ehHeroi
+                    ? 'Atq $totalAtaque vs DEF $defesaAlvo'
+                    : 'Atq $totalAtaque');
           final msgErro =
               '🛡️ ${entradaElenco.nomePersonagem} atacou ${alvo.nome} com $armaNome e errou ($motivoErro).';
+          _registrarEventoEstruturado(
+            tipo: 'ATAQUE_ERROU',
+            commandId: commandId,
+            atorId: charId,
+            atorNome: entradaElenco.nomePersonagem,
+            alvosIds: [alvo.id],
+            resumo: msgErro,
+            dados: {
+              'armaNome': armaNome,
+              'acertou': false,
+              'totalAtaque': totalAtaque,
+              'falhaCritica': d20 == 1,
+            },
+          );
           _atualizarMapaAtual(_anexarLogCombateMapa(mapaPosAcao, msgErro));
           emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(msgErro)));
+          _responderComandoLan(charId, commandId, aceito: true);
           return;
         }
 
@@ -1954,20 +2185,38 @@ class MestreCubit extends Cubit<MestreState> {
 
         final rotuloCrit = critico ? ' CRÍTICO!' : '';
         final rotuloRd = rdAplicada > 0 ? ' [RD $rdAplicada]' : '';
-        final msgAcerto =
-            '⚔️ ${entradaElenco.nomePersonagem} acertou$rotuloCrit ${alvo.nome} com $armaNome (Atq $totalAtaque vs DEF $defesaAlvo) • Dano $danoEfetivo$rotuloRd (PV $novoPv/${alvo.pvMax}).';
+        final saudePos = EstadoSaudePublico.calcular(novoPv, alvo.pvMax);
+        final msgAcerto = alvo.ehHeroi
+            ? '⚔️ ${entradaElenco.nomePersonagem} acertou$rotuloCrit ${alvo.nome} com $armaNome (Atq $totalAtaque vs DEF $defesaAlvo) • Dano $danoEfetivo$rotuloRd (PV $novoPv/${alvo.pvMax}).'
+            : '⚔️ ${entradaElenco.nomePersonagem} acertou$rotuloCrit ${alvo.nome} com $armaNome (Atq $totalAtaque) • Dano $danoEfetivo$rotuloRd (${saudePos.rotulo}).';
 
+        _registrarEventoEstruturado(
+          tipo: 'ATAQUE_ACERTOU',
+          commandId: commandId,
+          atorId: charId,
+          atorNome: entradaElenco.nomePersonagem,
+          alvosIds: [alvo.id],
+          resumo: msgAcerto,
+          dados: {
+            'armaNome': armaNome,
+            'acertou': true,
+            'critico': critico,
+            'danoAplicado': danoEfetivo,
+            'estadoSaudeAlvo': saudePos.name,
+          },
+        );
         final mapaAtualizado = _anexarLogCombateMapa(
           mapaPosAcao.copyWith(tokens: novosTokens),
           msgAcerto,
         );
         _atualizarMapaAtual(mapaAtualizado);
         emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(msgAcerto)));
+        _responderComandoLan(charId, commandId, aceito: true);
         _verificarFimDeCombateAutomatico(mapaAtualizado);
         return;
       }
 
-      // Sem alvo selecionado: mantém card pendente para arbitragem do Mestre
+      // Sem alvo selecionado: enfileira card pendente para arbitragem do Mestre
       final rotuloCrit = critico ? ' • CRÍTICO!' : '';
       final tituloEvento =
           '⚔️ $armaNome (Atq $totalAtaque [d20=$d20]$rotuloCrit)';
@@ -1975,7 +2224,7 @@ class MestreCubit extends Cubit<MestreState> {
           '⚔️ ${entradaElenco.nomePersonagem} rolou $armaNome: Atq $totalAtaque (d20=$d20)$rotuloCrit • Dano $valorDano ($expressaoDano).';
 
       final evento = EventoMagiaLanPendente(
-        id: 'atq_lan_${DateTime.now().millisecondsSinceEpoch}',
+        id: 'atq_lan_${DateTime.now().microsecondsSinceEpoch}',
         lancadorId: charId,
         lancadorNome: entradaElenco.nomePersonagem,
         magiaNome: tituloEvento,
@@ -1986,32 +2235,79 @@ class MestreCubit extends Cubit<MestreState> {
         alvosPendentesIds: const [],
       );
 
+      _registrarEventoEstruturado(
+        tipo: 'ATAQUE_PENDENTE_ARBITRAGEM',
+        commandId: commandId,
+        atorId: charId,
+        atorNome: entradaElenco.nomePersonagem,
+        resumo: msgLog,
+        dados: {
+          'armaNome': armaNome,
+          'totalAtaque': totalAtaque,
+          'critico': critico,
+          'valorDano': valorDano,
+        },
+      );
       _atualizarMapaAtual(_anexarLogCombateMapa(aplicacaoAcao.novoMapa, msgLog));
       emit(
         state.copyWith(
-          magiaLanPendente: evento,
+          magiasLanPendentes: [...state.magiasLanPendentes, evento],
           logsRedeLan: _anexarLogRedeLan(msgLog),
         ),
+      );
+      _responderComandoLan(charId, commandId, aceito: true);
+      return;
+    }
+
+    if (tipo != 'mover' || token == null) {
+      _responderComandoLan(
+        charId,
+        commandId,
+        aceito: false,
+        codigoErro: CodigoRejeicaoComandoLan.invalidTarget,
+        mensagem: 'Token ou ação inválida no mapa.',
       );
       return;
     }
 
-    if (tipo != 'mover' || token == null) return;
-
     final aplicacaoMov = _consumirAcaoEmCombate(mapa, charId, movimento: true);
     if (!aplicacaoMov.ok) {
+      final codigoErro = _classificarErroAcaoCombate(
+        mapa,
+        charId,
+        movimento: true,
+      );
       final aviso = '⚠️ ${entradaElenco.nomePersonagem}: ${aplicacaoMov.motivo}';
       _atualizarMapaAtual(_anexarLogCombateMapa(mapa, aviso));
       emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(aviso)));
+      _responderComandoLan(
+        charId,
+        commandId,
+        aceito: false,
+        codigoErro: codigoErro,
+        mensagem: aplicacaoMov.motivo ?? 'Sem ação de movimento disponível.',
+      );
       return;
     }
 
     final x = (acao['x'] as num?)?.toInt();
     final y = (acao['y'] as num?)?.toInt();
-    if (x == null || y == null) return;
+    if (x == null || y == null) {
+      _responderComandoLan(
+        charId,
+        commandId,
+        aceito: false,
+        codigoErro: CodigoRejeicaoComandoLan.invalidTarget,
+        mensagem: 'Coordenadas de destino ausentes.',
+      );
+      return;
+    }
 
     final destino = Posicao2D(x, y);
-    if (destino == token.posicao) return;
+    if (destino == token.posicao) {
+      _responderComandoLan(charId, commandId, aceito: true);
+      return;
+    }
 
     // 1. Não permite mover para célula fora dos limites ou sob Névoa de Guerra
     final celulasDestino = destino.celulasOcupadas(token.tamanhoQuadrados);
@@ -2024,7 +2320,16 @@ class MestreCubit extends Cubit<MestreState> {
           !mapa.celulasReveladas.contains(c) ||
           mapa.terrenos[c] == TipoTerreno.obstaculo,
     );
-    if (invalidaOuOculta) return;
+    if (invalidaOuOculta) {
+      _responderComandoLan(
+        charId,
+        commandId,
+        aceito: false,
+        codigoErro: CodigoRejeicaoComandoLan.invalidTarget,
+        mensagem: 'Célula de destino bloqueada, oculta ou fora do mapa.',
+      );
+      return;
+    }
 
     // 2. Validação de colisão com outros tokens presentes no mapa
     final celulasOcupadasPorOutros = <Posicao2D>{
@@ -2032,7 +2337,16 @@ class MestreCubit extends Cubit<MestreState> {
         if (outro.id != token.id)
           ...outro.posicao.celulasOcupadas(outro.tamanhoQuadrados),
     };
-    if (celulasDestino.any(celulasOcupadasPorOutros.contains)) return;
+    if (celulasDestino.any(celulasOcupadasPorOutros.contains)) {
+      _responderComandoLan(
+        charId,
+        commandId,
+        aceito: false,
+        codigoErro: CodigoRejeicaoComandoLan.invalidTarget,
+        mensagem: 'Célula de destino ocupada por outro combatente.',
+      );
+      return;
+    }
 
     // 3. Validação autoritativa de alcance pelo MovimentoEngine
     final posicoes = <String, Posicao2D>{
@@ -2068,12 +2382,35 @@ class MestreCubit extends Cubit<MestreState> {
       combatentesPorId: combatentes,
       combatenteAtivoId: token.id,
     );
-    if (!resultado.destinosValidos.contains(destino)) return;
+    if (!resultado.destinosValidos.contains(destino)) {
+      _responderComandoLan(
+        charId,
+        commandId,
+        aceito: false,
+        codigoErro: CodigoRejeicaoComandoLan.outOfRange,
+        mensagem: 'Destino além do deslocamento disponível.',
+      );
+      return;
+    }
 
+    final origem = token.posicao;
     final novosTokensMov = aplicacaoMov.novoMapa.tokens
         .map((t) => t.id == charId ? t.copyWith(posicao: destino) : t)
         .toList();
+    _registrarEventoEstruturado(
+      tipo: 'MOVIMENTO',
+      commandId: commandId,
+      atorId: charId,
+      atorNome: entradaElenco.nomePersonagem,
+      resumo:
+          '${entradaElenco.nomePersonagem} moveu-se para (${destino.x}, ${destino.y}).',
+      dados: {
+        'origem': {'x': origem.x, 'y': origem.y},
+        'destino': {'x': destino.x, 'y': destino.y},
+      },
+    );
     _atualizarMapaAtual(aplicacaoMov.novoMapa.copyWith(tokens: novosTokensMov));
+    _responderComandoLan(charId, commandId, aceito: true);
   }
 
   // ===========================================================================
@@ -2362,7 +2699,7 @@ class MestreCubit extends Cubit<MestreState> {
             state.statusLan != StatusConexaoLan.desligado) {
           unawaited(
             _hostService!.publicarSnapshotMesa(
-              SnapshotMesa.sanitizadoDeMapa(areasEfeito: state.areasEfeitoAtivas, mapaMovido),
+              _criarSnapshotLanSeguro(mapaMovido),
             ),
           );
         }
@@ -3050,6 +3387,7 @@ class MestreCubit extends Cubit<MestreState> {
       final primeiro = mapa.rodadaCombate == 1
           ? _primeiroTokenAptoRodada1(ordenados)
           : ordenados.first;
+      _turnRev++;
       _atualizarMapaAtual(
         mapa.copyWith(
           tokenTurnoAtualId: primeiro?.id,
@@ -3088,6 +3426,7 @@ class MestreCubit extends Cubit<MestreState> {
         : mapa.tokens;
     final proxToken = virouRodada ? ordenados.first : ordenados[proxIdx];
 
+    _turnRev++;
     _atualizarMapaAtual(
       mapa.copyWith(
         tokens: tokensFinais,
@@ -3216,11 +3555,7 @@ class MestreCubit extends Cubit<MestreState> {
         state.statusLan != StatusConexaoLan.desligado) {
       unawaited(
         _hostService!.publicarSnapshotMesa(
-          SnapshotMesa.sanitizadoDeMapa(
-            areasEfeito: state.areasEfeitoAtivas,
-            ultimoRelatorioCombate: state.ultimoRelatorioCombate,
-            mapa,
-          ),
+          _criarSnapshotLanSeguro(mapa),
         ),
       );
     }
@@ -3437,11 +3772,9 @@ class MestreCubit extends Cubit<MestreState> {
     if (restantes.isEmpty) {
       emit(state.copyWith(limparMagiaLanPendente: true));
     } else {
-      emit(
-        state.copyWith(
-          magiaLanPendente: pendente.copyWith(alvosPendentesIds: restantes),
-        ),
-      );
+      final atualizada = pendente.copyWith(alvosPendentesIds: restantes);
+      final novaFila = [atualizada, ...state.magiasLanPendentes.skip(1)];
+      emit(state.copyWith(magiasLanPendentes: novaFila));
     }
   }
 

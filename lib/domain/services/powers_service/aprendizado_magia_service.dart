@@ -216,10 +216,40 @@ class AprendizadoMagiaService {
 
   /// RV07 — Verifica se o personagem cumpre os requisitos de classe e círculo individual
   /// para aprender uma magia sem usar o nível de outra classe para destravar círculos superiores.
+  /// Também respeita o poder concedido Teurgista Místico (Wynna): até 1 magia por círculo
+  /// da tradição oposta (divina para conjurador arcano, ou arcana para conjurador divino).
   static bool podeAprenderMagiaNoPersonagem(Personagem p, Magia magia) {
     final circuloLiberado = obterCirculoMaximoPorTipoMagia(p, magia.tipo);
-    if (circuloLiberado <= 0) return false;
-    return magia.circulo <= circuloLiberado;
+    if (circuloLiberado > 0 && magia.circulo <= circuloLiberado) return true;
+
+    final tipo = magia.tipo.trim().toLowerCase();
+    if ((tipo == 'arcana' || tipo == 'divina') && _possuiTeurgistaMistico(p)) {
+      final tipoOposto = tipo == 'arcana' ? 'divina' : 'arcana';
+      final circuloOposto = obterCirculoMaximoPorTipoMagia(p, tipoOposto);
+      if (circuloOposto > 0 && magia.circulo <= circuloOposto) {
+        final jaAprendeuOpostaNoCirculo = p.magiasConhecidas.any((id) {
+          final m = BancoDeMagias.todas.where((x) => x.id == id).firstOrNull;
+          return m != null &&
+              m.circulo == magia.circulo &&
+              m.tipo.trim().toLowerCase() == tipo;
+        });
+        return !jaAprendeuOpostaNoCirculo;
+      }
+    }
+    return false;
+  }
+
+  static bool _possuiTeurgistaMistico(Personagem p) {
+    bool match(String s) {
+      final norm = s.trim().toLowerCase();
+      return norm == 'teurgista_mistico' || norm == 'teurgista místico';
+    }
+
+    return p.poderesConcedidosAtivos.any((pd) => match(pd.key) || match(pd.nome)) ||
+        p.poderesGerais.any((pd) => match(pd.key) || match(pd.nome)) ||
+        p.classes.any(
+          (c) => c.poderesEscolhidos.any((pd) => match(pd.key) || match(pd.nome)),
+        );
   }
 
   /// Calcula quantas magias ao todo o personagem deveria conhecer por progressão de suas classes
