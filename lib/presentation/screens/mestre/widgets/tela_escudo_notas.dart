@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../domain/entities/mestre/modelos_mestre.dart';
+import '../../../../domain/services/data_services/call_ameacas.dart';
 import '../../../../features/ia/application/cubits/agente_cubit.dart';
 import '../../../../features/ia/data/builders/contexto_co_mestre_builder.dart';
 import '../../../../features/ia/data/firebase_agent_gateway.dart';
@@ -13,6 +14,7 @@ import '../../../../features/ia/domain/ports/agent_gateway.dart';
 import '../../../../features/ia/domain/services/co_mestre_service.dart';
 import '../../../../features/ia/presentation/widgets/botao_agente.dart';
 import '../../../../features/ia/presentation/widgets/consentimento_ia_dialog.dart';
+import '../../../../features/ia/presentation/widgets/proposta_encontro_sheet.dart';
 import '../../../../features/ia/presentation/widgets/proposta_nota_sheet.dart';
 import '../../../controllers/mestre_controller/mestre_cubit.dart';
 import '../../../controllers/mestre_controller/mestre_state.dart';
@@ -21,12 +23,21 @@ import '../theme/mestre_theme.dart';
 
 /// PARTE 5 — Tela "Escudo e Notas" (Tormenta 20 - Android/Flutter)
 /// Consulta rápida em 2 toques, busca global e alta densidade de informação.
-/// Abas: 1. Condições | 2. Perigos | 3. Personagens | 4. Nomes | 5. Regras de Combate | 6. Notas da Sessão.
+/// Abas: 1. Condições | 2. Perigos | 3. Encontros | 4. Personagens | 5. Nomes | 6. Regras de Combate | 7. Notas da Sessão.
 class TelaEscudoNotas extends StatefulWidget {
+  static const int abaCondicoes = 0;
+  static const int abaPerigos = 1;
+  static const int abaEncontros = 2;
+  static const int abaPersonagens = 3;
+  static const int abaNomes = 4;
+  static const int abaRegrasCombate = 5;
+  static const int abaNotas = 6;
+
   final MestreCubit cubit;
   final int abaInicial;
   final AgentGateway? agentGateway;
   final PreferenciasIaRepository? preferenciasIa;
+  final VoidCallback? onIrParaMapa;
 
   const TelaEscudoNotas({
     super.key,
@@ -34,6 +45,7 @@ class TelaEscudoNotas extends StatefulWidget {
     this.abaInicial = 0,
     this.agentGateway,
     this.preferenciasIa,
+    this.onIrParaMapa,
   });
 
   @override
@@ -45,6 +57,7 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
   late TabController _tabController;
   final TextEditingController _buscaController = TextEditingController();
   final _agenteNota = AgenteCubit<RascunhoNarrativoMestre>();
+  final _agenteEncontro = AgenteCubit<SugestaoEncontroCoMestre>();
   String _termoBusca = '';
 
   // Filtros do Gerador de Nomes
@@ -68,9 +81,9 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 6,
+      length: 7,
       vsync: this,
-      initialIndex: widget.abaInicial.clamp(0, 5),
+      initialIndex: widget.abaInicial.clamp(0, 6),
     );
     _notasEditorController.text =
         widget.cubit.state.sessaoAtual?.notasSessaoTexto ?? '';
@@ -79,6 +92,7 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
   @override
   void dispose() {
     _agenteNota.close();
+    _agenteEncontro.close();
     if (_debounceNotas?.isActive ?? false) {
       _debounceNotas?.cancel();
       if (!widget.cubit.isClosed) {
@@ -169,6 +183,122 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
     );
   }
 
+  Future<void> _abrirGeradorEncontro() async {
+    final repo = widget.preferenciasIa ?? PreferenciasIaRepository();
+    final prefs = await repo.carregar();
+    if (!mounted) return;
+    if (!prefs.iaAtivada) {
+      final aceito = await exibirDialogoConsentimentoIa(
+        context,
+        preferencias: repo,
+      );
+      if (!aceito || !mounted) return;
+    }
+
+    if (!BancoDeAmeacas.indiceCarregado) {
+      await BancoDeAmeacas.carregar();
+      if (!mounted) return;
+    }
+
+    final resumoGrupo = ContextoCoMestreBuilder.extrairResumoGrupo(
+      widget.cubit.state,
+    );
+    final mapaSessaoInicial = widget.cubit.state.mapaConectadoSessao;
+    final gw = widget.agentGateway ?? FirebaseAgentGateway(preferencias: repo);
+    final service = CoMestreService(gw);
+    PedidoEncontroParams? ultimoPedido;
+
+    await PropostaEncontroSheet.exibir(
+      context,
+      agenteCubit: _agenteEncontro,
+      qtdJogadoresInicial: resumoGrupo.qtdJogadores,
+      nivelMedioInicial: resumoGrupo.nivelMedio,
+      resumoGrupo: resumoGrupo.descricao,
+      nomeMapaDestino: mapaSessaoInicial?.nome,
+      regioesDisponiveis: BancoDeAmeacas.regioes,
+      onGerar: (params) {
+        ultimoPedido = params;
+        _agenteEncontro.gerar(() {
+          final ctx = ContextoCoMestreBuilder.deEncontro(
+            widget.cubit.state,
+            dificuldade: params.dificuldade,
+            regiaoFiltro: params.regiao,
+            tema: params.tema,
+            qtdJogadoresOverride: params.qtdJogadores,
+            nivelMedioOverride: params.nivelMedio,
+          );
+          return service.gerarEncontro(ctx);
+        });
+      },
+      onAplicar: (sugestao) async {
+        final mapaDestino = widget.cubit.state.mapaConectadoSessao;
+        if (mapaDestino == null) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Nenhum mapa conectado à sessão atual. Conecte um mapa na sessão primeiro.',
+                ),
+              ),
+            );
+          }
+          return;
+        }
+
+        final p = ultimoPedido;
+        if (p != null) {
+          final hashAtual = ContextoCoMestreBuilder.deEncontro(
+            widget.cubit.state,
+            dificuldade: p.dificuldade,
+            regiaoFiltro: p.regiao,
+            tema: p.tema,
+            qtdJogadoresOverride: p.qtdJogadores,
+            nivelMedioOverride: p.nivelMedio,
+          ).calcularStateHash();
+          if (_agenteEncontro.validarParaAplicar(hashAtual) == null) return;
+        }
+
+        int adicionadas = 0;
+        for (final item in sugestao.itens) {
+          final monstro = await BancoDeAmeacas.getByIdAsync(item.ameacaId);
+          if (monstro != null) {
+            final inserido = widget.cubit.adicionarAmeacaNoMapa(
+              monstro,
+              quantidade: item.quantidade,
+              apenasMapaSessao: true,
+            );
+            if (inserido) {
+              adicionadas += item.quantidade;
+            }
+          }
+        }
+        _agenteEncontro.descartar();
+        if (mounted && adicionadas > 0) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '$adicionadas ameaça(s) adicionada(s) ao mapa "${mapaDestino.nome}".',
+              ),
+              action: widget.onIrParaMapa != null
+                  ? SnackBarAction(
+                      label: 'Ver Mapa',
+                      onPressed: widget.onIrParaMapa!,
+                    )
+                  : null,
+            ),
+          );
+        }
+      },
+      onReportar: () {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('Obrigado! Seu reporte sobre o encontro foi registrado.'),
+          ),
+        );
+      },
+    );
+  }
+
   void _agendarAtualizacaoNotas(String texto) {
     _debounceNotas?.cancel();
     _debounceNotas = Timer(const Duration(milliseconds: 300), () {
@@ -193,6 +323,7 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
                 children: [
                   _buildAbaCondicoes(),
                   _buildAbaPerigos(),
+                  _buildAbaEncontros(),
                   _buildAbaPersonagens(),
                   _buildAbaNomesAleatorios(),
                   _buildAbaRegrasCombate(),
@@ -285,6 +416,10 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
           Tab(
             icon: Icon(Icons.warning_amber_outlined, size: 16),
             text: 'Perigos',
+          ),
+          Tab(
+            icon: Icon(Icons.auto_awesome_outlined, size: 16),
+            text: 'Encontros',
           ),
           Tab(
             icon: Icon(Icons.groups_2_outlined, size: 16),
@@ -761,7 +896,165 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
   }
 
   // ---------------------------------------------------------------------------
-  // ABA 3: NOMES ALEATÓRIOS (FILTROS, GERAR, HISTÓRICO, FAVORITAR)
+  // ABA 3: ENCONTROS (CO-MESTRE • GERADOR DE ENCONTROS NO MAPA DA SESSÃO)
+  // ---------------------------------------------------------------------------
+
+  Widget _buildAbaEncontros() {
+    return BlocBuilder<MestreCubit, MestreState>(
+      bloc: widget.cubit,
+      builder: (context, state) {
+        final sessao = state.sessaoAtual;
+        final mapaSessao = state.mapaConectadoSessao;
+        final resumoGrupo = ContextoCoMestreBuilder.extrairResumoGrupo(state);
+        final ehVisaoMestre = state.papelVisualizacao is VisaoMestre;
+
+        return ListView(
+          padding: const EdgeInsets.all(14),
+          children: [
+            Card(
+              color: MestreCores.escuroSurface,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(
+                  color: mapaSessao != null
+                      ? MestreCores.escuroOuro.withValues(alpha: 0.45)
+                      : Colors.amberAccent.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.auto_awesome,
+                          size: 18,
+                          color: MestreCores.escuroOuro,
+                        ),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Gerador de Encontros (Co-Mestre)',
+                            style: TextStyle(
+                              fontFamily: 'serif',
+                              color: MestreCores.escuroOnSurface,
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Gere encontros equilibrados por ND usando o bestiário e adicione os inimigos diretamente no mapa conectado à sessão atual.',
+                      style: TextStyle(
+                        color: MestreCores.escuroOnSurfaceVariant,
+                        fontSize: 12,
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: MestreCores.escuroSurfaceContainer,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: mapaSessao != null
+                              ? Colors.greenAccent.withValues(alpha: 0.35)
+                              : Colors.amberAccent.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                mapaSessao != null
+                                    ? Icons.map_outlined
+                                    : Icons.warning_amber_rounded,
+                                size: 16,
+                                color: mapaSessao != null
+                                    ? Colors.greenAccent.shade200
+                                    : Colors.amberAccent,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  mapaSessao != null
+                                      ? 'Mapa conectado: ${mapaSessao.nome}'
+                                      : 'Nenhum mapa conectado à sessão',
+                                  style: TextStyle(
+                                    color: mapaSessao != null
+                                        ? Colors.greenAccent.shade200
+                                        : Colors.amberAccent,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            sessao != null
+                                ? 'Sessão: ${sessao.titulo} • ${resumoGrupo.descricao}'
+                                : resumoGrupo.descricao,
+                            style: const TextStyle(
+                              color: MestreCores.escuroOnSurfaceVariant,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                          if (mapaSessao == null) ...[
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Conecte um mapa à sessão atual para que os inimigos gerados possam ser posicionados no mapa.',
+                              style: TextStyle(
+                                color: Colors.amberAccent,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (ehVisaoMestre)
+                      SizedBox(
+                        width: double.infinity,
+                        child: BotaoAgente(
+                          key: const Key('btn_co_mestre_encontro'),
+                          agente: TipoAgente.coMestre,
+                          rotulo: 'Gerar Encontro',
+                          onPressed: _abrirGeradorEncontro,
+                        ),
+                      )
+                    else
+                      const Text(
+                        'Ferramenta disponível apenas na Visão do Mestre.',
+                        style: TextStyle(
+                          color: MestreCores.escuroOnSurfaceVariant,
+                          fontSize: 12,
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // ABA 5: NOMES ALEATÓRIOS (FILTROS, GERAR, HISTÓRICO, FAVORITAR)
   // ---------------------------------------------------------------------------
 
   Widget _buildAbaNomesAleatorios() {

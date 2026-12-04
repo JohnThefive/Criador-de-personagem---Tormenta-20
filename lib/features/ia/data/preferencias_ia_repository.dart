@@ -27,7 +27,7 @@ class PreferenciasIa {
 /// Persiste consentimento (LGPD / I6) e cota diária local em um único JSON.
 // ponytail: arquivo JSON via path_provider (já usado no app), sem adicionar shared_preferences.
 class PreferenciasIaRepository {
-  static const int limiteDiarioPadrao = 20;
+  static const int limiteDiarioPadrao = 50;
 
   final Future<Directory> Function() _diretorioProvider;
   final DateTime Function() _relogio;

@@ -161,70 +161,80 @@ class _SelecaoPoderesView extends StatelessWidget {
             backgroundColor: const Color(0xFF12121A),
             body: SafeArea(
               top: false,
-              child: Column(
-              children: [
-                if (state.modoLivre)
-                  Container(
-                    width: double.infinity,
-                    color: Colors.amber.shade900.withValues(alpha: 0.35),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 6,
-                    ),
-                    child: const Row(
-                      children: [
-                        Icon(
-                          Icons.lock_open_rounded,
-                          size: 15,
-                          color: Colors.amber,
+              child: CustomScrollView(
+                slivers: [
+                  if (state.modoLivre)
+                    SliverToBoxAdapter(
+                      child: Container(
+                        width: double.infinity,
+                        color: Colors.amber.shade900.withValues(alpha: 0.35),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 6,
                         ),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Modo Livre ativo: você pode adicionar poderes extras ou fora dos pré-requisitos. Os avisos de regras continuam visíveis.',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: Colors.amberAccent,
+                        child: const Row(
+                          children: [
+                            Icon(
+                              Icons.lock_open_rounded,
+                              size: 15,
+                              color: Colors.amber,
                             ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                // 1. Painel Informativo de Evolução
-                _buildCabecalhoEvolucao(context, state, cubit),
-
-                // 2. Barra de Busca, Categorias e Filtros
-                _buildBarraBuscaEFiltros(context, state, cubit),
-
-                // 3. Lista de Poderes
-                Expanded(
-                  child: itens.isEmpty
-                      ? _buildListaVazia(state)
-                      : ListView.builder(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 8,
-                          ),
-                          itemCount: itens.length,
-                          itemBuilder: (context, index) {
-                            final item = itens[index];
-                            return _CardPoderEvolucao(
-                              item: item,
-                              temPoderPendente: state.temPoderPendente,
-                              modoLivre: state.modoLivre,
-                              onAprender: () => _confirmarAprender(
-                                context,
-                                cubit,
-                                item.poder,
+                            SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Modo Livre ativo: você pode adicionar poderes extras ou fora dos pré-requisitos. Os avisos de regras continuam visíveis.',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: Colors.amberAccent,
+                                ),
                               ),
-                              onRemover: () =>
-                                  _confirmarRemover(context, cubit, item.poder),
-                            );
-                          },
+                            ),
+                          ],
                         ),
-                ),
-              ],
+                      ),
+                    ),
+                  // 1. Painel Informativo de Evolução
+                  SliverToBoxAdapter(
+                    child: _buildCabecalhoEvolucao(context, state, cubit),
+                  ),
+
+                  // 2. Barra de Busca, Categorias e Filtros
+                  SliverToBoxAdapter(
+                    child: _buildBarraBuscaEFiltros(context, state, cubit),
+                  ),
+
+                  // 3. Lista de Poderes
+                  if (itens.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: _buildListaVazia(state),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      sliver: SliverList.builder(
+                        itemCount: itens.length,
+                        itemBuilder: (context, index) {
+                          final item = itens[index];
+                          return _CardPoderEvolucao(
+                            item: item,
+                            temPoderPendente: state.temPoderPendente,
+                            modoLivre: state.modoLivre,
+                            onAprender: () => _confirmarAprender(
+                              context,
+                              cubit,
+                              item.poder,
+                            ),
+                            onRemover: () =>
+                                _confirmarRemover(context, cubit, item.poder),
+                          );
+                        },
+                      ),
+                    ),
+                ],
               ),
             ),
           ),

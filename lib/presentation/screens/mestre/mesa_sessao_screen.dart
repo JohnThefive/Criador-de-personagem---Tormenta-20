@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../domain/entities/mestre/modelos_mestre.dart';
 import '../../controllers/mestre_controller/mestre_cubit.dart';
 import '../../controllers/mestre_controller/mestre_state.dart';
+import '../../widgets/ajuda_contextual_widget.dart';
 import '../../widgets/app_safe_scaffold.dart';
 import 'theme/mestre_theme.dart';
 import 'widgets/tela_escudo_notas.dart';
@@ -53,7 +54,10 @@ class _MesaSessaoScreenState extends State<MesaSessaoScreen> {
                   cubit: widget.cubit,
                   onVoltarBiblioteca: () => Navigator.of(context).pop(),
                 ),
-                TelaEscudoNotas(cubit: widget.cubit),
+                TelaEscudoNotas(
+                  cubit: widget.cubit,
+                  onIrParaMapa: () => setState(() => _abaAtiva = 0),
+                ),
                 _AbaJogadoresSessao(
                   cubit: widget.cubit,
                   onIrParaMapa: () => setState(() => _abaAtiva = 0),
@@ -190,6 +194,7 @@ class _AbaJogadoresSessao extends StatelessWidget {
               'Jogadores da Sessão',
               style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
             ),
+            actions: const [BotaoAjudaTela(chave: ChaveDicaTela.mestre)],
           ),
           body: SafeArea(
             child: ListView(

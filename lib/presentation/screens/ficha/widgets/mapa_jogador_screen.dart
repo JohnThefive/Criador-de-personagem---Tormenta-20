@@ -19,6 +19,7 @@ import '../../../controllers/ficha_controller/ficha_cubit.dart';
 import '../../../controllers/ficha_controller/sessao_jogador_cubit.dart';
 import '../../../controllers/ficha_controller/sessao_jogador_state.dart';
 import '../../../widgets/app_safe_scaffold.dart';
+import '../../../widgets/token_avatar_widget.dart';
 import '../../arena/widgets/arena_terminal_log.dart';
 import '../../arena/widgets/d20_dice.dart';
 import 'dialogo_rolagem_dado.dart';
@@ -2482,15 +2483,22 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
               : (widget.compacto ? 1.5 : 2),
         ),
       ),
-      child: Center(
-        child: Text(
-          tok.nome.isEmpty ? '?' : tok.nome.substring(0, 1).toUpperCase(),
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-            fontSize: widget.compacto ? 10 : 13,
-          ),
-        ),
+      child: LayoutBuilder(
+        builder: (_, constraints) {
+          final dim = math
+              .min(constraints.maxWidth, constraints.maxHeight)
+              .clamp(14.0, 200.0);
+          return Center(
+            child: TokenAvatarWidget(
+              nome: tok.nome,
+              retrato: tok.retrato,
+              iconeRaca: tok.iconeRaca,
+              size: dim,
+              fontSize: widget.compacto ? 10 : 13,
+              duasIniciais: false,
+            ),
+          );
+        },
       ),
     );
   }
@@ -2595,6 +2603,14 @@ class MapaJogadorGridPainter extends CustomPainter {
   static final Paint _fogPaint = Paint()
     ..color = Colors.black.withValues(alpha: 0.78)
     ..style = PaintingStyle.fill;
+  static final Paint _perigoFill = Paint()
+    ..color = const Color(0xFFDC2626).withValues(alpha: 0.34)
+    ..style = PaintingStyle.fill;
+  static final Paint _perigoMark = Paint()
+    ..color = Colors.amberAccent.withValues(alpha: 0.95)
+    ..strokeWidth = 1.6
+    ..strokeCap = StrokeCap.round
+    ..style = PaintingStyle.stroke;
   static final Paint _pillBgPaint = Paint()
     ..color = Colors.black87
     ..style = PaintingStyle.fill;
@@ -2692,6 +2708,19 @@ class MapaJogadorGridPainter extends CustomPainter {
             ..lineTo(topRight.dx, topRight.dy + iconSize)
             ..close();
           canvas.drawPath(path, _dificilMark);
+        } else if (entry.value == TipoTerreno.perigo) {
+          canvas.drawRect(rect, _perigoFill);
+          final cx = rect.center.dx;
+          final topY = rect.top + minDim * 0.24;
+          final midY = rect.top + minDim * 0.58;
+          final dotY = rect.top + minDim * 0.74;
+          canvas.drawLine(Offset(cx, topY), Offset(cx, midY), _perigoMark);
+          canvas.drawCircle(
+            Offset(cx, dotY),
+            math.max(1.2, minDim * 0.045),
+            _perigoMark..style = PaintingStyle.fill,
+          );
+          _perigoMark.style = PaintingStyle.stroke;
         }
       }
     }

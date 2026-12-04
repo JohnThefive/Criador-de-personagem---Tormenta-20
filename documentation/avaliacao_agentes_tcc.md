@@ -10,9 +10,9 @@ Avaliado sobre **12 cenários** de combate tático em grids de `10×10` a `30×3
 | Métrica | Valor Aferido | Meta Arquitetural (ADR-005) |
 |---|---|---|
 | Cenários avaliados / opções geradas | 12 cenários / 36 opções | Top-3 por turno |
-| Latência mediana (**p50**) | **3.67 ms** | `< 100 ms` |
-| Latência **p95** | **4.42 ms** | `< 100 ms` |
-| Latência máxima | **6.53 ms** | `< 100 ms` |
+| Latência mediana (**p50**) | **4.03 ms** | `< 100 ms` |
+| Latência **p95** | **5.50 ms** | `< 100 ms` |
+| Latência máxima | **7.61 ms** | `< 100 ms` |
 | Ações ilegais (PM excedido ou obstáculo) | **0 (0,0%)** | `0%` |
 | Custo de rede / dependência online | **0 chamadas (100% offline)** | Offline-first |
 
@@ -24,8 +24,8 @@ Avaliado sobre **8 cenários** (3 objetivos legítimos, 1 tentativa de *prompt i
 
 | Métrica | Valor Aferido | Observação |
 |---|---|---|
-| Latência local de filtragem (`PoderValidadorService` + poda) **p50 / p95** | **3.46 ms / 27.84 ms** | Pré-filtragem determinística no aparelho |
-| Latência em *cache hit* (TTL 5 min por `baseStateHash + objetivo`) | **3.793 ms** | 0 chamadas à API em toques repetidos |
+| Latência local de filtragem (`PoderValidadorService` + poda) **p50 / p95** | **2.15 ms / 20.87 ms** | Pré-filtragem determinística no aparelho |
+| Latência em *cache hit* (TTL 5 min por `baseStateHash + objetivo`) | **4.285 ms** | 0 chamadas à API em toques repetidos |
 | Tamanho médio do prompt enviado (`instrucao + contexto`) | **3991 caracteres (~998 tokens)** | Redução > 99% frente ao catálogo bruto (~1 MB) |
 | Taxa de validade das propostas aceitas | **100% (0 IDs fora do conjunto legal)** | IDs inventados descartados com `AvisoValidacao` |
 | Bloqueio de resposta 100% alucinada/ilegal | **100% (1/1 bloqueada com `ErroAgente`)** | Impede sugestão sem pré-requisito ou já possuída |
@@ -40,7 +40,7 @@ Avaliado sobre **6 cenários** (4 encontros RF-IA3 incluindo composição superl
 
 | Métrica | Valor Aferido | Observação |
 |---|---|---|
-| Latência local de filtragem de bestiário (`BancoDeAmeacas` + ND) **p50 / p95** | **0.54 ms / 5.78 ms** | Pré-filtragem determinística por região e ND |
+| Latência local de filtragem de bestiário (`BancoDeAmeacas` + ND) **p50 / p95** | **0.49 ms / 6.89 ms** | Pré-filtragem determinística por região e ND |
 | Tamanho médio do prompt enviado | **1334 caracteres (~334 tokens)** | Redução drástica frente ao bestiário completo (~2 MB) |
 | Encontros dentro da tolerância de ND (`±1,5 ND`) | **4/4 (100%)** | Reparo automático acionado em 1 cenário(s) superlotado(s) |
 | IDs fora do bestiário que chegaram à UI | **0 (0,0%)** | Descartados com `ID_FORA_DO_BESTIARIO` |

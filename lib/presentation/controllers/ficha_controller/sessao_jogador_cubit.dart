@@ -6,6 +6,7 @@ import '../../../domain/entities/entidade_sessao_lan/sessao_lan_modelos.dart';
 import '../../../domain/entities/habilidades/modelos_habilidade_duracao.dart';
 import '../../../domain/services/sessao_lan/sessao_lan_transport.dart';
 import '../../../domain/services/sessao_lan/sessao_preferencias_service.dart';
+import '../../widgets/token_avatar_widget.dart';
 import 'ficha_state.dart';
 import 'sessao_jogador_state.dart';
 
@@ -171,10 +172,17 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
       );
     }
 
+    final fichaAtual = _lerFichaState();
+    final retratoThumb = await TokenAvatarWidget.gerarThumbnailBase64DeArquivo(
+      fichaAtual.personagem.caminhoFoto,
+    );
+    if (isClosed) return;
+
     final solicitacao = SolicitacaoEntradaSessao.fromFichaState(
-      _lerFichaState(),
+      fichaAtual,
       codigoSala: codigoNormalizado,
       nomeJogador: state.nomeJogador,
+      retratoBase64: retratoThumb,
     );
 
     emit(

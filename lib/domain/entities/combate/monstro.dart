@@ -53,12 +53,15 @@ class AmeacaResumo {
   /// Valor numérico do ND para ordenação e filtros (ex.: "1/4" ou "0.25" -> 0.25).
   double get ndNumerico => parseNdNumerico(nd);
 
+  /// Mapeia o texto de ND do Tormenta 20 para uma escala numérica comparável
+  /// sem alterar o rótulo exibido: fracionários (1/4 -> 0.25, 1/2 -> 0.5) e
+  /// especiais (S -> 25.0, S+ -> 26.0, acima dos NDs numéricos até 22).
   static double parseNdNumerico(String nd) {
     final limpo = nd.trim().toUpperCase();
     if (limpo == '1/4') return 0.25;
     if (limpo == '1/2') return 0.5;
-    if (limpo == 'S') return 20.0;
-    if (limpo == 'S+') return 21.0;
+    if (limpo == 'S') return 25.0;
+    if (limpo == 'S+') return 26.0;
     return double.tryParse(limpo.replaceAll(',', '.')) ?? 0.0;
   }
 

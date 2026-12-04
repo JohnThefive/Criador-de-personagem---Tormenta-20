@@ -3,7 +3,8 @@ import 'package:equatable/equatable.dart';
 enum TipoTerreno {
   normal, // Custo 1.5m ortogonal, 3.0m diagonal
   dificil, // Custo dobro: 3.0m ortogonal, 4.5m diagonal
-  obstaculo; // Intransponível
+  obstaculo, // Intransponível
+  perigo; // Custo normal (1.5m), associado a uma condição do Escudo do Mestre
 
   String get label {
     switch (this) {
@@ -13,6 +14,8 @@ enum TipoTerreno {
         return 'Difícil';
       case TipoTerreno.obstaculo:
         return 'Obstáculo';
+      case TipoTerreno.perigo:
+        return 'Perigo';
     }
   }
 }

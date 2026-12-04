@@ -15,6 +15,9 @@ class FirebaseIaBootstrap {
   static bool _inicializado = false;
   static bool get inicializado => _inicializado;
 
+  static String? _ultimoErroAuth;
+  static String? get ultimoErroAuth => _ultimoErroAuth;
+
   static Future<void> inicializar() async {
     if (_inicializado) return;
     try {
@@ -23,9 +26,12 @@ class FirebaseIaBootstrap {
           options: DefaultFirebaseOptions.currentPlatform,
         );
       }
+      const debugToken = String.fromEnvironment('APP_CHECK_DEBUG_TOKEN');
       await FirebaseAppCheck.instance.activate(
-        providerAndroid: kDebugMode
-            ? const AndroidDebugProvider()
+        providerAndroid: (kDebugMode || debugToken.isNotEmpty)
+            ? AndroidDebugProvider(
+                debugToken: debugToken.isNotEmpty ? debugToken : null,
+              )
             : const AndroidPlayIntegrityProvider(),
       );
       _inicializado = true;
@@ -41,10 +47,21 @@ class FirebaseIaBootstrap {
   static Future<bool> garantirAuthAnonima() async {
     if (!_inicializado) return false;
     try {
-      if (FirebaseAuth.instance.currentUser != null) return true;
+      if (FirebaseAuth.instance.currentUser != null) {
+        _ultimoErroAuth = null;
+        return true;
+      }
       await FirebaseAuth.instance.signInAnonymously();
+      _ultimoErroAuth = null;
       return true;
+    } on FirebaseAuthException catch (e) {
+      _ultimoErroAuth = '[${e.code}] ${e.message ?? ''}'.trim();
+      if (kDebugMode) {
+        debugPrint('[FirebaseIaBootstrap] Falha na auth anônima: $_ultimoErroAuth');
+      }
+      return false;
     } catch (e) {
+      _ultimoErroAuth = e.toString();
       if (kDebugMode) {
         debugPrint('[FirebaseIaBootstrap] Falha na auth anônima: $e');
       }

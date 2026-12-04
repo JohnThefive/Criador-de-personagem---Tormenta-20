@@ -974,6 +974,29 @@ class _MiniaturaGridPainter extends CustomPainter {
               ..close();
             canvas.drawPath(path, difMark);
           }
+        } else if (entry.value == TipoTerreno.perigo) {
+          canvas.drawRect(
+            rect,
+            Paint()..color = const Color(0xFFDC2626).withValues(alpha: 0.4),
+          );
+          if (detalheCompleto && minDim >= 10) {
+            final cx = rect.center.dx;
+            final perigoMark = Paint()
+              ..color = Colors.amberAccent.withValues(alpha: 0.95)
+              ..strokeWidth = 1.4
+              ..strokeCap = StrokeCap.round
+              ..style = PaintingStyle.stroke;
+            canvas.drawLine(
+              Offset(cx, rect.top + minDim * 0.24),
+              Offset(cx, rect.top + minDim * 0.58),
+              perigoMark,
+            );
+            canvas.drawCircle(
+              Offset(cx, rect.top + minDim * 0.74),
+              1.3,
+              perigoMark..style = PaintingStyle.fill,
+            );
+          }
         }
       }
     }

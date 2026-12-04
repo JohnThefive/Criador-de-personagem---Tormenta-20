@@ -50,7 +50,7 @@ void main() {
           MaterialApp(
             home: TelaEscudoNotas(
               cubit: cubit,
-              abaInicial: 5, // Notas da Sessão
+              abaInicial: TelaEscudoNotas.abaNotas, // Notas da Sessão
               agentGateway: _FakeNotaGateway(),
               preferenciasIa: _PrefsMemoria(),
             ),
@@ -102,7 +102,7 @@ void main() {
         MaterialApp(
           home: TelaEscudoNotas(
             cubit: cubit,
-            abaInicial: 5,
+            abaInicial: TelaEscudoNotas.abaNotas,
             agentGateway: _FakeNotaGateway(),
             preferenciasIa: _PrefsMemoria(),
           ),

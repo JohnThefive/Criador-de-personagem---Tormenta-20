@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../domain/entities/combate/grid_tatico.dart';
 import '../../../../domain/entities/combate/monstro.dart';
 import '../../../../domain/entities/habilidades/modelos_habilidade_duracao.dart';
+import '../../../../domain/entities/mestre/catalogo_condicoes_escudo_t20.dart';
 import '../../../../domain/entities/mestre/modelos_mestre.dart';
 import '../../../../domain/services/combate_services/dice_roll_service.dart';
 import '../../../../features/ia/application/aplicadores/aplicador_tatico_mestre.dart';
@@ -19,6 +20,7 @@ import '../../../../features/ia/presentation/widgets/proposta_tatica_sheet.dart'
 import '../../../controllers/mestre_controller/mestre_cubit.dart';
 import '../../../controllers/mestre_controller/mestre_state.dart';
 import '../../../widgets/app_safe_scaffold.dart';
+import '../../../widgets/token_avatar_widget.dart';
 import '../../arena/widgets/arena_terminal_log.dart';
 import '../../ficha/widgets/relatorio_combate_lan_dialog.dart';
 import '../theme/mestre_theme.dart';
@@ -2603,10 +2605,6 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
     double maxW,
     double maxH,
   ) {
-    final nomeTrim = token.nome.trim();
-    final inicial = nomeTrim.isEmpty
-        ? '?'
-        : nomeTrim.substring(0, 1).toUpperCase();
     final monstro = token.monstro;
     final minimizada = _miniFichaMinimizada ?? token.ehHeroi;
 
@@ -2674,18 +2672,23 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
                           ),
                         ),
                         const SizedBox(width: 4),
-                        CircleAvatar(
-                          backgroundColor: token.ehHeroi
-                              ? MestreCores.escuroVinho
-                              : MestreCores.statusAlertaEscuro,
-                          radius: 15,
-                          child: Text(
-                            inicial,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
+                        Container(
+                          width: 30,
+                          height: 30,
+                          decoration: BoxDecoration(
+                            color: token.ehHeroi
+                                ? MestreCores.escuroVinho
+                                : MestreCores.statusAlertaEscuro,
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: TokenAvatarWidget(
+                            nome: token.nome,
+                            retrato: token.retrato,
+                            iconeRaca: token.iconeRaca,
+                            size: 28,
+                            fontSize: 12,
+                            duasIniciais: false,
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -2895,6 +2898,47 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
                                   context,
                                   token,
                                 ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+
+                    // Buffs / Debuffs com contagem de rodadas (tela do Mestre)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 6),
+                          child: Text(
+                            'Efeitos: ',
+                            style: TextStyle(
+                              color: MestreCores.escuroOnSurfaceVariant,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Wrap(
+                            spacing: 4,
+                            runSpacing: 4,
+                            children: [
+                              ...token.efeitos.map(
+                                (ef) => _buildChipEfeitoToken(token, ef),
+                              ),
+                              ActionChip(
+                                label: const Text(
+                                  '+ Buff/Debuff',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: MestreCores.escuroOuro,
+                                  ),
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () =>
+                                    _exibirSheetAdicionarEfeito(context, token),
                               ),
                             ],
                           ),
@@ -3312,6 +3356,293 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
         },
       ),
     );
+  }
+
+  Widget _buildChipEfeitoToken(TokenNoMapa token, EfeitoTokenMapa ef) {
+    final cor = ef.ehBuff ? Colors.greenAccent : Colors.orangeAccent;
+    final duracaoTxt = ef.rodadasRestantes == null
+        ? 'Cena'
+        : '⏳ ${ef.rodadasRestantes} rd';
+    final prefixo = ef.ehBuff ? '▲' : '▼';
+
+    return Tooltip(
+      message: ef.ativo
+          ? 'Ativo ($duracaoTxt) • Toque para pausar'
+          : 'Inativo/Pausado ($duracaoTxt) • Toque para reativar',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () =>
+            widget.cubit.alternarAtivacaoEfeitoToken(token.id, ef.id),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+          decoration: BoxDecoration(
+            color: ef.ativo
+                ? cor.withValues(alpha: 0.16)
+                : Colors.white.withValues(alpha: 0.05),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: ef.ativo
+                  ? cor.withValues(alpha: 0.7)
+                  : MestreCores.escuroOutline,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '$prefixo ${ef.nome} • $duracaoTxt',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: ef.ativo ? cor : MestreCores.escuroOnSurfaceVariant,
+                  decoration: ef.ativo ? null : TextDecoration.lineThrough,
+                ),
+              ),
+              if (ef.rodadasRestantes != null) ...[
+                const SizedBox(width: 4),
+                GestureDetector(
+                  onTap: () => widget.cubit.ajustarRodadasEfeitoToken(
+                    token.id,
+                    ef.id,
+                    -1,
+                  ),
+                  child: const Icon(
+                    Icons.remove_circle_outline,
+                    size: 13,
+                    color: MestreCores.escuroOnSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                GestureDetector(
+                  onTap: () => widget.cubit.ajustarRodadasEfeitoToken(
+                    token.id,
+                    ef.id,
+                    1,
+                  ),
+                  child: const Icon(
+                    Icons.add_circle_outline,
+                    size: 13,
+                    color: MestreCores.escuroOnSurfaceVariant,
+                  ),
+                ),
+              ],
+              const SizedBox(width: 3),
+              GestureDetector(
+                onTap: () =>
+                    widget.cubit.removerEfeitoToken(token.id, ef.id),
+                child: const Icon(
+                  Icons.close,
+                  size: 13,
+                  color: MestreCores.escuroOnSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _exibirSheetAdicionarEfeito(BuildContext context, TokenNoMapa token) {
+    final nomeCtrl = TextEditingController();
+    final buscaCtrl = TextEditingController();
+    bool ehBuff = false;
+    int? rodadas = 3;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: MestreCores.escuroSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final filtro = buscaCtrl.text.trim().toLowerCase();
+            final condicoesFiltradas = CatalogoCondicoesEscudoT20.todas
+                .where(
+                  (c) =>
+                      filtro.isEmpty ||
+                      c.nome.toLowerCase().contains(filtro) ||
+                      c.descricao.toLowerCase().contains(filtro),
+                )
+                .toList();
+
+            void aplicar(String nome) {
+              final limpo = nome.trim();
+              if (limpo.isEmpty) return;
+              widget.cubit.adicionarEfeitoToken(
+                token.id,
+                EfeitoTokenMapa(
+                  id: 'ef_${DateTime.now().microsecondsSinceEpoch}',
+                  nome: limpo,
+                  ehBuff: ehBuff,
+                  ativo: true,
+                  rodadasRestantes: rodadas,
+                ),
+              );
+              Navigator.pop(ctx);
+            }
+
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 16,
+                right: 16,
+                top: 14,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(ctx).size.height * 0.78,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Adicionar Buff / Debuff — ${token.nome}',
+                      style: const TextStyle(
+                        fontFamily: 'serif',
+                        color: MestreCores.escuroOnSurface,
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        ChoiceChip(
+                          label: const Text('▲ Buff'),
+                          selected: ehBuff,
+                          selectedColor: Colors.green.withValues(alpha: 0.35),
+                          onSelected: (_) => setModalState(() => ehBuff = true),
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: const Text('▼ Debuff / Condição'),
+                          selected: !ehBuff,
+                          selectedColor:
+                              Colors.deepOrange.withValues(alpha: 0.35),
+                          onSelected: (_) =>
+                              setModalState(() => ehBuff = false),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Text(
+                          'Duração:',
+                          style: TextStyle(
+                            color: MestreCores.escuroOnSurfaceVariant,
+                            fontSize: 12,
+                          ),
+                        ),
+                        for (final opcao in <int?>[null, 1, 2, 3, 5, 10])
+                          ChoiceChip(
+                            label: Text(
+                              opcao == null ? 'Cena' : '$opcao rd',
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            selected: rodadas == opcao,
+                            onSelected: (_) =>
+                                setModalState(() => rodadas = opcao),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: nomeCtrl,
+                            style: const TextStyle(
+                              color: MestreCores.escuroOnSurface,
+                              fontSize: 13,
+                            ),
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              labelText: 'Nome personalizado (ex: Bênção +2)',
+                              border: OutlineInputBorder(),
+                            ),
+                            onSubmitted: aplicar,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          onPressed: () => aplicar(nomeCtrl.text),
+                          child: const Text('Aplicar'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: buscaCtrl,
+                      style: const TextStyle(
+                        color: MestreCores.escuroOnSurface,
+                        fontSize: 12,
+                      ),
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        prefixIcon: Icon(Icons.search, size: 18),
+                        hintText: 'Ou escolha uma condição do Escudo T20...',
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (_) => setModalState(() {}),
+                    ),
+                    const SizedBox(height: 6),
+                    Flexible(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: condicoesFiltradas.length,
+                        itemBuilder: (_, idx) {
+                          final c = condicoesFiltradas[idx];
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              c.nome,
+                              style: const TextStyle(
+                                color: MestreCores.escuroOnSurface,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: Text(
+                              c.descricao,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: MestreCores.escuroOnSurfaceVariant,
+                                fontSize: 11,
+                              ),
+                            ),
+                            trailing: const Icon(
+                              Icons.add_circle_outline,
+                              color: MestreCores.escuroOuro,
+                              size: 18,
+                            ),
+                            onTap: () => aplicar(c.nome),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    ).whenComplete(() {
+      nomeCtrl.dispose();
+      buscaCtrl.dispose();
+    });
   }
 }
 

@@ -15,6 +15,7 @@ import '../../controllers/ficha_controller/ficha_cubit.dart';
 import '../../controllers/ficha_controller/ficha_state.dart';
 import '../../controllers/ficha_controller/sessao_jogador_cubit.dart';
 import '../../controllers/ficha_controller/sessao_jogador_state.dart';
+import '../../widgets/ajuda_contextual_widget.dart';
 import '../../widgets/app_safe_scaffold.dart';
 
 import 'widgets/aba_geral_view.dart';
@@ -168,6 +169,7 @@ class _FichaViewState extends State<_FichaView>
       child: Row(
         children: [
           IconButton(
+            tooltip: 'Voltar',
             constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
             padding: EdgeInsets.zero,
             visualDensity: VisualDensity.compact,
@@ -236,6 +238,11 @@ class _FichaViewState extends State<_FichaView>
               cubit: cubit,
             ),
           ),
+          const BotaoAjudaTela(
+            chave: ChaveDicaTela.ficha,
+            corIcone: Colors.white,
+            tamanhoIcone: 21,
+          ),
         ],
       ),
     );
@@ -294,6 +301,7 @@ class _FichaViewState extends State<_FichaView>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        const MiniBannerDicaWidget(chave: ChaveDicaTela.ficha),
         BlocSelector<FichaCubit, FichaState, bool>(
           selector: (state) =>
               state.personagem.classes.any((c) => c.temPoderPendente) ||

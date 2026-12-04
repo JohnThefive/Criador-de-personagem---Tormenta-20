@@ -148,6 +148,8 @@ class ElencoSessaoEntry {
   final String? notaRevisao;
   final bool conectadoViaLan;
   final String? ipJogador;
+  final String? retrato;
+  final String? iconeRaca;
 
   const ElencoSessaoEntry({
     required this.characterId,
@@ -164,6 +166,8 @@ class ElencoSessaoEntry {
     this.notaRevisao,
     this.conectadoViaLan = false,
     this.ipJogador,
+    this.retrato,
+    this.iconeRaca,
   });
 
   ElencoSessaoEntry copyWith({
@@ -180,6 +184,8 @@ class ElencoSessaoEntry {
     String? notaRevisao,
     bool? conectadoViaLan,
     String? ipJogador,
+    String? retrato,
+    String? iconeRaca,
   }) {
     return ElencoSessaoEntry(
       characterId: characterId,
@@ -196,6 +202,8 @@ class ElencoSessaoEntry {
       notaRevisao: notaRevisao ?? this.notaRevisao,
       conectadoViaLan: conectadoViaLan ?? this.conectadoViaLan,
       ipJogador: ipJogador ?? this.ipJogador,
+      retrato: retrato ?? this.retrato,
+      iconeRaca: iconeRaca ?? this.iconeRaca,
     );
   }
 
@@ -214,6 +222,8 @@ class ElencoSessaoEntry {
         if (notaRevisao != null) 'notaRevisao': notaRevisao,
         'conectadoViaLan': conectadoViaLan,
         if (ipJogador != null) 'ipJogador': ipJogador,
+        if (retrato != null) 'retrato': retrato,
+        if (iconeRaca != null) 'iconeRaca': iconeRaca,
       };
 
   factory ElencoSessaoEntry.fromJson(Map<String, dynamic> json) {
@@ -236,6 +246,8 @@ class ElencoSessaoEntry {
       notaRevisao: json['notaRevisao']?.toString(),
       conectadoViaLan: json['conectadoViaLan'] == true,
       ipJogador: json['ipJogador']?.toString(),
+      retrato: json['retrato']?.toString(),
+      iconeRaca: json['iconeRaca']?.toString(),
     );
   }
 }
@@ -277,6 +289,61 @@ enum EstadoSaudePublico {
   }
 }
 
+/// Efeito (Buff, Debuff ou Condição) aplicado a um token no mapa do Mestre,
+/// com suporte a estado ativo/inativo e contagem regressiva em rodadas.
+class EfeitoTokenMapa {
+  final String id;
+  final String nome;
+  final bool ehBuff;
+  final bool ativo;
+  final int? rodadasRestantes; // null = Cena / indefinido
+
+  const EfeitoTokenMapa({
+    required this.id,
+    required this.nome,
+    this.ehBuff = false,
+    this.ativo = true,
+    this.rodadasRestantes,
+  });
+
+  EfeitoTokenMapa copyWith({
+    String? nome,
+    bool? ehBuff,
+    bool? ativo,
+    int? rodadasRestantes,
+    bool limparRodadas = false,
+  }) {
+    return EfeitoTokenMapa(
+      id: id,
+      nome: nome ?? this.nome,
+      ehBuff: ehBuff ?? this.ehBuff,
+      ativo: ativo ?? this.ativo,
+      rodadasRestantes: limparRodadas
+          ? null
+          : (rodadasRestantes ?? this.rodadasRestantes),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'nome': nome,
+        'ehBuff': ehBuff,
+        'ativo': ativo,
+        if (rodadasRestantes != null) 'rodadasRestantes': rodadasRestantes,
+      };
+
+  factory EfeitoTokenMapa.fromJson(Map<String, dynamic> json) {
+    return EfeitoTokenMapa(
+      id: json['id']?.toString() ??
+          DateTime.now().microsecondsSinceEpoch.toString(),
+      nome: json['nome']?.toString() ?? 'Efeito',
+      ehBuff: json['ehBuff'] == true,
+      ativo: json['ativo'] != false,
+      rodadasRestantes: (json['rodadasRestantes'] as num?)?.toInt(),
+    );
+  }
+}
+
 class TokenNoMapa {
   final String id;
   final String nome;
@@ -291,7 +358,9 @@ class TokenNoMapa {
   final int tamanhoQuadrados; // 1 = 1x1, 2 = 2x2, 3 = 3x3
   final int? iniciativa;
   final List<String> condicoes;
+  final List<EfeitoTokenMapa> efeitos;
   final String? retrato;
+  final String? iconeRaca;
   final double deslocamentoMetros;
   final Visibilidade visibilidade;
   final String? monstroId;
@@ -314,7 +383,9 @@ class TokenNoMapa {
     this.tamanhoQuadrados = 1,
     this.iniciativa,
     this.condicoes = const [],
+    this.efeitos = const [],
     this.retrato,
+    this.iconeRaca,
     this.deslocamentoMetros = 9.0,
     this.visibilidade = const ParaTodos(),
     this.monstroId,
@@ -343,7 +414,9 @@ class TokenNoMapa {
     int? iniciativa,
     bool limparIniciativa = false,
     List<String>? condicoes,
+    List<EfeitoTokenMapa>? efeitos,
     String? retrato,
+    String? iconeRaca,
     double? deslocamentoMetros,
     Visibilidade? visibilidade,
     String? monstroId,
@@ -366,7 +439,9 @@ class TokenNoMapa {
       tamanhoQuadrados: tamanhoQuadrados ?? this.tamanhoQuadrados,
       iniciativa: limparIniciativa ? null : (iniciativa ?? this.iniciativa),
       condicoes: condicoes ?? this.condicoes,
+      efeitos: efeitos ?? this.efeitos,
       retrato: retrato ?? this.retrato,
+      iconeRaca: iconeRaca ?? this.iconeRaca,
       deslocamentoMetros: deslocamentoMetros ?? this.deslocamentoMetros,
       visibilidade: visibilidade ?? this.visibilidade,
       monstroId: monstroId ?? this.monstroId,
@@ -392,6 +467,7 @@ class TokenNoMapa {
         if (iniciativa != null) 'iniciativa': iniciativa,
         if (condicoes.isNotEmpty) 'condicoes': condicoes,
         if (retrato != null) 'retrato': retrato,
+        if (iconeRaca != null) 'iconeRaca': iconeRaca,
         'deslocamentoMetros': deslocamentoMetros,
         'visibilidade': visibilidade.toJson(),
       };
@@ -419,7 +495,10 @@ class TokenNoMapa {
       'tamanhoQuadrados': tamanhoQuadrados,
       if (iniciativa != null) 'iniciativa': iniciativa,
       if (condicoes.isNotEmpty) 'condicoes': condicoes,
+      if (efeitos.isNotEmpty)
+        'efeitos': efeitos.map((e) => e.toJson()).toList(),
       if (retrato != null) 'retrato': retrato,
+      if (iconeRaca != null) 'iconeRaca': iconeRaca,
       'deslocamentoMetros': deslocamentoMetros,
       'visibilidade': visibilidade.toJson(),
       if (monstroId != null) 'monstroId': monstroId,
@@ -447,6 +526,12 @@ class TokenNoMapa {
         : (monstroJson is Map
             ? Monstro.fromJson(Map<String, dynamic>.from(monstroJson))
             : (monstroId != null ? BancoDeAmeacas.getById(monstroId) : null));
+    final efeitosList = statsOcultos
+        ? const <EfeitoTokenMapa>[]
+        : (json['efeitos'] as List<dynamic>? ?? const [])
+            .whereType<Map>()
+            .map((e) => EfeitoTokenMapa.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
     return TokenNoMapa(
       id: json['id']?.toString() ?? '',
       nome: json['nome']?.toString() ?? 'Combatente',
@@ -470,7 +555,9 @@ class TokenNoMapa {
       condicoes: (json['condicoes'] as List<dynamic>? ?? const [])
           .map((e) => e.toString())
           .toList(),
+      efeitos: efeitosList,
       retrato: json['retrato']?.toString(),
+      iconeRaca: json['iconeRaca']?.toString(),
       deslocamentoMetros: (json['deslocamentoMetros'] as num?)?.toDouble() ?? 9.0,
       visibilidade: json['visibilidade'] is Map
           ? Visibilidade.fromJson(
@@ -509,6 +596,7 @@ class MapaBatalhaMestre {
   final String notas;
   final DateTime criadoEm;
   final Map<Posicao2D, TipoTerreno> terrenos;
+  final Map<Posicao2D, String> perigosCelulas;
   final Map<Posicao2D, int> coresCelulas;
   final Set<Posicao2D> celulasReveladas;
   final List<TokenNoMapa> tokens;
@@ -536,6 +624,7 @@ class MapaBatalhaMestre {
     this.notas = '',
     DateTime? criadoEm,
     this.terrenos = const {},
+    this.perigosCelulas = const {},
     this.coresCelulas = const {},
     this.celulasReveladas = const {},
     this.tokens = const [],
@@ -570,6 +659,7 @@ class MapaBatalhaMestre {
     String? notas,
     DateTime? criadoEm,
     Map<Posicao2D, TipoTerreno>? terrenos,
+    Map<Posicao2D, String>? perigosCelulas,
     Map<Posicao2D, int>? coresCelulas,
     Set<Posicao2D>? celulasReveladas,
     List<TokenNoMapa>? tokens,
@@ -600,6 +690,7 @@ class MapaBatalhaMestre {
       notas: notas ?? this.notas,
       criadoEm: criadoEm ?? this.criadoEm,
       terrenos: terrenos ?? this.terrenos,
+      perigosCelulas: perigosCelulas ?? this.perigosCelulas,
       coresCelulas: coresCelulas ?? this.coresCelulas,
       celulasReveladas: celulasReveladas ?? this.celulasReveladas,
       tokens: tokens ?? this.tokens,
@@ -635,6 +726,10 @@ class MapaBatalhaMestre {
         'terrenos': {
           for (final e in terrenos.entries) _posKey(e.key): e.value.name,
         },
+        if (perigosCelulas.isNotEmpty)
+          'perigosCelulas': {
+            for (final e in perigosCelulas.entries) _posKey(e.key): e.value,
+          },
         if (coresCelulas.isNotEmpty)
           'coresCelulas': {
             for (final e in coresCelulas.entries) _posKey(e.key): e.value,
@@ -659,6 +754,17 @@ class MapaBatalhaMestre {
         final pos = _parsePos(e.key.toString());
         if (pos != null) {
           terrenos[pos] = _enumByName(TipoTerreno.values, e.value, TipoTerreno.normal);
+        }
+      }
+    }
+    final perigosCelulas = <Posicao2D, String>{};
+    final rawPerigos = json['perigosCelulas'];
+    if (rawPerigos is Map) {
+      for (final e in rawPerigos.entries) {
+        final pos = _parsePos(e.key.toString());
+        final cond = e.value?.toString().trim() ?? '';
+        if (pos != null && cond.isNotEmpty) {
+          perigosCelulas[pos] = cond;
         }
       }
     }
@@ -707,6 +813,7 @@ class MapaBatalhaMestre {
       notas: (json['notas'] ?? '').toString(),
       criadoEm: DateTime.tryParse((json['criadoEm'] ?? '').toString()),
       terrenos: terrenos,
+      perigosCelulas: perigosCelulas,
       coresCelulas: coresCelulas,
       celulasReveladas: reveladas,
       tokens: tokensList,
@@ -728,7 +835,7 @@ class MapaBatalhaMestre {
 /// ADR-003 §3.1: Função pura de projeção do Mapa de Batalha (`projectFor`).
 /// Garante que na visão do jogador (ou preview do mestre):
 /// 1. Tokens com `SomenteMestre` ou em células ocultas não aparecem.
-/// 2. Terrenos em células não reveladas não são expostos.
+/// 2. Terrenos e perigos em células não reveladas não são expostos.
 MapaBatalhaMestre projectMapaFor(PapelView papel, MapaBatalhaMestre mapa) {
   if (papel is VisaoMestre) {
     return mapa;
@@ -738,6 +845,13 @@ MapaBatalhaMestre projectMapaFor(PapelView papel, MapaBatalhaMestre mapa) {
   for (final entry in mapa.terrenos.entries) {
     if (mapa.celulasReveladas.contains(entry.key)) {
       terrenosVisiveis[entry.key] = entry.value;
+    }
+  }
+
+  final perigosVisiveis = <Posicao2D, String>{};
+  for (final entry in mapa.perigosCelulas.entries) {
+    if (mapa.celulasReveladas.contains(entry.key)) {
+      perigosVisiveis[entry.key] = entry.value;
     }
   }
 
@@ -760,6 +874,7 @@ MapaBatalhaMestre projectMapaFor(PapelView papel, MapaBatalhaMestre mapa) {
 
   return mapa.copyWith(
     terrenos: terrenosVisiveis,
+    perigosCelulas: perigosVisiveis,
     coresCelulas: coresVisiveis,
     tokens: tokensVisiveis,
   );

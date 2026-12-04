@@ -474,11 +474,17 @@ void main() {
         await tester.pumpAndSettle();
 
         // O card flutuante da Opção A deve aparecer na TelaMesaJogo do Mestre
+        final cardMagiaPendente = find.byKey(
+          const Key('card_magia_lan_pendente_mestre'),
+        );
+        expect(cardMagiaPendente, findsOneWidget);
         expect(
-          find.byKey(const Key('card_magia_lan_pendente_mestre')),
+          find.descendant(
+            of: cardMagiaPendente,
+            matching: find.textContaining('Ezren lançou Bola de Fogo'),
+          ),
           findsOneWidget,
         );
-        expect(find.textContaining('Ezren lançou Bola de Fogo'), findsOneWidget);
         expect(
           find.byKey(const Key('btn_magia_lan_total_todos')),
           findsOneWidget,

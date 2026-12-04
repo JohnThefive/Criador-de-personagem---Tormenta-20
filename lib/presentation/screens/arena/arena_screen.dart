@@ -14,6 +14,7 @@ import '../../../features/ia/data/builders/contexto_tatico_builder.dart';
 import '../../../features/ia/domain/entities/contexto_tatico.dart';
 import '../../controllers/combate_controller/combate_cubit.dart';
 import '../../controllers/combate_controller/combate_state.dart';
+import '../../widgets/ajuda_contextual_widget.dart';
 import '../../widgets/app_safe_scaffold.dart';
 
 import 'widgets/arena_arbitragem_dialog.dart';
@@ -142,6 +143,10 @@ class _ArenaScreenState extends State<ArenaScreen> {
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 actions: [
+                  const BotaoAjudaTela(
+                    chave: ChaveDicaTela.arena,
+                    corIcone: Colors.white,
+                  ),
                   IconButton(
                     icon: const Icon(Icons.refresh),
                     tooltip: 'Reiniciar Arena',
@@ -157,39 +162,48 @@ class _ArenaScreenState extends State<ArenaScreen> {
                 ],
               ),
               body: SafeArea(
-                child: switch (_fase) {
-                  FaseArena.selecaoInimigos => SelecaoInimigosView(
-                    heroi: _clonePersonagem,
-                    selecionados: _inimigosEscolhidos,
-                    onToggleInimigo: (c) => setState(() {
-                      _inimigosEscolhidos.any((x) => x.id == c.id)
-                          ? _inimigosEscolhidos.removeWhere((x) => x.id == c.id)
-                          : _inimigosEscolhidos.add(c);
-                    }),
-                    onAvancar: () =>
-                        setState(() => _fase = FaseArena.rolarIniciativa),
-                  ),
-                  FaseArena.rolarIniciativa => RolarIniciativaView(
-                    heroi: _clonePersonagem,
-                    inimigos: _inimigosEscolhidos,
-                    onIniciarCombate: (totalHeroi, totaisInimigos) =>
-                        _iniciarCombateComIniciativas(
-                          cubit,
-                          totalHeroi,
-                          totaisInimigos,
+                child: Column(
+                  children: [
+                    const MiniBannerDicaWidget(chave: ChaveDicaTela.arena),
+                    Expanded(
+                      child: switch (_fase) {
+                        FaseArena.selecaoInimigos => SelecaoInimigosView(
+                          heroi: _clonePersonagem,
+                          selecionados: _inimigosEscolhidos,
+                          onToggleInimigo: (c) => setState(() {
+                            _inimigosEscolhidos.any((x) => x.id == c.id)
+                                ? _inimigosEscolhidos.removeWhere(
+                                    (x) => x.id == c.id,
+                                  )
+                                : _inimigosEscolhidos.add(c);
+                          }),
+                          onAvancar: () =>
+                              setState(() => _fase = FaseArena.rolarIniciativa),
                         ),
-                  ),
-                  FaseArena.combateAtivo => LayoutBuilder(
-                    builder: (context, constraints) {
-                      final isWide = constraints.maxWidth >= 720;
-                      if (isWide) {
-                        return _buildWideLayout(context, cubit);
-                      } else {
-                        return _buildNarrowLayout(context, cubit);
-                      }
-                    },
-                  ),
-                },
+                        FaseArena.rolarIniciativa => RolarIniciativaView(
+                          heroi: _clonePersonagem,
+                          inimigos: _inimigosEscolhidos,
+                          onIniciarCombate: (totalHeroi, totaisInimigos) =>
+                              _iniciarCombateComIniciativas(
+                                cubit,
+                                totalHeroi,
+                                totaisInimigos,
+                              ),
+                        ),
+                        FaseArena.combateAtivo => LayoutBuilder(
+                          builder: (context, constraints) {
+                            final isWide = constraints.maxWidth >= 720;
+                            if (isWide) {
+                              return _buildWideLayout(context, cubit);
+                            } else {
+                              return _buildNarrowLayout(context, cubit);
+                            }
+                          },
+                        ),
+                      },
+                    ),
+                  ],
+                ),
               ),
             );
           },

@@ -31,6 +31,7 @@ class MestreState {
   // Estado do Editor e Controlador de Mapa de Batalha (RF-M6, RF-M7)
   final FerramentaMapaMestre ferramentaMapa;
   final TipoTerreno pincelTerreno;
+  final String condicaoPerigoPincel;
   final String? tokenSelecionadoParaMoverId;
   final String? heroiSelecionadoParaPosicionarId;
   final Set<Posicao2D> celulasAlcancaveisToken;
@@ -71,6 +72,7 @@ class MestreState {
     this.logsRedeLan = const [],
     this.ferramentaMapa = FerramentaMapaMestre.moverPersonagens,
     this.pincelTerreno = TipoTerreno.obstaculo,
+    this.condicaoPerigoPincel = 'Enredado',
     this.tokenSelecionadoParaMoverId,
     this.heroiSelecionadoParaPosicionarId,
     this.celulasAlcancaveisToken = const {},
@@ -131,6 +133,17 @@ class MestreState {
     return av.mapas.where((m) => m.id == idAlvo).firstOrNull ?? av.mapas.first;
   }
 
+  /// Mapa explicitamente conectado à sessão atual (`sessaoAtual.mapaAtivoId`).
+  /// Retorna `null` se não houver sessão ativa ou se a sessão não tiver mapa vinculado.
+  MapaBatalhaMestre? get mapaConectadoSessao {
+    final av = aventuraAtual;
+    final idMapaSessao = sessaoAtual?.mapaAtivoId;
+    if (av == null || idMapaSessao == null || idMapaSessao.isEmpty) {
+      return null;
+    }
+    return av.mapas.where((m) => m.id == idMapaSessao).firstOrNull;
+  }
+
   /// Retorna o mapa projetado conforme o papel atual (Visão do Mestre vs Ver como Jogador).
   MapaBatalhaMestre? get mapaProjetado {
     final m = mapaAtual;
@@ -153,6 +166,7 @@ class MestreState {
     List<String>? logsRedeLan,
     FerramentaMapaMestre? ferramentaMapa,
     TipoTerreno? pincelTerreno,
+    String? condicaoPerigoPincel,
     String? tokenSelecionadoParaMoverId,
     bool limparTokenSelecionado = false,
     String? heroiSelecionadoParaPosicionarId,
@@ -205,6 +219,7 @@ class MestreState {
       logsRedeLan: logsRedeLan ?? this.logsRedeLan,
       ferramentaMapa: ferramentaMapa ?? this.ferramentaMapa,
       pincelTerreno: pincelTerreno ?? this.pincelTerreno,
+      condicaoPerigoPincel: condicaoPerigoPincel ?? this.condicaoPerigoPincel,
       tokenSelecionadoParaMoverId: limparTokenSelecionado
           ? null
           : (tokenSelecionadoParaMoverId ?? this.tokenSelecionadoParaMoverId),

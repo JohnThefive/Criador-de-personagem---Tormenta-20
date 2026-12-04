@@ -5,6 +5,7 @@ import '../../../domain/entities/mestre/modelos_mestre.dart';
 import '../../../domain/services/sessao_lan/sessao_host_lan_service.dart';
 import '../../controllers/mestre_controller/mestre_cubit.dart';
 import '../../controllers/mestre_controller/mestre_state.dart';
+import '../../widgets/ajuda_contextual_widget.dart';
 import '../../widgets/app_safe_scaffold.dart';
 import '../home/widgets/breakpoints.dart';
 import 'campanha_detalhe_screen.dart';
@@ -122,6 +123,7 @@ class _MestrePainelScreenState extends State<MestrePainelScreen> {
                       ),
                     ),
                     actions: [
+                      const BotaoAjudaTela(chave: ChaveDicaTela.mestre),
                       IconButton(
                         icon: const Icon(Icons.home_outlined),
                         tooltip: 'Voltar para Heróis',
@@ -134,72 +136,86 @@ class _MestrePainelScreenState extends State<MestrePainelScreen> {
                     ],
                   ),
                   body: SafeArea(
-                    child: IndexedStack(
-                      index: _destinoSelecionado,
+                    child: Column(
                       children: [
-                        _ListaCampanhasView(
-                          cubit: _cubit,
-                          onCriarCampanha: () => _abrirCriarCampanha(context),
-                          onAbrirCampanha: (camp) =>
-                              _abrirDetalheCampanha(context, camp),
-                        ),
-                        if (_destinosVisitados.contains(1))
-                          TelaBibliotecaMapas(
-                            key: const ValueKey('tela_biblioteca_mapas'),
-                            cubit: _cubit,
-                            onAbrirMesaJogo: (mapa) {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (detalheCtx) => TelaDetalheMapaMestre(
-                                    cubit: _cubit,
-                                    mapaId: mapa.id,
-                                    onEditar: (mapaAtual) {
-                                      Navigator.of(detalheCtx).push(
-                                        MaterialPageRoute<void>(
-                                          builder: (editCtx) => TelaEditorMapa(
-                                            mapaOriginal: mapaAtual,
-                                            cubit: _cubit,
-                                            onSalvo: () =>
-                                                Navigator.of(editCtx).pop(),
-                                          ),
+                        const MiniBannerDicaWidget(chave: ChaveDicaTela.mestre),
+                        Expanded(
+                          child: IndexedStack(
+                            index: _destinoSelecionado,
+                            children: [
+                              _ListaCampanhasView(
+                                cubit: _cubit,
+                                onCriarCampanha: () =>
+                                    _abrirCriarCampanha(context),
+                                onAbrirCampanha: (camp) =>
+                                    _abrirDetalheCampanha(context, camp),
+                              ),
+                              if (_destinosVisitados.contains(1))
+                                TelaBibliotecaMapas(
+                                  key: const ValueKey('tela_biblioteca_mapas'),
+                                  cubit: _cubit,
+                                  onAbrirMesaJogo: (mapa) {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (detalheCtx) =>
+                                            TelaDetalheMapaMestre(
+                                              cubit: _cubit,
+                                              mapaId: mapa.id,
+                                              onEditar: (mapaAtual) {
+                                                Navigator.of(detalheCtx).push(
+                                                  MaterialPageRoute<void>(
+                                                    builder: (editCtx) =>
+                                                        TelaEditorMapa(
+                                                          mapaOriginal:
+                                                              mapaAtual,
+                                                          cubit: _cubit,
+                                                          onSalvo: () =>
+                                                              Navigator.of(
+                                                                editCtx,
+                                                              ).pop(),
+                                                        ),
+                                                  ),
+                                                );
+                                              },
+                                            ),
+                                      ),
+                                    );
+                                  },
+                                  onAbrirEditorMapa: ({mapaParaEditar}) {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (ctx) => TelaEditorMapa(
+                                          mapaOriginal: mapaParaEditar,
+                                          cubit: _cubit,
+                                          onSalvo: () =>
+                                              Navigator.of(ctx).pop(),
                                         ),
-                                      );
-                                    },
-                                  ),
-                                ),
-                              );
-                            },
-                            onAbrirEditorMapa: ({mapaParaEditar}) {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (ctx) => TelaEditorMapa(
-                                    mapaOriginal: mapaParaEditar,
-                                    cubit: _cubit,
-                                    onSalvo: () => Navigator.of(ctx).pop(),
-                                  ),
-                                ),
-                              );
-                            },
-                          )
-                        else
-                          const SizedBox.shrink(),
-                        if (_destinosVisitados.contains(2))
-                          TelaBestiarioMestre(
-                            key: const ValueKey('tela_bestiario_mestre'),
-                            cubit: _cubit,
-                            autoCarregar:
-                                _destinoSelecionado ==
-                                MestreDestinoDrawer.bestiario.index,
-                          )
-                        else
-                          const SizedBox.shrink(),
-                        if (_destinosVisitados.contains(3))
-                          TelaEscudoNotas(
-                            key: const ValueKey('tela_escudo_notas'),
-                            cubit: _cubit,
-                          )
-                        else
-                          const SizedBox.shrink(),
+                                      ),
+                                    );
+                                  },
+                                )
+                              else
+                                const SizedBox.shrink(),
+                              if (_destinosVisitados.contains(2))
+                                TelaBestiarioMestre(
+                                  key: const ValueKey('tela_bestiario_mestre'),
+                                  cubit: _cubit,
+                                  autoCarregar:
+                                      _destinoSelecionado ==
+                                      MestreDestinoDrawer.bestiario.index,
+                                )
+                              else
+                                const SizedBox.shrink(),
+                              if (_destinosVisitados.contains(3))
+                                TelaEscudoNotas(
+                                  key: const ValueKey('tela_escudo_notas'),
+                                  cubit: _cubit,
+                                )
+                              else
+                                const SizedBox.shrink(),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),

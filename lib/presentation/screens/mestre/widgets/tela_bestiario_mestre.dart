@@ -3,40 +3,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../domain/entities/combate/monstro.dart';
 import '../../../../domain/entities/equipamento/arma.dart';
-import '../../../../domain/entities/mestre/modelos_mestre.dart';
 import '../../../../domain/services/combate_services/dice_roll_service.dart';
 import '../../../../domain/services/data_services/call_ameacas.dart';
-import '../../../../features/ia/application/cubits/agente_cubit.dart';
-import '../../../../features/ia/data/builders/contexto_co_mestre_builder.dart';
-import '../../../../features/ia/data/firebase_agent_gateway.dart';
-import '../../../../features/ia/data/preferencias_ia_repository.dart';
-import '../../../../features/ia/domain/entities/contexto_co_mestre.dart';
-import '../../../../features/ia/domain/entities/proposta_agente.dart';
-import '../../../../features/ia/domain/ports/agent_gateway.dart';
-import '../../../../features/ia/domain/services/co_mestre_service.dart';
-import '../../../../features/ia/presentation/widgets/botao_agente.dart';
-import '../../../../features/ia/presentation/widgets/consentimento_ia_dialog.dart';
-import '../../../../features/ia/presentation/widgets/proposta_encontro_sheet.dart';
+import '../../../../domain/services/mestre_services/bestiario_filtro_service.dart';
 import '../../../controllers/mestre_controller/mestre_cubit.dart';
 import '../../../controllers/mestre_controller/mestre_state.dart';
+import 'filtro_nd_bestiario_sheet.dart';
 
 /// Aba/Tela do Bestiário para o Painel do Mestre e Mesa de Jogo.
-/// Permite buscar e filtrar ameaças por região, papel e texto, inspecionar
-/// a ficha rápida e posicionar instâncias vinculadas no mapa ativo.
+/// Permite buscar e filtrar ameaças por região, papel, ND e texto, ordenar,
+/// inspecionar a ficha rápida e posicionar instâncias vinculadas no mapa ativo.
 class TelaBestiarioMestre extends StatefulWidget {
   final MestreCubit cubit;
   final ValueChanged<Monstro>? onAmeacaAdicionada;
   final bool autoCarregar;
-  final AgentGateway? agentGateway;
-  final PreferenciasIaRepository? preferenciasIa;
 
   const TelaBestiarioMestre({
     super.key,
     required this.cubit,
     this.onAmeacaAdicionada,
     this.autoCarregar = true,
-    this.agentGateway,
-    this.preferenciasIa,
   });
 
   @override
@@ -45,11 +31,12 @@ class TelaBestiarioMestre extends StatefulWidget {
 
 class _TelaBestiarioMestreState extends State<TelaBestiarioMestre> {
   final TextEditingController _buscaController = TextEditingController();
-  final _agenteEncontro = AgenteCubit<SugestaoEncontroCoMestre>();
   String _busca = '';
   PapelMonstro? _papelFiltro;
   String? _regiaoFiltro;
   bool _apenasCustomizadas = false;
+  OrdenacaoBestiario _ordenacao = OrdenacaoBestiario.nomeAZ;
+  FiltroNdBestiario _filtroNd = FiltroNdBestiario.vazio;
   bool _carregando = false;
   String? _carregandoId;
 
@@ -74,97 +61,8 @@ class _TelaBestiarioMestreState extends State<TelaBestiarioMestre> {
 
   @override
   void dispose() {
-    _agenteEncontro.close();
     _buscaController.dispose();
     super.dispose();
-  }
-
-  Future<void> _abrirGeradorEncontro() async {
-    final repo = widget.preferenciasIa ?? PreferenciasIaRepository();
-    final prefs = await repo.carregar();
-    if (!mounted) return;
-    if (!prefs.iaAtivada) {
-      final aceito = await exibirDialogoConsentimentoIa(
-        context,
-        preferencias: repo,
-      );
-      if (!aceito || !mounted) return;
-    }
-
-    final resumoGrupo = ContextoCoMestreBuilder.extrairResumoGrupo(
-      widget.cubit.state,
-    );
-    final gw = widget.agentGateway ?? FirebaseAgentGateway(preferencias: repo);
-    final service = CoMestreService(gw);
-    PedidoEncontroParams? ultimoPedido;
-
-    await PropostaEncontroSheet.exibir(
-      context,
-      agenteCubit: _agenteEncontro,
-      qtdJogadoresInicial: resumoGrupo.qtdJogadores,
-      nivelMedioInicial: resumoGrupo.nivelMedio,
-      resumoGrupo: resumoGrupo.descricao,
-      regioesDisponiveis: BancoDeAmeacas.regioes,
-      regiaoInicial: _regiaoFiltro,
-      onGerar: (params) {
-        ultimoPedido = params;
-        _agenteEncontro.gerar(() {
-          final ctx = ContextoCoMestreBuilder.deEncontro(
-            widget.cubit.state,
-            dificuldade: params.dificuldade,
-            regiaoFiltro: params.regiao,
-            tema: params.tema,
-            qtdJogadoresOverride: params.qtdJogadores,
-            nivelMedioOverride: params.nivelMedio,
-          );
-          return service.gerarEncontro(ctx);
-        });
-      },
-      onAplicar: (sugestao) async {
-        final p = ultimoPedido;
-        if (p != null) {
-          final hashAtual = ContextoCoMestreBuilder.deEncontro(
-            widget.cubit.state,
-            dificuldade: p.dificuldade,
-            regiaoFiltro: p.regiao,
-            tema: p.tema,
-            qtdJogadoresOverride: p.qtdJogadores,
-            nivelMedioOverride: p.nivelMedio,
-          ).calcularStateHash();
-          if (_agenteEncontro.validarParaAplicar(hashAtual) == null) return;
-        }
-
-        int adicionadas = 0;
-        for (final item in sugestao.itens) {
-          final monstro = await BancoDeAmeacas.getByIdAsync(item.ameacaId);
-          if (monstro != null) {
-            widget.cubit.adicionarAmeacaNoMapa(
-              monstro,
-              quantidade: item.quantidade,
-            );
-            widget.onAmeacaAdicionada?.call(monstro);
-            adicionadas += item.quantidade;
-          }
-        }
-        _agenteEncontro.descartar();
-        if (mounted && adicionadas > 0) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                '$adicionadas ameaça(s) do encontro adicionada(s) ao mapa.',
-              ),
-            ),
-          );
-        }
-      },
-      onReportar: () {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(
-            content: Text('Obrigado! Seu reporte sobre o encontro foi registrado.'),
-          ),
-        );
-      },
-    );
   }
 
   Future<void> _carregarIndice() async {
@@ -215,9 +113,7 @@ class _TelaBestiarioMestreState extends State<TelaBestiarioMestre> {
 
     if (monstro == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Não foi possível carregar "${resumo.nome}".'),
-        ),
+        SnackBar(content: Text('Não foi possível carregar "${resumo.nome}".')),
       );
       return;
     }
@@ -288,9 +184,9 @@ class _TelaBestiarioMestreState extends State<TelaBestiarioMestre> {
                                             ),
                                             Text(
                                               'ND ${monstro.nd} • ${monstro.papel.label} • ${monstro.tipoCriatura} (${monstro.tamanho})${monstro.customizado ? " • Customizada" : ""}',
-                                              style: Theme.of(ctx)
-                                                  .textTheme
-                                                  .bodySmall,
+                                              style: Theme.of(
+                                                ctx,
+                                              ).textTheme.bodySmall,
                                             ),
                                           ],
                                         ),
@@ -338,54 +234,54 @@ class _TelaBestiarioMestreState extends State<TelaBestiarioMestre> {
                                   ),
                                   const SizedBox(height: 10),
                                   FichaRapidaMonstroCard(monstro: monstro),
-                                const SizedBox(height: 8),
-                                SwitchListTile(
-                                  dense: true,
-                                  contentPadding: EdgeInsets.zero,
-                                  title: const Text(
-                                    'Visível aos jogadores ao posicionar',
+                                  const SizedBox(height: 8),
+                                  SwitchListTile(
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    title: const Text(
+                                      'Visível aos jogadores ao posicionar',
+                                    ),
+                                    value: visivelParaJogadores,
+                                    onChanged: (v) => setModalState(
+                                      () => visivelParaJogadores = v,
+                                    ),
                                   ),
-                                  value: visivelParaJogadores,
-                                  onChanged: (v) => setModalState(
-                                    () => visivelParaJogadores = v,
-                                  ),
-                                ),
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    const Text('Quantidade no mapa:'),
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        IconButton(
-                                          icon: const Icon(Icons.remove),
-                                          onPressed: quantidade > 1
-                                              ? () => setModalState(
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      const Text('Quantidade no mapa:'),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton(
+                                            icon: const Icon(Icons.remove),
+                                            onPressed: quantidade > 1
+                                                ? () => setModalState(
                                                     () => quantidade--,
                                                   )
-                                              : null,
-                                        ),
-                                        Text(
-                                          '$quantidade',
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 15,
+                                                : null,
                                           ),
-                                        ),
-                                        IconButton(
-                                          icon: const Icon(Icons.add),
-                                          onPressed: quantidade < 8
-                                              ? () => setModalState(
+                                          Text(
+                                            '$quantidade',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 15,
+                                            ),
+                                          ),
+                                          IconButton(
+                                            icon: const Icon(Icons.add),
+                                            onPressed: quantidade < 8
+                                                ? () => setModalState(
                                                     () => quantidade++,
                                                   )
-                                              : null,
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ],
+                                                : null,
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -459,6 +355,27 @@ class _TelaBestiarioMestreState extends State<TelaBestiarioMestre> {
     }
   }
 
+  Future<void> _abrirFiltroNd() async {
+    final novo = await FiltroNdBestiarioSheet.exibir(
+      context,
+      filtroInicial: _filtroNd,
+    );
+    if (novo != null && mounted) {
+      setState(() => _filtroNd = novo);
+    }
+  }
+
+  void _limparTodosFiltros() {
+    _buscaController.clear();
+    setState(() {
+      _busca = '';
+      _papelFiltro = null;
+      _regiaoFiltro = null;
+      _apenasCustomizadas = false;
+      _filtroNd = FiltroNdBestiario.vazio;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return BlocSelector<MestreCubit, MestreState, int>(
@@ -474,7 +391,18 @@ class _TelaBestiarioMestreState extends State<TelaBestiarioMestre> {
         if (_apenasCustomizadas) {
           resumos = resumos.where((r) => r.customizado).toList();
         }
+        resumos = BestiarioFiltroService.aplicar(
+          itens: resumos,
+          filtroNd: _filtroNd,
+          ordenacao: _ordenacao,
+        );
         final regioes = BancoDeAmeacas.regioes;
+        final temFiltrosAtivos =
+            _filtroNd.ativo ||
+            _regiaoFiltro != null ||
+            _papelFiltro != null ||
+            _apenasCustomizadas ||
+            _busca.trim().isNotEmpty;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -511,7 +439,34 @@ class _TelaBestiarioMestreState extends State<TelaBestiarioMestre> {
                           onChanged: (v) => setState(() => _busca = v),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
+                      PopupMenuButton<OrdenacaoBestiario>(
+                        key: const Key('btn_ordenar_bestiario'),
+                        tooltip: 'Ordenar: ${_ordenacao.rotulo}',
+                        initialValue: _ordenacao,
+                        onSelected: (v) => setState(() => _ordenacao = v),
+                        itemBuilder: (_) => OrdenacaoBestiario.values
+                            .map(
+                              (ord) => PopupMenuItem<OrdenacaoBestiario>(
+                                value: ord,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      ord == _ordenacao
+                                          ? Icons.check
+                                          : Icons.sort,
+                                      size: 18,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(ord.rotulo),
+                                  ],
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        icon: const Icon(Icons.sort),
+                      ),
+                      const SizedBox(width: 4),
                       FilledButton.tonalIcon(
                         onPressed: () => _abrirEditorAmeaca(),
                         icon: const Icon(Icons.add, size: 18),
@@ -519,24 +474,23 @@ class _TelaBestiarioMestreState extends State<TelaBestiarioMestre> {
                       ),
                     ],
                   ),
-                  if (widget.cubit.state.papelVisualizacao is VisaoMestre) ...[
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: BotaoAgente(
-                        key: const Key('btn_co_mestre_encontro'),
-                        agente: TipoAgente.coMestre,
-                        rotulo: 'Gerar Encontro',
-                        compacto: true,
-                        onPressed: _abrirGeradorEncontro,
-                      ),
-                    ),
-                  ],
                   const SizedBox(height: 8),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
+                        FilterChip(
+                          key: const Key('btn_filtro_nd_bestiario'),
+                          avatar: const Icon(Icons.tune, size: 16),
+                          label: Text(
+                            _filtroNd.ativo
+                                ? _filtroNd.descricaoCurta
+                                : 'Filtrar ND',
+                          ),
+                          selected: _filtroNd.ativo,
+                          onSelected: (_) => _abrirFiltroNd(),
+                        ),
+                        const SizedBox(width: 8),
                         if (regioes.isNotEmpty) ...[
                           DropdownButtonHideUnderline(
                             child: Container(
@@ -604,6 +558,57 @@ class _TelaBestiarioMestreState extends State<TelaBestiarioMestre> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        key: const Key('txt_contagem_bestiario'),
+                        '${resumos.length} ${resumos.length == 1 ? "ameaça" : "ameaças"} • ${_ordenacao.rotulo}',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      if (_filtroNd.ativo)
+                        InputChip(
+                          key: const Key('chip_ativo_filtro_nd'),
+                          label: Text(_filtroNd.descricaoCurta),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _abrirFiltroNd,
+                          onDeleted: () => setState(
+                            () => _filtroNd = FiltroNdBestiario.vazio,
+                          ),
+                        ),
+                      if (_regiaoFiltro != null)
+                        InputChip(
+                          label: Text(_formatarRegiao(_regiaoFiltro!)),
+                          visualDensity: VisualDensity.compact,
+                          onDeleted: () => setState(() => _regiaoFiltro = null),
+                        ),
+                      if (_papelFiltro != null)
+                        InputChip(
+                          label: Text(_papelFiltro!.label),
+                          visualDensity: VisualDensity.compact,
+                          onDeleted: () => setState(() => _papelFiltro = null),
+                        ),
+                      if (_apenasCustomizadas)
+                        InputChip(
+                          label: const Text('Customizadas'),
+                          visualDensity: VisualDensity.compact,
+                          onDeleted: () =>
+                              setState(() => _apenasCustomizadas = false),
+                        ),
+                      if (temFiltrosAtivos)
+                        ActionChip(
+                          key: const Key('chip_limpar_filtros_bestiario'),
+                          label: const Text('Limpar filtros'),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _limparTodosFiltros,
+                        ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -611,62 +616,63 @@ class _TelaBestiarioMestreState extends State<TelaBestiarioMestre> {
               child: _carregando
                   ? const Center(child: CircularProgressIndicator())
                   : resumos.isEmpty
-                      ? const Center(
-                          child: Padding(
-                            padding: EdgeInsets.all(24),
-                            child: Text(
-                              'Nenhuma ameaça encontrada para os filtros aplicados.',
-                              textAlign: TextAlign.center,
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text(
+                          'Nenhuma ameaça encontrada para os filtros aplicados.',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      itemCount: resumos.length,
+                      itemBuilder: (context, index) {
+                        final r = resumos[index];
+                        final carregandoEste = _carregandoId == r.id;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Card(
+                            margin: EdgeInsets.zero,
+                            child: ListTile(
+                              leading: CircleAvatar(
+                                backgroundColor: colorScheme.primaryContainer,
+                                child: Text(
+                                  r.nd,
+                                  style: TextStyle(
+                                    color: colorScheme.onPrimaryContainer,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ),
+                              title: Text(
+                                r.nome,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              subtitle: Text(
+                                'ND ${r.nd} • ${r.papel.label} • ${r.tipoCriatura}${r.regiao.isNotEmpty ? " • ${_formatarRegiao(r.regiao)}" : ""}${r.customizado ? " • Customizada" : ""}',
+                              ),
+                              trailing: carregandoEste
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.add_circle_outline),
+                              onTap: carregandoEste
+                                  ? null
+                                  : () => _abrirDetalhes(r),
                             ),
                           ),
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                          itemCount: resumos.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 8),
-                          itemBuilder: (context, index) {
-                            final r = resumos[index];
-                            final carregandoEste = _carregandoId == r.id;
-                            return Card(
-                              margin: EdgeInsets.zero,
-                              child: ListTile(
-                                leading: CircleAvatar(
-                                  backgroundColor:
-                                      colorScheme.primaryContainer,
-                                  child: Text(
-                                    r.nd,
-                                    style: TextStyle(
-                                      color: colorScheme.onPrimaryContainer,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ),
-                                title: Text(
-                                  r.nome,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  'ND ${r.nd} • ${r.papel.label} • ${r.tipoCriatura}${r.regiao.isNotEmpty ? " • ${_formatarRegiao(r.regiao)}" : ""}${r.customizado ? " • Customizada" : ""}',
-                                ),
-                                trailing: carregandoEste
-                                    ? const SizedBox(
-                                        width: 20,
-                                        height: 20,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.add_circle_outline),
-                                onTap: carregandoEste
-                                    ? null
-                                    : () => _abrirDetalhes(r),
-                              ),
-                            );
-                          },
-                        ),
+                        );
+                      },
+                    ),
             ),
           ],
         );
@@ -692,8 +698,7 @@ class FichaRapidaMonstroCard extends StatefulWidget {
   });
 
   @override
-  State<FichaRapidaMonstroCard> createState() =>
-      _FichaRapidaMonstroCardState();
+  State<FichaRapidaMonstroCard> createState() => _FichaRapidaMonstroCardState();
 }
 
 class _FichaRapidaMonstroCardState extends State<FichaRapidaMonstroCard> {
@@ -768,9 +773,11 @@ class _FichaRapidaMonstroCardState extends State<FichaRapidaMonstroCard> {
   String _formatarDeslocamentos(Monstro m) {
     if (m.deslocamentos.isEmpty) return '${m.deslocamentoMetros}m';
     final partes = m.deslocamentos.entries
-        .map((e) => e.key.toLowerCase() == 'terrestre'
-            ? '${e.value}m'
-            : '${e.key} ${e.value}m')
+        .map(
+          (e) => e.key.toLowerCase() == 'terrestre'
+              ? '${e.value}m'
+              : '${e.key} ${e.value}m',
+        )
         .toList();
     return partes.join(', ');
   }
@@ -810,8 +817,9 @@ class _FichaRapidaMonstroCardState extends State<FichaRapidaMonstroCard> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final rdTexto = m.rd.entries.map((e) => '${e.key} ${e.value}').join(', ');
-    final subtipoTexto =
-        m.subtipo != null && m.subtipo!.trim().isNotEmpty ? ' (${m.subtipo})' : '';
+    final subtipoTexto = m.subtipo != null && m.subtipo!.trim().isNotEmpty
+        ? ' (${m.subtipo})'
+        : '';
     final atributos = <(String, int?, bool)>[
       ('FOR', m.modForca, m.forcaNula),
       ('DES', m.modDestreza, m.destrezaNula),
@@ -843,9 +851,15 @@ class _FichaRapidaMonstroCardState extends State<FichaRapidaMonstroCard> {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text('PV ${m.pvMax}', style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(
+                'PV ${m.pvMax}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
               if (m.possuiPm)
-                Text('PM ${m.pmMax}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                Text(
+                  'PM ${m.pmMax}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
               Text('Defesa ${m.defesa}'),
               _chipRolavel(
                 context,
@@ -977,8 +991,10 @@ class _FichaRapidaMonstroCardState extends State<FichaRapidaMonstroCard> {
               final ehNulo = attr.$3 || val == null;
               if (ehNulo) {
                 return Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(
@@ -1029,7 +1045,8 @@ class _FichaRapidaMonstroCardState extends State<FichaRapidaMonstroCard> {
             const SizedBox(height: 4),
             Text('RD: $rdTexto', style: theme.textTheme.bodySmall),
           ],
-          if (m.imunidadesEfeitos.isNotEmpty || m.imunidadesDano.isNotEmpty) ...[
+          if (m.imunidadesEfeitos.isNotEmpty ||
+              m.imunidadesDano.isNotEmpty) ...[
             const SizedBox(height: 2),
             Text(
               'Imunidades: ${[...m.imunidadesDano, ...m.imunidadesEfeitos].join(", ")}',
@@ -1069,13 +1086,17 @@ class _FichaRapidaMonstroCardState extends State<FichaRapidaMonstroCard> {
                   onTap: () => _rolarAtaque(a),
                   child: Container(
                     width: double.infinity,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: colorScheme.surface.withValues(alpha: 0.35),
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(
-                        color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+                        color: colorScheme.outlineVariant.withValues(
+                          alpha: 0.7,
+                        ),
                       ),
                     ),
                     child: Row(
@@ -1123,11 +1144,8 @@ class _FichaRapidaMonstroCardState extends State<FichaRapidaMonstroCard> {
                       child: Text(
                         '• ${h.nome} (${h.acao}${h.custoPm > 0 ? ", ${h.custoPm} PM" : ""}${h.possuiRecarga ? ", recarga ${h.recarga}" : ""}$cdTxt): ${h.descricao}',
                         style: theme.textTheme.bodySmall?.copyWith(
-                          decoration:
-                              gasta ? TextDecoration.lineThrough : null,
-                          color: gasta
-                              ? colorScheme.onSurfaceVariant
-                              : null,
+                          decoration: gasta ? TextDecoration.lineThrough : null,
+                          color: gasta ? colorScheme.onSurfaceVariant : null,
                         ),
                       ),
                     ),
@@ -1185,10 +1203,7 @@ class _FichaRapidaMonstroCardState extends State<FichaRapidaMonstroCard> {
               ),
             if (m.tesouro.trim().isNotEmpty) ...[
               const SizedBox(height: 2),
-              Text(
-                'Tesouro: ${m.tesouro}',
-                style: theme.textTheme.bodySmall,
-              ),
+              Text('Tesouro: ${m.tesouro}', style: theme.textTheme.bodySmall),
             ],
             if (m.recursoExtraivel != null) ...[
               const SizedBox(height: 2),
@@ -1213,30 +1228,29 @@ class _AtaqueDraft {
   final AtaqueMonstro? original;
 
   _AtaqueDraft({AtaqueMonstro? base})
-      : original = base,
-        nome = TextEditingController(text: base?.nome ?? 'Golpe'),
-        bonus = TextEditingController(text: '${base?.bonusAtaque ?? 6}'),
-        dano = TextEditingController(text: base?.dano ?? '1d8+3'),
-        alcance = TextEditingController(text: base?.alcance ?? 'Corpo a corpo'),
-        efeito = TextEditingController(text: base?.descricaoEfeito ?? '');
+    : original = base,
+      nome = TextEditingController(text: base?.nome ?? 'Golpe'),
+      bonus = TextEditingController(text: '${base?.bonusAtaque ?? 6}'),
+      dano = TextEditingController(text: base?.dano ?? '1d8+3'),
+      alcance = TextEditingController(text: base?.alcance ?? 'Corpo a corpo'),
+      efeito = TextEditingController(text: base?.descricaoEfeito ?? '');
 
   AtaqueMonstro toAtaque() => AtaqueMonstro(
-        nome: nome.text.trim().isEmpty ? 'Ataque' : nome.text.trim(),
-        bonusAtaque: int.tryParse(bonus.text.trim()) ?? 0,
-        dano: dano.text.trim().isEmpty ? '1d6' : dano.text.trim(),
-        danoExtra: original?.danoExtra,
-        margemAmeaca: original?.margemAmeaca ?? 20,
-        multiplicadorCritico: original?.multiplicadorCritico ?? 2,
-        tipoDano: original?.tipoDano ?? TipoDanoArma.impacto,
-        tipoDanoBruto: original?.tipoDanoBruto,
-        alcance: alcance.text.trim().isEmpty
-            ? 'Corpo a corpo'
-            : alcance.text.trim(),
-        acao: original?.acao ?? 'padrao',
-        custoPm: original?.custoPm ?? 0,
-        descricaoEfeito:
-            efeito.text.trim().isEmpty ? null : efeito.text.trim(),
-      );
+    nome: nome.text.trim().isEmpty ? 'Ataque' : nome.text.trim(),
+    bonusAtaque: int.tryParse(bonus.text.trim()) ?? 0,
+    dano: dano.text.trim().isEmpty ? '1d6' : dano.text.trim(),
+    danoExtra: original?.danoExtra,
+    margemAmeaca: original?.margemAmeaca ?? 20,
+    multiplicadorCritico: original?.multiplicadorCritico ?? 2,
+    tipoDano: original?.tipoDano ?? TipoDanoArma.impacto,
+    tipoDanoBruto: original?.tipoDanoBruto,
+    alcance: alcance.text.trim().isEmpty
+        ? 'Corpo a corpo'
+        : alcance.text.trim(),
+    acao: original?.acao ?? 'padrao',
+    custoPm: original?.custoPm ?? 0,
+    descricaoEfeito: efeito.text.trim().isEmpty ? null : efeito.text.trim(),
+  );
 
   void dispose() {
     nome.dispose();
@@ -1256,22 +1270,22 @@ class _HabilidadeDraft {
   final HabilidadeMonstro? original;
 
   _HabilidadeDraft({HabilidadeMonstro? base})
-      : original = base,
-        nome = TextEditingController(text: base?.nome ?? 'Nova Habilidade'),
-        acao = TextEditingController(text: base?.acao ?? 'passiva'),
-        custoPm = TextEditingController(text: '${base?.custoPm ?? 0}'),
-        recarga = TextEditingController(text: base?.recarga ?? ''),
-        descricao = TextEditingController(text: base?.descricao ?? '');
+    : original = base,
+      nome = TextEditingController(text: base?.nome ?? 'Nova Habilidade'),
+      acao = TextEditingController(text: base?.acao ?? 'passiva'),
+      custoPm = TextEditingController(text: '${base?.custoPm ?? 0}'),
+      recarga = TextEditingController(text: base?.recarga ?? ''),
+      descricao = TextEditingController(text: base?.descricao ?? '');
 
   HabilidadeMonstro toHabilidade() => HabilidadeMonstro(
-        nome: nome.text.trim().isEmpty ? 'Habilidade' : nome.text.trim(),
-        acao: acao.text.trim().isEmpty ? 'passiva' : acao.text.trim(),
-        custoPm: int.tryParse(custoPm.text.trim()) ?? 0,
-        recarga: recarga.text.trim().isEmpty ? null : recarga.text.trim(),
-        cdResistencia: original?.cdResistencia,
-        resistenciaTipo: original?.resistenciaTipo,
-        descricao: descricao.text.trim(),
-      );
+    nome: nome.text.trim().isEmpty ? 'Habilidade' : nome.text.trim(),
+    acao: acao.text.trim().isEmpty ? 'passiva' : acao.text.trim(),
+    custoPm: int.tryParse(custoPm.text.trim()) ?? 0,
+    recarga: recarga.text.trim().isEmpty ? null : recarga.text.trim(),
+    cdResistencia: original?.cdResistencia,
+    resistenciaTipo: original?.resistenciaTipo,
+    descricao: descricao.text.trim(),
+  );
 
   void dispose() {
     nome.dispose();
@@ -1401,8 +1415,9 @@ class _EditorAmeacaSheetState extends State<_EditorAmeacaSheet> {
       nd: _ndCtrl.text.trim().isEmpty ? '1' : _ndCtrl.text.trim(),
       regiao: _regiaoCtrl.text.trim(),
       papel: _papel,
-      tipoCriatura:
-          _tipoCtrl.text.trim().isEmpty ? 'Monstro' : _tipoCtrl.text.trim(),
+      tipoCriatura: _tipoCtrl.text.trim().isEmpty
+          ? 'Monstro'
+          : _tipoCtrl.text.trim(),
       subtipo: b?.subtipo,
       tamanho: _tamanho,
       pvMax: pv,
@@ -1444,12 +1459,12 @@ class _EditorAmeacaSheetState extends State<_EditorAmeacaSheet> {
   }
 
   InputDecoration _dec(BuildContext context, String label) => InputDecoration(
-        labelText: label,
-        filled: true,
-        fillColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-        isDense: true,
-      );
+    labelText: label,
+    filled: true,
+    fillColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+    isDense: true,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -1477,9 +1492,7 @@ class _EditorAmeacaSheetState extends State<_EditorAmeacaSheet> {
                       Expanded(
                         child: Text(
                           titulo,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleMedium
+                          style: Theme.of(context).textTheme.titleMedium
                               ?.copyWith(fontWeight: FontWeight.bold),
                         ),
                       ),

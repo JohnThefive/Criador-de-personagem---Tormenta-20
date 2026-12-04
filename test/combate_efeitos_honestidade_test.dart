@@ -298,9 +298,12 @@ void main() {
       await tester.pumpAndSettle();
 
       // Botão de Rolar Ataque deve estar presente
-      expect(find.byIcon(Icons.casino), findsOneWidget);
+      final btnRolarAtaque = find.byIcon(Icons.casino);
+      expect(btnRolarAtaque, findsOneWidget);
 
-      await tester.tap(find.byIcon(Icons.casino));
+      await tester.ensureVisible(btnRolarAtaque);
+      await tester.pumpAndSettle();
+      await tester.tap(btnRolarAtaque);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 1200));
       await tester.pumpAndSettle();

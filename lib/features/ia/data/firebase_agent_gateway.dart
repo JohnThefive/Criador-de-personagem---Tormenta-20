@@ -61,10 +61,13 @@ class FirebaseAgentGateway implements AgentGateway {
 
     final autenticado = await _garantirAuth();
     if (!autenticado) {
-      throw const ErroAgente(
+      final detalheAuth = FirebaseIaBootstrap.ultimoErroAuth;
+      throw ErroAgente(
         tipo: TipoErroAgente.semRede,
-        mensagemUsuario:
-            'Sem conexão para autenticar com o serviço de IA. Verifique sua internet.',
+        mensagemUsuario: detalheAuth != null && detalheAuth.isNotEmpty
+            ? 'Falha ao autenticar com o serviço de IA ($detalheAuth).'
+            : 'Sem conexão para autenticar com o serviço de IA. Verifique sua internet.',
+        detalheTecnico: detalheAuth,
         tentavelNovamente: true,
       );
     }

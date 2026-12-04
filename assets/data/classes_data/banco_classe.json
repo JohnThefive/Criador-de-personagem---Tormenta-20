@@ -25,6 +25,7 @@
             "INVESTIGACAO",
             "NOBREZA",
             "OFICIO",
+            "OFICIO_ESCRIBA",
             "PERCEPCAO"
         ],
         "tabelaDeProgressao": {
@@ -273,6 +274,7 @@
             "LUTA",
             "MISTICISMO",
             "NOBREZA",
+            "OFICIO_ESCRIBA",
             "PERCEPCAO",
             "PONTARIA",
             "VONTADE"
@@ -748,6 +750,7 @@
             "MISTICISMO",
             "NOBREZA",
             "OFICIO",
+            "OFICIO_ESCRIBA",
             "PERCEPCAO"
         ],
         "caminhosDisponiveis": [],
@@ -1073,6 +1076,7 @@
             "OFICIO_ARMEIRO",
             "OFICIO_COZINHEIRO",
             "OFICIO_ARTESANATO",
+            "OFICIO_ESCRIBA",
             "PILOTAGEM",
             "PERCEPCAO",
             "PONTARIA"

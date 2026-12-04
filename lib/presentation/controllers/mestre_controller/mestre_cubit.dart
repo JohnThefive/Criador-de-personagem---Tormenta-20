@@ -1270,6 +1270,7 @@ class MestreCubit extends Cubit<MestreState> {
     String notas = '',
     bool comecarComTudoOculto = false,
     Map<Posicao2D, TipoTerreno> terrenos = const {},
+    Map<Posicao2D, String> perigosCelulas = const {},
     Map<Posicao2D, int> coresCelulas = const {},
   }) {
     final av = state.aventuraAtual;
@@ -1302,6 +1303,8 @@ class MestreCubit extends Cubit<MestreState> {
           pvAtual: e.pvAtual,
           pvMax: e.pvMax,
           deslocamentoMetros: e.deslocamentoMetros,
+          retrato: e.retrato,
+          iconeRaca: e.iconeRaca,
           visibilidade: const ParaTodos(),
         ),
       );
@@ -1316,6 +1319,13 @@ class MestreCubit extends Cubit<MestreState> {
             e.key.x < l &&
             e.key.y >= 0 &&
             e.key.y < a,
+      ),
+    );
+    final perigosValidos = Map<Posicao2D, String>.fromEntries(
+      perigosCelulas.entries.where(
+        (e) =>
+            terrenosValidos[e.key] == TipoTerreno.perigo &&
+            e.value.trim().isNotEmpty,
       ),
     );
     final coresValidas = Map<Posicao2D, int>.fromEntries(
@@ -1342,6 +1352,7 @@ class MestreCubit extends Cubit<MestreState> {
       corFundoHex: corFundoHex,
       notas: notas.trim(),
       terrenos: terrenosValidos,
+      perigosCelulas: perigosValidos,
       coresCelulas: coresValidas,
       celulasReveladas: reveladas,
       tokens: tokensIniciais,
@@ -1378,6 +1389,21 @@ class MestreCubit extends Cubit<MestreState> {
     );
   }
 
+  void selecionarPincelTerreno(TipoTerreno terreno) {
+    emit(state.copyWith(pincelTerreno: terreno));
+  }
+
+  void selecionarCondicaoPerigoPincel(String condicao) {
+    final limpo = condicao.trim();
+    if (limpo.isEmpty) return;
+    emit(
+      state.copyWith(
+        pincelTerreno: TipoTerreno.perigo,
+        condicaoPerigoPincel: limpo,
+      ),
+    );
+  }
+
   /// RF-M7: Alterna entre a Visão do Mestre e o Preview "Ver como Jogador".
   void alternarVisaoMestreJogador() {
     final novoPapel = state.estaEmPreviewJogador
@@ -1409,6 +1435,8 @@ class MestreCubit extends Cubit<MestreState> {
       pmMax: heroi.pmMax,
       defesa: heroi.defesa,
       deslocamentoMetros: heroi.deslocamentoMetros,
+      retrato: heroi.retrato,
+      iconeRaca: heroi.iconeRaca,
       visibilidade: const ParaTodos(),
     );
 
@@ -1482,14 +1510,19 @@ class MestreCubit extends Cubit<MestreState> {
   }
 
   /// Adiciona uma ou mais instâncias de uma ameaça do Bestiário vinculadas à sua ficha [Monstro].
-  void adicionarAmeacaNoMapa(
+  /// Quando [apenasMapaSessao] é `true`, insere exclusivamente no mapa conectado à sessão ativa
+  /// (`state.mapaConectadoSessao`), retornando `false` caso a sessão não tenha mapa vinculado.
+  bool adicionarAmeacaNoMapa(
     Monstro monstro, {
     Posicao2D? posicao,
     bool ocultoParaJogadores = true,
     int quantidade = 1,
+    bool apenasMapaSessao = false,
   }) {
-    final mapa = state.mapaAtual;
-    if (mapa == null || quantidade <= 0) return;
+    final mapa = apenasMapaSessao
+        ? state.mapaConectadoSessao
+        : state.mapaAtual;
+    if (mapa == null || quantidade <= 0) return false;
 
     final combatenteBase = CombatenteMonstro.doMonstro(monstro);
     final span = monstro.tamanhoQuadrados.clamp(1, mapa.largura);
@@ -1534,6 +1567,7 @@ class MestreCubit extends Cubit<MestreState> {
     _atualizarMapaAtual(
       mapa.copyWith(tokens: [...mapa.tokens, ...novosTokens]),
     );
+    return true;
   }
 
   /// RF-M7: Revela ou oculta um token específico no mapa para os jogadores.
@@ -2409,7 +2443,17 @@ class MestreCubit extends Cubit<MestreState> {
         'destino': {'x': destino.x, 'y': destino.y},
       },
     );
-    _atualizarMapaAtual(aplicacaoMov.novoMapa.copyWith(tokens: novosTokensMov));
+    var mapaMovLan = aplicacaoMov.novoMapa.copyWith(tokens: novosTokensMov);
+    final perigoLan = mapaMovLan.terrenos[destino] == TipoTerreno.perigo
+        ? mapaMovLan.perigosCelulas[destino]
+        : null;
+    if (perigoLan != null && perigoLan.isNotEmpty) {
+      mapaMovLan = _anexarLogCombateMapa(
+        mapaMovLan,
+        '⚠️ ${entradaElenco.nomePersonagem} entrou em Perigo ($perigoLan) — Mestre decide aplicar.',
+      );
+    }
+    _atualizarMapaAtual(mapaMovLan);
     _responderComandoLan(charId, commandId, aceito: true);
   }
 
@@ -2677,14 +2721,27 @@ class MestreCubit extends Cubit<MestreState> {
           mapaBase = aplicacaoMov.novoMapa;
         }
 
+        TokenNoMapa? tokenMovido;
         final novosTokens = mapaBase.tokens.map((t) {
           if (t.id == tokenId) {
-            return t.copyWith(posicao: pos);
+            tokenMovido = t.copyWith(posicao: pos);
+            return tokenMovido!;
           }
           return t;
         }).toList();
 
-        final mapaMovido = mapaBase.copyWith(tokens: novosTokens);
+        var mapaMovido = mapaBase.copyWith(tokens: novosTokens);
+        final perigoDestino = mapaMovido.terrenos[pos] == TipoTerreno.perigo
+            ? mapaMovido.perigosCelulas[pos]
+            : null;
+        if (tokenMovido != null &&
+            perigoDestino != null &&
+            perigoDestino.isNotEmpty) {
+          mapaMovido = _anexarLogCombateMapa(
+            mapaMovido,
+            '⚠️ ${tokenMovido!.nome} entrou em Perigo ($perigoDestino) — Mestre decide aplicar.',
+          );
+        }
         final campanhas = _substituirMapa(mapaMovido);
         if (campanhas == null) return;
         emit(
@@ -2719,13 +2776,24 @@ class MestreCubit extends Cubit<MestreState> {
 
       case FerramentaMapaMestre.pintarTerreno:
         final novosTerrenos = Map<Posicao2D, TipoTerreno>.from(mapa.terrenos);
+        final novosPerigos = Map<Posicao2D, String>.from(mapa.perigosCelulas);
         if (state.pincelTerreno == TipoTerreno.normal ||
-            novosTerrenos[pos] == state.pincelTerreno) {
+            (novosTerrenos[pos] == state.pincelTerreno &&
+                (state.pincelTerreno != TipoTerreno.perigo ||
+                    novosPerigos[pos] == state.condicaoPerigoPincel))) {
           novosTerrenos.remove(pos);
+          novosPerigos.remove(pos);
         } else {
           novosTerrenos[pos] = state.pincelTerreno;
+          if (state.pincelTerreno == TipoTerreno.perigo) {
+            novosPerigos[pos] = state.condicaoPerigoPincel;
+          } else {
+            novosPerigos.remove(pos);
+          }
         }
-        _atualizarMapaAtual(mapa.copyWith(terrenos: novosTerrenos));
+        _atualizarMapaAtual(
+          mapa.copyWith(terrenos: novosTerrenos, perigosCelulas: novosPerigos),
+        );
         break;
 
       case FerramentaMapaMestre.nevoaDeGuerra:
@@ -3073,6 +3141,7 @@ class MestreCubit extends Cubit<MestreState> {
       corFundoHex: mapa.corFundoHex,
       notas: mapa.notas,
       terrenos: Map.from(mapa.terrenos),
+      perigosCelulas: Map.from(mapa.perigosCelulas),
       celulasReveladas: Set.from(mapa.celulasReveladas),
       tokens: List.from(mapa.tokens),
     );
@@ -3107,6 +3176,13 @@ class MestreCubit extends Cubit<MestreState> {
         if (dentroDoGrid(entry.key)) entry.key: entry.value,
     };
 
+    final perigosFiltrados = <Posicao2D, String>{
+      for (final entry in mapaEditado.perigosCelulas.entries)
+        if (dentroDoGrid(entry.key) &&
+            terrenosFiltrados[entry.key] == TipoTerreno.perigo)
+          entry.key: entry.value,
+    };
+
     final reveladasFiltradas = mapaEditado.celulasReveladas
         .where(dentroDoGrid)
         .toSet();
@@ -3117,6 +3193,7 @@ class MestreCubit extends Cubit<MestreState> {
         altura: a,
         tokens: tokensAjustados,
         terrenos: terrenosFiltrados,
+        perigosCelulas: perigosFiltrados,
         celulasReveladas: reveladasFiltradas,
       ),
     );
@@ -3184,6 +3261,79 @@ class MestreCubit extends Cubit<MestreState> {
         return t.copyWith(condicoes: novas);
       }
       return t;
+    }).toList();
+    _atualizarMapaAtual(mapa.copyWith(tokens: novosTokens));
+  }
+
+  /// Adiciona um efeito (buff/debuff/condição com duração opcional) a um token.
+  /// Fica restrito à tela do Mestre (não propagado aos jogadores na LAN).
+  void adicionarEfeitoToken(String tokenId, EfeitoTokenMapa efeito) {
+    final mapa = state.mapaAtual;
+    if (mapa == null) return;
+    final nomeLimpo = efeito.nome.trim();
+    if (nomeLimpo.isEmpty) return;
+    final efeitoNormalizado = efeito.copyWith(nome: nomeLimpo);
+    final novosTokens = mapa.tokens.map((t) {
+      if (t.id != tokenId) return t;
+      return t.copyWith(efeitos: [...t.efeitos, efeitoNormalizado]);
+    }).toList();
+    _atualizarMapaAtual(mapa.copyWith(tokens: novosTokens));
+  }
+
+  /// Alterna se um efeito do token está ativo (conta rodadas) ou inativo (pausado).
+  void alternarAtivacaoEfeitoToken(String tokenId, String efeitoId) {
+    final mapa = state.mapaAtual;
+    if (mapa == null) return;
+    final novosTokens = mapa.tokens.map((t) {
+      if (t.id != tokenId) return t;
+      final novosEfeitos = t.efeitos
+          .map((e) => e.id == efeitoId ? e.copyWith(ativo: !e.ativo) : e)
+          .toList();
+      return t.copyWith(efeitos: novosEfeitos);
+    }).toList();
+    _atualizarMapaAtual(mapa.copyWith(tokens: novosTokens));
+  }
+
+  /// Ajusta a duração em rodadas de um efeito; remove automaticamente se chegar a <= 0.
+  void ajustarRodadasEfeitoToken(String tokenId, String efeitoId, int delta) {
+    final mapa = state.mapaAtual;
+    if (mapa == null) return;
+    final novosTokens = mapa.tokens.map((t) {
+      if (t.id != tokenId) return t;
+      final novosEfeitos = <EfeitoTokenMapa>[];
+      for (final e in t.efeitos) {
+        if (e.id != efeitoId) {
+          novosEfeitos.add(e);
+          continue;
+        }
+        final atual = e.rodadasRestantes;
+        if (atual == null) {
+          if (delta > 0) {
+            novosEfeitos.add(e.copyWith(rodadasRestantes: delta));
+          } else {
+            novosEfeitos.add(e);
+          }
+          continue;
+        }
+        final novoValor = atual + delta;
+        if (novoValor > 0) {
+          novosEfeitos.add(e.copyWith(rodadasRestantes: novoValor));
+        }
+      }
+      return t.copyWith(efeitos: novosEfeitos);
+    }).toList();
+    _atualizarMapaAtual(mapa.copyWith(tokens: novosTokens));
+  }
+
+  /// Remove manualmente um efeito (buff/debuff) de um token.
+  void removerEfeitoToken(String tokenId, String efeitoId) {
+    final mapa = state.mapaAtual;
+    if (mapa == null) return;
+    final novosTokens = mapa.tokens.map((t) {
+      if (t.id != tokenId) return t;
+      return t.copyWith(
+        efeitos: t.efeitos.where((e) => e.id != efeitoId).toList(),
+      );
     }).toList();
     _atualizarMapaAtual(mapa.copyWith(tokens: novosTokens));
   }
@@ -3411,20 +3561,53 @@ class MestreCubit extends Cubit<MestreState> {
     final novaRodada = virouRodada
         ? mapa.rodadaCombate + 1
         : mapa.rodadaCombate;
-    final tokensFinais = virouRodada && mapa.rodadaCombate == 1
-        ? mapa.tokens
-              .map(
-                (t) => _estaSurpreendido(t)
-                    ? t.copyWith(
-                        condicoes: t.condicoes
-                            .where((c) => c.toLowerCase() != 'surpreendido')
-                            .toList(),
-                      )
-                    : t,
-              )
-              .toList()
+    final logsExpirados = <String>[];
+    final tokensFinais = virouRodada
+        ? mapa.tokens.map((t) {
+            var atualizado = t;
+            if (mapa.rodadaCombate == 1 && _estaSurpreendido(atualizado)) {
+              atualizado = atualizado.copyWith(
+                condicoes: atualizado.condicoes
+                    .where((c) => c.toLowerCase() != 'surpreendido')
+                    .toList(),
+              );
+            }
+            if (atualizado.efeitos.isNotEmpty) {
+              final novosEfeitos = <EfeitoTokenMapa>[];
+              var alterouEfeitos = false;
+              for (final ef in atualizado.efeitos) {
+                if (!ef.ativo || ef.rodadasRestantes == null) {
+                  novosEfeitos.add(ef);
+                  continue;
+                }
+                alterouEfeitos = true;
+                final restante = ef.rodadasRestantes! - 1;
+                if (restante > 0) {
+                  novosEfeitos.add(ef.copyWith(rodadasRestantes: restante));
+                } else {
+                  logsExpirados.add(
+                    '⏱️ Efeito "${ef.nome}" expirou e foi removido de ${atualizado.nome}.',
+                  );
+                }
+              }
+              if (alterouEfeitos) {
+                atualizado = atualizado.copyWith(efeitos: novosEfeitos);
+              }
+            }
+            return atualizado;
+          }).toList()
         : mapa.tokens;
     final proxToken = virouRodada ? ordenados.first : ordenados[proxIdx];
+
+    final novoLog = logsExpirados.isEmpty
+        ? mapa.logCombateRecente
+        : [
+            ...mapa.logCombateRecente,
+            ...logsExpirados,
+          ];
+    final logLimitado = novoLog.length > 50
+        ? novoLog.sublist(novoLog.length - 50)
+        : novoLog;
 
     _turnRev++;
     _atualizarMapaAtual(
@@ -3434,6 +3617,7 @@ class MestreCubit extends Cubit<MestreState> {
         tokenTurnoAtualId: proxToken.id,
         acoesPadraoRestantes: 1,
         acoesMovimentoRestantes: 1,
+        logCombateRecente: logLimitado,
       ),
     );
   }

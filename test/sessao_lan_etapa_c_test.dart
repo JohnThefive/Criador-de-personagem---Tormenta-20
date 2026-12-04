@@ -23,6 +23,7 @@ import 'package:t20_creator/presentation/screens/ficha/widgets/mapa_jogador_scre
 import 'package:t20_creator/presentation/screens/mestre/mesa_sessao_screen.dart';
 import 'package:t20_creator/presentation/screens/mestre/mestre_painel_screen.dart';
 import 'package:t20_creator/presentation/screens/mestre/widgets/tela_escudo_notas.dart';
+import 'package:t20_creator/presentation/widgets/token_avatar_widget.dart';
 
 class _RepoMemoria implements IPersonagemRepository {
   @override
@@ -253,7 +254,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Seleciona o próprio token ('V') e toca em uma célula do grid (ex: centro do grid)
-      await tester.tap(find.text('V').first);
+      await tester.tap(find.byType(TokenAvatarWidget).first);
       await tester.pumpAndSettle();
 
       expect(
@@ -437,7 +438,7 @@ void main() {
       );
 
       // Ao tocar no próprio token ('V'), destaca células alcançáveis e mostra alcance em metros
-      await tester.tap(find.text('V').first);
+      await tester.tap(find.byType(TokenAvatarWidget).first);
       await tester.pumpAndSettle();
       expect(find.textContaining('Alcance: 9.0m'), findsOneWidget);
       final customPaintSelecionado = tester.widget<CustomPaint>(
@@ -453,7 +454,10 @@ void main() {
       // 2. Verifica mini-aba "Personagens" no Escudo do Mestre com a ficha completa
       await tester.pumpWidget(
         MaterialApp(
-          home: TelaEscudoNotas(cubit: mestre, abaInicial: 2),
+          home: TelaEscudoNotas(
+            cubit: mestre,
+            abaInicial: TelaEscudoNotas.abaPersonagens,
+          ),
         ),
       );
       await tester.pumpAndSettle();

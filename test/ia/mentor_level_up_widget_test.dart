@@ -160,6 +160,43 @@ void main() {
       },
     );
 
+    testWidgets(
+      'não gera overflow em tablet paisagem com teclado aberto ao digitar no Pedir ao Sábio',
+      (tester) async {
+        tester.view.physicalSize = const Size(1333, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetViewInsets);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SelecaoPoderesScreen(
+              personagem: _personagemArcanistaNv2(),
+              agentGateway: _FakeMentorGateway(),
+              preferenciasIa: _PrefsMemoria(),
+              personagemRepository: _RepoMemoria(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('btn_pedir_ao_sabio')));
+        await tester.pumpAndSettle();
+
+        // Simula teclado aberto ocupando ~400px na parte inferior (como no tablet em paisagem).
+        tester.view.viewInsets = const FakeViewPadding(bottom: 398);
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('campo_objetivo_sabio')),
+          'Maximizar Bola de Fogo',
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     test('proposta vira obsoleta e bloqueia aplicação se o personagem mudou', () async {
       final agente = AgenteCubit<SugestaoBuildLevelUp>();
       addTearDown(agente.close);

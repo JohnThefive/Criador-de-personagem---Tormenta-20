@@ -251,6 +251,16 @@
         "acoesExecutadas": "Fabricar itens comuns de artesanato, reparos em artigos do dia a dia."
     },
     {
+        "key": "OFICIO_ESCRIBA",
+        "label": "Ofício (Escriba)",
+        "atributoChave": "INT",
+        "somenteTreinada": true,
+        "penalidadeArmadura": false,
+        "exigeFerramenta": true,
+        "descricao": "Permite redigir documentos, copiar textos e fabricar pergaminhos mágicos.",
+        "acoesExecutadas": "Fabricar pergaminhos, copiar livros e mapas, redigir documentos formais."
+    },
+    {
         "key": "PERCEPCAO",
         "label": "Percepção",
         "atributoChave": "SAB",

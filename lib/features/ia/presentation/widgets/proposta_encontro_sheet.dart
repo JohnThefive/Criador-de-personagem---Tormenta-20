@@ -20,6 +20,7 @@ class PropostaEncontroSheet extends StatefulWidget {
   final int qtdJogadoresInicial;
   final double nivelMedioInicial;
   final String resumoGrupo;
+  final String? nomeMapaDestino;
   final List<String> regioesDisponiveis;
   final String? regiaoInicial;
   final void Function(PedidoEncontroParams params) onGerar;
@@ -32,6 +33,7 @@ class PropostaEncontroSheet extends StatefulWidget {
     required this.qtdJogadoresInicial,
     required this.nivelMedioInicial,
     required this.resumoGrupo,
+    this.nomeMapaDestino,
     required this.regioesDisponiveis,
     this.regiaoInicial,
     required this.onGerar,
@@ -45,6 +47,7 @@ class PropostaEncontroSheet extends StatefulWidget {
     required int qtdJogadoresInicial,
     required double nivelMedioInicial,
     required String resumoGrupo,
+    String? nomeMapaDestino,
     required List<String> regioesDisponiveis,
     String? regiaoInicial,
     required void Function(PedidoEncontroParams params) onGerar,
@@ -63,6 +66,7 @@ class PropostaEncontroSheet extends StatefulWidget {
         qtdJogadoresInicial: qtdJogadoresInicial,
         nivelMedioInicial: nivelMedioInicial,
         resumoGrupo: resumoGrupo,
+        nomeMapaDestino: nomeMapaDestino,
         regioesDisponiveis: regioesDisponiveis,
         regiaoInicial: regiaoInicial,
         onGerar: onGerar,
@@ -152,6 +156,37 @@ class _PropostaEncontroSheetState extends State<PropostaEncontroSheet> {
                             color: Colors.white60,
                             fontSize: 11.5,
                           ),
+                        ),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            Icon(
+                              widget.nomeMapaDestino != null
+                                  ? Icons.map_outlined
+                                  : Icons.warning_amber_rounded,
+                              size: 12,
+                              color: widget.nomeMapaDestino != null
+                                  ? Colors.greenAccent.shade200
+                                  : Colors.amberAccent,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                widget.nomeMapaDestino != null
+                                    ? 'Mapa da sessão: ${widget.nomeMapaDestino}'
+                                    : 'Nenhum mapa conectado à sessão atual',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: widget.nomeMapaDestino != null
+                                      ? Colors.greenAccent.shade200
+                                      : Colors.amberAccent,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -348,6 +383,7 @@ class _PropostaEncontroSheetState extends State<PropostaEncontroSheet> {
                         AgenteComProposta(:final proposta) => _ResultadoEncontro(
                           proposta: proposta,
                           aplicando: _aplicando,
+                          nomeMapaDestino: widget.nomeMapaDestino,
                           onReportar: widget.onReportar,
                           onAplicar: () async {
                             setState(() => _aplicando = true);
@@ -371,12 +407,14 @@ class _PropostaEncontroSheetState extends State<PropostaEncontroSheet> {
 class _ResultadoEncontro extends StatelessWidget {
   final PropostaAgente<SugestaoEncontroCoMestre> proposta;
   final bool aplicando;
+  final String? nomeMapaDestino;
   final VoidCallback onAplicar;
   final VoidCallback? onReportar;
 
   const _ResultadoEncontro({
     required this.proposta,
     required this.aplicando,
+    this.nomeMapaDestino,
     required this.onAplicar,
     this.onReportar,
   });
@@ -542,6 +580,17 @@ class _ResultadoEncontro extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 12),
+          if (nomeMapaDestino == null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Conecte um mapa à sessão ativa para adicionar estes inimigos.',
+                style: TextStyle(
+                  color: Colors.amber.shade200,
+                  fontSize: 11.5,
+                ),
+              ),
+            ),
           SizedBox(
             height: 44,
             child: FilledButton.icon(
@@ -549,8 +598,12 @@ class _ResultadoEncontro extends StatelessWidget {
               style: FilledButton.styleFrom(
                 backgroundColor: Colors.amber.shade700,
                 foregroundColor: Colors.black,
+                disabledBackgroundColor: Colors.white12,
+                disabledForegroundColor: Colors.white38,
               ),
-              onPressed: aplicando ? null : onAplicar,
+              onPressed: (aplicando || nomeMapaDestino == null)
+                  ? null
+                  : onAplicar,
               icon: aplicando
                   ? const SizedBox(
                       width: 16,
@@ -562,7 +615,13 @@ class _ResultadoEncontro extends StatelessWidget {
                     )
                   : const Icon(Icons.add_location_alt_outlined, size: 18),
               label: Text(
-                aplicando ? 'Adicionando...' : 'Adicionar ao Mapa',
+                aplicando
+                    ? 'Adicionando...'
+                    : nomeMapaDestino != null
+                    ? 'Adicionar em "$nomeMapaDestino"'
+                    : 'Sem mapa conectado à sessão',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             ),

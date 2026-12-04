@@ -317,6 +317,8 @@ class SolicitacaoEntradaSessao extends Equatable {
   final double deslocamentoMetros;
   final Map<String, dynamic>? snapshotPersonagem;
   final String? ipRemoto;
+  final String? retrato;
+  final String? iconeRaca;
 
   const SolicitacaoEntradaSessao({
     required this.codigoSala,
@@ -332,10 +334,14 @@ class SolicitacaoEntradaSessao extends Equatable {
     required this.deslocamentoMetros,
     this.snapshotPersonagem,
     this.ipRemoto,
+    this.retrato,
+    this.iconeRaca,
   });
 
   SolicitacaoEntradaSessao copyWith({
     String? ipRemoto,
+    String? retrato,
+    String? iconeRaca,
   }) {
     return SolicitacaoEntradaSessao(
       codigoSala: codigoSala,
@@ -351,6 +357,8 @@ class SolicitacaoEntradaSessao extends Equatable {
       deslocamentoMetros: deslocamentoMetros,
       snapshotPersonagem: snapshotPersonagem,
       ipRemoto: ipRemoto ?? this.ipRemoto,
+      retrato: retrato ?? this.retrato,
+      iconeRaca: iconeRaca ?? this.iconeRaca,
     );
   }
 
@@ -359,6 +367,7 @@ class SolicitacaoEntradaSessao extends Equatable {
     required String codigoSala,
     required String nomeJogador,
     bool incluirSnapshot = true,
+    String? retratoBase64,
   }) {
     final p = state.personagem;
     final classes = p.classes.isEmpty
@@ -381,6 +390,8 @@ class SolicitacaoEntradaSessao extends Equatable {
       deslocamentoMetros: p.deslocamentoEfetivoMetros.toDouble(),
       snapshotPersonagem:
           incluirSnapshot ? PersonagemStorageService.personagemToMap(p) : null,
+      retrato: retratoBase64,
+      iconeRaca: p.raca?.icone,
     );
   }
 
@@ -404,6 +415,8 @@ class SolicitacaoEntradaSessao extends Equatable {
       statusRevisao: statusRevisao,
       conectadoViaLan: conectadoViaLan,
       ipJogador: ipJogador ?? ipRemoto,
+      retrato: retrato,
+      iconeRaca: iconeRaca,
     );
   }
 
@@ -422,6 +435,8 @@ class SolicitacaoEntradaSessao extends Equatable {
         if (snapshotPersonagem != null)
           'snapshotPersonagem': snapshotPersonagem,
         if (ipRemoto != null) 'ipRemoto': ipRemoto,
+        if (retrato != null) 'retrato': retrato,
+        if (iconeRaca != null) 'iconeRaca': iconeRaca,
       };
 
   factory SolicitacaoEntradaSessao.fromJson(Map<String, dynamic> json) {
@@ -442,6 +457,8 @@ class SolicitacaoEntradaSessao extends Equatable {
           ? Map<String, dynamic>.from(json['snapshotPersonagem'] as Map)
           : null,
       ipRemoto: json['ipRemoto']?.toString(),
+      retrato: json['retrato']?.toString(),
+      iconeRaca: json['iconeRaca']?.toString(),
     );
   }
 
@@ -460,6 +477,8 @@ class SolicitacaoEntradaSessao extends Equatable {
         deslocamentoMetros,
         snapshotPersonagem,
         ipRemoto,
+        retrato,
+        iconeRaca,
       ];
 }
 
@@ -963,6 +982,7 @@ class SnapshotMesa extends Equatable {
   final bool gridVisivel;
   final double opacidadeGrid;
   final Map<Posicao2D, TipoTerreno> terrenos;
+  final Map<Posicao2D, String> perigosCelulas;
   final Map<Posicao2D, int> coresCelulas;
   final Set<Posicao2D> celulasReveladas;
   final List<TokenNoMapa> tokensVisiveis;
@@ -986,6 +1006,7 @@ class SnapshotMesa extends Equatable {
     this.gridVisivel = true,
     this.opacidadeGrid = 0.35,
     this.terrenos = const {},
+    this.perigosCelulas = const {},
     this.coresCelulas = const {},
     this.celulasReveladas = const {},
     this.tokensVisiveis = const [],
@@ -995,7 +1016,7 @@ class SnapshotMesa extends Equatable {
 
   /// Constrói a visão segura para jogadores a partir de um [MapaBatalhaMestre].
   /// Aplica [projectMapaFor] com [VisaoMestreComoJogador] para jamais vazar
-  /// terrenos, tokens ou áreas de efeito em células sob Névoa de Guerra pela rede,
+  /// terrenos, perigos, tokens ou áreas de efeito em células sob Névoa de Guerra pela rede,
   /// e mascara PV/PM/Defesa exatos de tokens não-heróis (`ehHeroi == false`) em
   /// um estado qualitativo público ([EstadoSaudePublico]).
   factory SnapshotMesa.sanitizadoDeMapa(
@@ -1025,6 +1046,8 @@ class SnapshotMesa extends Equatable {
                 deslocamentoMetros: t.deslocamentoMetros,
                 tamanhoQuadrados: t.tamanhoQuadrados,
                 condicoes: t.condicoes,
+                retrato: t.retrato,
+                iconeRaca: t.iconeRaca,
                 visibilidade: t.visibilidade,
                 iniciativa: t.iniciativa,
                 statsOcultos: true,
@@ -1045,6 +1068,8 @@ class SnapshotMesa extends Equatable {
               deslocamentoMetros: t.deslocamentoMetros,
               tamanhoQuadrados: t.tamanhoQuadrados,
               condicoes: t.condicoes,
+              retrato: t.retrato,
+              iconeRaca: t.iconeRaca,
               visibilidade: t.visibilidade,
               iniciativa: t.iniciativa,
               statsOcultos: false,
@@ -1086,6 +1111,7 @@ class SnapshotMesa extends Equatable {
       gridVisivel: mapaProjetado.gridVisivel,
       opacidadeGrid: mapaProjetado.opacidadeGrid,
       terrenos: Map<Posicao2D, TipoTerreno>.from(mapaProjetado.terrenos),
+      perigosCelulas: Map<Posicao2D, String>.from(mapaProjetado.perigosCelulas),
       coresCelulas: Map<Posicao2D, int>.from(mapaProjetado.coresCelulas),
       celulasReveladas: Set<Posicao2D>.from(mapaProjetado.celulasReveladas),
       tokensVisiveis: tokensSeguros,
@@ -1125,6 +1151,16 @@ class SnapshotMesa extends Equatable {
               },
             )
             .toList(growable: false),
+        if (perigosCelulas.isNotEmpty)
+          'perigosCelulas': perigosCelulas.entries
+              .map(
+                (e) => {
+                  'x': e.key.x,
+                  'y': e.key.y,
+                  'condicao': e.value,
+                },
+              )
+              .toList(growable: false),
         if (coresCelulas.isNotEmpty)
           'coresCelulas': coresCelulas.entries
               .map((e) => {'x': e.key.x, 'y': e.key.y, 'cor': e.value})
@@ -1144,6 +1180,7 @@ class SnapshotMesa extends Equatable {
 
   factory SnapshotMesa.fromJson(Map<String, dynamic> json) {
     final terrenosRaw = json['terrenos'] as List<dynamic>? ?? const [];
+    final perigosRaw = json['perigosCelulas'] as List<dynamic>? ?? const [];
     final coresRaw = json['coresCelulas'] as List<dynamic>? ?? const [];
     final reveladasRaw = json['celulasReveladas'] as List<dynamic>? ?? const [];
     final tokensRaw = json['tokensVisiveis'] as List<dynamic>? ?? const [];
@@ -1164,6 +1201,16 @@ class SnapshotMesa extends Equatable {
       );
       if (tipo != TipoTerreno.normal) {
         mapaTerrenos[Posicao2D(x, y)] = tipo;
+      }
+    }
+
+    final mapaPerigos = <Posicao2D, String>{};
+    for (final item in perigosRaw.whereType<Map>()) {
+      final x = (item['x'] as num?)?.toInt();
+      final y = (item['y'] as num?)?.toInt();
+      final cond = item['condicao']?.toString().trim() ?? '';
+      if (x != null && y != null && cond.isNotEmpty) {
+        mapaPerigos[Posicao2D(x, y)] = cond;
       }
     }
 
@@ -1209,6 +1256,7 @@ class SnapshotMesa extends Equatable {
       gridVisivel: json['gridVisivel'] != false,
       opacidadeGrid: (json['opacidadeGrid'] as num?)?.toDouble() ?? 0.35,
       terrenos: mapaTerrenos,
+      perigosCelulas: mapaPerigos,
       coresCelulas: mapaCores,
       celulasReveladas: reveladasRaw
           .whereType<Map>()
@@ -1254,6 +1302,7 @@ class SnapshotMesa extends Equatable {
         gridVisivel,
         opacidadeGrid,
         terrenos,
+        perigosCelulas,
         coresCelulas,
         celulasReveladas,
         tokensVisiveis,

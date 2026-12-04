@@ -2,7 +2,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../domain/entities/combate/grid_tatico.dart';
+import '../../../../domain/entities/mestre/catalogo_condicoes_escudo_t20.dart';
 import '../../../../domain/entities/mestre/modelos_mestre.dart';
+import '../../../../domain/services/mestre_services/historico_editor_mapa.dart';
 import '../../../controllers/mestre_controller/mestre_cubit.dart';
 import '../../../widgets/app_safe_scaffold.dart';
 import '../theme/mestre_theme.dart';
@@ -43,6 +45,7 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
   late TabController _tabController;
   late TextEditingController _nomeController;
   late TextEditingController _notasController;
+  final HistoricoEditorMapa _historico = HistoricoEditorMapa(limiteMaximo: 50);
 
   late int _largura;
   late int _altura;
@@ -56,13 +59,17 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
   late String _corFundoHex;
   late bool _comecarComTudoOculto;
   late Map<Posicao2D, TipoTerreno> _terrenos;
+  late Map<Posicao2D, String> _perigosCelulas;
   late Map<Posicao2D, int> _coresCelulas;
   bool _modoGrupo = false;
   bool _modoNavegar = false;
   Posicao2D? _inicioGrupo;
   Posicao2D? _ultimaCelulaArrastada;
+  SnapshotEditorMapa? _snapshotAntesDoGesto;
+  bool _gestoAlterouEstado = false;
   bool _pintandoCor = false;
   TipoTerreno _terrenoPincel = TipoTerreno.obstaculo;
+  String _condicaoPerigoPincel = 'Enredado';
   int? _corPincel = 0xFF0EA5E9;
   bool _houveAlteracoes = false;
   bool _imagemGrandeAlerta = false;
@@ -85,6 +92,7 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
     _corFundoHex = m?.corFundoHex ?? '#1E1E24';
     _comecarComTudoOculto = m != null ? m.celulasReveladas.isEmpty : false;
     _terrenos = Map<Posicao2D, TipoTerreno>.from(m?.terrenos ?? const {});
+    _perigosCelulas = Map<Posicao2D, String>.from(m?.perigosCelulas ?? const {});
     _coresCelulas = Map<Posicao2D, int>.from(m?.coresCelulas ?? const {});
 
     _nomeController = TextEditingController(text: m?.nome ?? 'Novo Mapa Tático');
@@ -97,6 +105,85 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
     _nomeController.dispose();
     _notasController.dispose();
     super.dispose();
+  }
+
+  SnapshotEditorMapa _criarSnapshot() {
+    return SnapshotEditorMapa(
+      largura: _largura,
+      altura: _altura,
+      opacidadeGrid: _opacidadeGrid,
+      presetFundo: _presetFundo,
+      imagemCaminhoLocal: _imagemCaminhoLocal,
+      ajusteOffsetX: _ajusteOffsetX,
+      ajusteOffsetY: _ajusteOffsetY,
+      ajusteEscala: _ajusteEscala,
+      ajusteRotacaoGraus: _ajusteRotacaoGraus,
+      corFundoHex: _corFundoHex,
+      comecarComTudoOculto: _comecarComTudoOculto,
+      terrenos: Map<Posicao2D, TipoTerreno>.from(_terrenos),
+      perigosCelulas: Map<Posicao2D, String>.from(_perigosCelulas),
+      coresCelulas: Map<Posicao2D, int>.from(_coresCelulas),
+    );
+  }
+
+  void _restaurarSnapshot(SnapshotEditorMapa snap) {
+    setState(() {
+      _largura = snap.largura;
+      _altura = snap.altura;
+      _opacidadeGrid = snap.opacidadeGrid;
+      _presetFundo = snap.presetFundo;
+      _imagemCaminhoLocal = snap.imagemCaminhoLocal;
+      _ajusteOffsetX = snap.ajusteOffsetX;
+      _ajusteOffsetY = snap.ajusteOffsetY;
+      _ajusteEscala = snap.ajusteEscala;
+      _ajusteRotacaoGraus = snap.ajusteRotacaoGraus;
+      _corFundoHex = snap.corFundoHex;
+      _comecarComTudoOculto = snap.comecarComTudoOculto;
+      _terrenos = Map<Posicao2D, TipoTerreno>.from(snap.terrenos);
+      _perigosCelulas = Map<Posicao2D, String>.from(snap.perigosCelulas);
+      _coresCelulas = Map<Posicao2D, int>.from(snap.coresCelulas);
+      _inicioGrupo = null;
+      _houveAlteracoes = true;
+    });
+  }
+
+  /// Executa uma mutação pontual registrando o snapshot anterior no histórico de undo.
+  void _executarAcaoEditavel(VoidCallback mutacao) {
+    final anterior = _criarSnapshot();
+    _historico.registrar(anterior);
+    setState(() {
+      mutacao();
+      _houveAlteracoes = true;
+    });
+  }
+
+  /// Agrupa gestos contínuos (pintura por arrasto ou sliders) em uma única entrada de undo.
+  void _iniciarGestoEditavel() {
+    _snapshotAntesDoGesto = _criarSnapshot();
+    _gestoAlterouEstado = false;
+  }
+
+  void _finalizarGestoEditavel() {
+    final snap = _snapshotAntesDoGesto;
+    if (snap != null && _gestoAlterouEstado) {
+      setState(() => _historico.registrar(snap));
+    }
+    _snapshotAntesDoGesto = null;
+    _gestoAlterouEstado = false;
+  }
+
+  void _desfazer() {
+    final anterior = _historico.desfazer(_criarSnapshot());
+    if (anterior != null) {
+      _restaurarSnapshot(anterior);
+    }
+  }
+
+  void _refazer() {
+    final proximo = _historico.refazer(_criarSnapshot());
+    if (proximo != null) {
+      _restaurarSnapshot(proximo);
+    }
   }
 
   void _marcarAlteracao() {
@@ -115,8 +202,14 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
     } else {
       if (_terrenoPincel == TipoTerreno.normal) {
         _terrenos.remove(pos);
+        _perigosCelulas.remove(pos);
       } else {
         _terrenos[pos] = _terrenoPincel;
+        if (_terrenoPincel == TipoTerreno.perigo) {
+          _perigosCelulas[pos] = _condicaoPerigoPincel;
+        } else {
+          _perigosCelulas.remove(pos);
+        }
       }
     }
   }
@@ -124,8 +217,10 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
   void _aoArrastarCelulaCanvas(Posicao2D pos) {
     if (_ultimaCelulaArrastada == pos) return;
     _ultimaCelulaArrastada = pos;
+    _gestoAlterouEstado = true;
     setState(() {
       _terrenos = Map<Posicao2D, TipoTerreno>.from(_terrenos);
+      _perigosCelulas = Map<Posicao2D, String>.from(_perigosCelulas);
       _coresCelulas = Map<Posicao2D, int>.from(_coresCelulas);
       _aplicarPincelNaCelula(pos);
       _houveAlteracoes = true;
@@ -133,27 +228,30 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
   }
 
   void _aoTocarCelulaCanvas(Posicao2D pos) {
-    setState(() {
-      if (!_modoGrupo) {
+    if (!_modoGrupo) {
+      _executarAcaoEditavel(() {
         _terrenos = Map<Posicao2D, TipoTerreno>.from(_terrenos);
+        _perigosCelulas = Map<Posicao2D, String>.from(_perigosCelulas);
         _coresCelulas = Map<Posicao2D, int>.from(_coresCelulas);
         _aplicarPincelNaCelula(pos);
-        _houveAlteracoes = true;
-        return;
-      }
+      });
+      return;
+    }
 
-      final inicio = _inicioGrupo;
-      if (inicio == null) {
-        _inicioGrupo = pos;
-        return;
-      }
+    final inicio = _inicioGrupo;
+    if (inicio == null) {
+      setState(() => _inicioGrupo = pos);
+      return;
+    }
 
-      final minX = inicio.x < pos.x ? inicio.x : pos.x;
-      final maxX = inicio.x > pos.x ? inicio.x : pos.x;
-      final minY = inicio.y < pos.y ? inicio.y : pos.y;
-      final maxY = inicio.y > pos.y ? inicio.y : pos.y;
+    final minX = inicio.x < pos.x ? inicio.x : pos.x;
+    final maxX = inicio.x > pos.x ? inicio.x : pos.x;
+    final minY = inicio.y < pos.y ? inicio.y : pos.y;
+    final maxY = inicio.y > pos.y ? inicio.y : pos.y;
 
+    _executarAcaoEditavel(() {
       _terrenos = Map<Posicao2D, TipoTerreno>.from(_terrenos);
+      _perigosCelulas = Map<Posicao2D, String>.from(_perigosCelulas);
       _coresCelulas = Map<Posicao2D, int>.from(_coresCelulas);
       for (int y = minY; y <= maxY; y++) {
         for (int x = minX; x <= maxX; x++) {
@@ -161,7 +259,6 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
         }
       }
       _inicioGrupo = null;
-      _houveAlteracoes = true;
     });
   }
 
@@ -178,6 +275,11 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
             e.key.x < _largura &&
             e.key.y >= 0 &&
             e.key.y < _altura,
+      ),
+    );
+    final perigosAjustados = Map<Posicao2D, String>.fromEntries(
+      _perigosCelulas.entries.where(
+        (e) => terrenosAjustados[e.key] == TipoTerreno.perigo,
       ),
     );
     final coresAjustadas = Map<Posicao2D, int>.fromEntries(
@@ -236,6 +338,7 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
         celulasReveladas: celulasReveladas,
         tokens: tokensAjustados,
         terrenos: terrenosAjustados,
+        perigosCelulas: perigosAjustados,
         coresCelulas: coresAjustadas,
       );
       widget.cubit.salvarConfiguracoesMapaCompleto(mapaEditado);
@@ -256,6 +359,7 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
         notas: _notasController.text.trim(),
         comecarComTudoOculto: _comecarComTudoOculto,
         terrenos: terrenosAjustados,
+        perigosCelulas: perigosAjustados,
         coresCelulas: coresAjustadas,
       );
     }
@@ -319,6 +423,18 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
             style: const TextStyle(fontFamily: 'serif', fontSize: 16, fontWeight: FontWeight.bold),
           ),
           actions: [
+            IconButton(
+              key: const Key('btn_editor_undo'),
+              tooltip: 'Desfazer',
+              icon: const Icon(Icons.undo),
+              onPressed: _historico.podeDesfazer ? _desfazer : null,
+            ),
+            IconButton(
+              key: const Key('btn_editor_redo'),
+              tooltip: 'Refazer',
+              icon: const Icon(Icons.redo),
+              onPressed: _historico.podeRefazer ? _refazer : null,
+            ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               child: FilledButton.icon(
@@ -420,6 +536,7 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
                             onPointerDown: (!_modoNavegar && !_modoGrupo)
                                 ? (e) {
                                     _ultimaCelulaArrastada = null;
+                                    _iniciarGestoEditavel();
                                     _aoArrastarCelulaCanvas(
                                       posFromLocal(e.localPosition),
                                     );
@@ -431,7 +548,16 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
                                   )
                                 : null,
                             onPointerUp: (!_modoNavegar && !_modoGrupo)
-                                ? (_) => _ultimaCelulaArrastada = null
+                                ? (_) {
+                                    _ultimaCelulaArrastada = null;
+                                    _finalizarGestoEditavel();
+                                  }
+                                : null,
+                            onPointerCancel: (!_modoNavegar && !_modoGrupo)
+                                ? (_) {
+                                    _ultimaCelulaArrastada = null;
+                                    _finalizarGestoEditavel();
+                                  }
                                 : null,
                             child: GestureDetector(
                               key: const Key('canvas_editor_mapa'),
@@ -442,47 +568,44 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
                                     )
                                   : null,
                               child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                // Imagem de fundo ajustável
-                                if (_imagemCaminhoLocal != null)
-                                  Positioned.fill(
-                                    child: ClipRect(
-                                      child: RepaintBoundary(
-                                        child: Transform.translate(
-                                          offset: Offset(
-                                            _ajusteOffsetX,
-                                            _ajusteOffsetY,
-                                          ),
-                                          child: Transform.rotate(
-                                            angle:
-                                                _ajusteRotacaoGraus *
-                                                (3.1415926535 / 180),
-                                            child: Transform.scale(
-                                              scale: _ajusteEscala,
-                                              child: _construirImagemFundo(),
+                                fit: StackFit.expand,
+                                children: [
+                                  if (_imagemCaminhoLocal != null)
+                                    Positioned.fill(
+                                      child: ClipRect(
+                                        child: RepaintBoundary(
+                                          child: Transform.translate(
+                                            offset: Offset(
+                                              _ajusteOffsetX,
+                                              _ajusteOffsetY,
+                                            ),
+                                            child: Transform.rotate(
+                                              angle:
+                                                  _ajusteRotacaoGraus *
+                                                  (3.1415926535 / 180),
+                                              child: Transform.scale(
+                                                scale: _ajusteEscala,
+                                                child: _construirImagemFundo(),
+                                              ),
                                             ),
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ),
-
-                                // Blocos (Cores + Terrenos) e Grid Tático
-                                Positioned.fill(
-                                  child: RepaintBoundary(
-                                    child: CustomPaint(
-                                      painter: _GridEditorPainter(
-                                        largura: _largura,
-                                        altura: _altura,
-                                        opacidade: _opacidadeGrid,
-                                        terrenos: _terrenos,
-                                        coresCelulas: _coresCelulas,
-                                        inicioGrupo: _inicioGrupo,
+                                  Positioned.fill(
+                                    child: RepaintBoundary(
+                                      child: CustomPaint(
+                                        painter: _GridEditorPainter(
+                                          largura: _largura,
+                                          altura: _altura,
+                                          opacidade: _opacidadeGrid,
+                                          terrenos: _terrenos,
+                                          coresCelulas: _coresCelulas,
+                                          inicioGrupo: _inicioGrupo,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
                                 ],
                               ),
                             ),
@@ -712,6 +835,17 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
               }),
             ),
             ChoiceChip(
+              key: const Key('chip_editor_terreno_perigo'),
+              label: const Text('Perigo (⚠)', style: TextStyle(fontSize: 11)),
+              selected: !_pintandoCor && _terrenoPincel == TipoTerreno.perigo,
+              selectedColor: Colors.redAccent,
+              visualDensity: VisualDensity.compact,
+              onSelected: (_) => setState(() {
+                _pintandoCor = false;
+                _terrenoPincel = TipoTerreno.perigo;
+              }),
+            ),
+            ChoiceChip(
               key: const Key('chip_editor_terreno_normal'),
               label: const Text('Normal (limpar)', style: TextStyle(fontSize: 11)),
               selected: !_pintandoCor && _terrenoPincel == TipoTerreno.normal,
@@ -724,6 +858,50 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
             ),
           ],
         ),
+        if (!_pintandoCor && _terrenoPincel == TipoTerreno.perigo) ...[
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            key: const Key('dropdown_editor_condicao_perigo'),
+            initialValue: CatalogoCondicoesEscudoT20.todas
+                    .any((c) => c.nome == _condicaoPerigoPincel)
+                ? _condicaoPerigoPincel
+                : CatalogoCondicoesEscudoT20.todas.first.nome,
+            isExpanded: true,
+            dropdownColor: MestreCores.escuroSurface,
+            style: const TextStyle(
+              color: MestreCores.escuroOnSurface,
+              fontSize: 12,
+            ),
+            decoration: const InputDecoration(
+              isDense: true,
+              labelText: 'Condição do Perigo (Escudo T20)',
+              border: OutlineInputBorder(),
+            ),
+            items: CatalogoCondicoesEscudoT20.todas
+                .map(
+                  (c) => DropdownMenuItem<String>(
+                    value: c.nome,
+                    child: Text(c.nome, overflow: TextOverflow.ellipsis),
+                  ),
+                )
+                .toList(),
+            onChanged: (val) {
+              if (val == null) return;
+              setState(() => _condicaoPerigoPincel = val);
+            },
+          ),
+          if (CatalogoCondicoesEscudoT20.porNome(_condicaoPerigoPincel) !=
+              null) ...[
+            const SizedBox(height: 4),
+            Text(
+              CatalogoCondicoesEscudoT20.porNome(_condicaoPerigoPincel)!.descricao,
+              style: const TextStyle(
+                color: MestreCores.escuroOnSurfaceVariant,
+                fontSize: 10.5,
+              ),
+            ),
+          ],
+        ],
         const SizedBox(height: 12),
 
         const Text(
@@ -783,19 +961,17 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
     );
   }
 
-  // ABA 2: GRID
+  // ABA 3: GRID
   Widget _buildAbaGrid() {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         // Steppers Largura e Altura (Máx 30x30)
         _buildStepperLinha('Colunas (Largura)', _largura, (v) {
-          setState(() => _largura = v.clamp(4, 30));
-          _marcarAlteracao();
+          _executarAcaoEditavel(() => _largura = v.clamp(4, 30));
         }),
         _buildStepperLinha('Linhas (Altura)', _altura, (v) {
-          setState(() => _altura = v.clamp(4, 30));
-          _marcarAlteracao();
+          _executarAcaoEditavel(() => _altura = v.clamp(4, 30));
         }),
 
         const SizedBox(height: 10),
@@ -818,10 +994,13 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
           min: 0.1,
           max: 1.0,
           activeColor: MestreCores.escuroOuro,
+          onChangeStart: (_) => _iniciarGestoEditavel(),
           onChanged: (v) {
+            _gestoAlterouEstado = true;
             setState(() => _opacidadeGrid = v);
             _marcarAlteracao();
           },
+          onChangeEnd: (_) => _finalizarGestoEditavel(),
         ),
       ],
     );
@@ -856,7 +1035,7 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
     );
   }
 
-  // ABA 2: IMAGEM
+  // ABA 4: IMAGEM
   Widget _buildAbaImagem() {
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -916,11 +1095,10 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
               selected: sel,
               selectedColor: MestreCores.escuroOuro,
               onSelected: (_) {
-                setState(() {
+                _executarAcaoEditavel(() {
                   _presetFundo = preset;
                   _imagemCaminhoLocal = null;
                 });
-                _marcarAlteracao();
               },
             );
           }).toList(),
@@ -944,10 +1122,13 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
             min: 0.5,
             max: 2.5,
             activeColor: MestreCores.escuroOuro,
+            onChangeStart: (_) => _iniciarGestoEditavel(),
             onChanged: (v) {
+              _gestoAlterouEstado = true;
               setState(() => _ajusteEscala = v);
               _marcarAlteracao();
             },
+            onChangeEnd: (_) => _finalizarGestoEditavel(),
           ),
           // Rotação
           Row(
@@ -962,18 +1143,20 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
             min: -180.0,
             max: 180.0,
             activeColor: MestreCores.escuroOuro,
+            onChangeStart: (_) => _iniciarGestoEditavel(),
             onChanged: (v) {
+              _gestoAlterouEstado = true;
               setState(() => _ajusteRotacaoGraus = v);
               _marcarAlteracao();
             },
+            onChangeEnd: (_) => _finalizarGestoEditavel(),
           ),
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(foregroundColor: MestreCores.statusAlertaEscuro),
             icon: const Icon(Icons.delete_outline, size: 16),
             label: const Text('Remover Imagem de Fundo'),
             onPressed: () {
-              setState(() => _imagemCaminhoLocal = null);
-              _marcarAlteracao();
+              _executarAcaoEditavel(() => _imagemCaminhoLocal = null);
             },
           ),
         ],
@@ -989,12 +1172,11 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
       if (picked != null) {
         final length = await picked.length();
         if (!mounted) return;
-        setState(() {
+        _executarAcaoEditavel(() {
           _imagemCaminhoLocal = picked.path;
           _presetFundo = PresetFundoMapa.imagemCustomizada;
           _imagemGrandeAlerta = length > 5 * 1024 * 1024;
         });
-        _marcarAlteracao();
       }
     } catch (_) {
       if (!mounted) return;
@@ -1009,7 +1191,7 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
     }
   }
 
-  // ABA 3: OPÇÕES
+  // ABA 5: OPÇÕES
   Widget _buildAbaOpcoes() {
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -1033,8 +1215,7 @@ class _TelaEditorMapaState extends State<TelaEditorMapa> with SingleTickerProvid
           value: _comecarComTudoOculto,
           activeThumbColor: MestreCores.escuroOuro,
           onChanged: (val) {
-            setState(() => _comecarComTudoOculto = val);
-            _marcarAlteracao();
+            _executarAcaoEditavel(() => _comecarComTudoOculto = val);
           },
         ),
         const SizedBox(height: 14),
@@ -1107,6 +1288,13 @@ class _GridEditorPainter extends CustomPainter {
         ..color = Colors.amberAccent.withValues(alpha: 0.9)
         ..strokeWidth = 1.3
         ..style = PaintingStyle.stroke;
+      final perigoFill = Paint()
+        ..color = const Color(0xFFDC2626).withValues(alpha: 0.36);
+      final perigoMark = Paint()
+        ..color = Colors.amberAccent.withValues(alpha: 0.95)
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
 
       for (final entry in terrenos.entries) {
         final p = entry.key;
@@ -1135,6 +1323,19 @@ class _GridEditorPainter extends CustomPainter {
             ..lineTo(topRight.dx, topRight.dy + iconSize)
             ..close();
           canvas.drawPath(path, difMark);
+        } else if (entry.value == TipoTerreno.perigo) {
+          canvas.drawRect(rect, perigoFill);
+          final cx = rect.center.dx;
+          final topY = rect.top + minDim * 0.24;
+          final midY = rect.top + minDim * 0.58;
+          final dotY = rect.top + minDim * 0.74;
+          canvas.drawLine(Offset(cx, topY), Offset(cx, midY), perigoMark);
+          canvas.drawCircle(
+            Offset(cx, dotY),
+            (minDim * 0.045).clamp(1.2, 4.0),
+            perigoMark..style = PaintingStyle.fill,
+          );
+          perigoMark.style = PaintingStyle.stroke;
         }
       }
     }

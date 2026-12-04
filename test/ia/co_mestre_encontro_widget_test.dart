@@ -6,7 +6,7 @@ import 'package:t20_creator/features/ia/data/preferencias_ia_repository.dart';
 import 'package:t20_creator/features/ia/domain/ports/agent_gateway.dart';
 import 'package:t20_creator/features/ia/domain/services/co_mestre_service.dart';
 import 'package:t20_creator/presentation/controllers/mestre_controller/mestre_cubit.dart';
-import 'package:t20_creator/presentation/screens/mestre/widgets/tela_bestiario_mestre.dart';
+import 'package:t20_creator/presentation/screens/mestre/widgets/tela_escudo_notas.dart';
 
 class _PrefsMemoria extends PreferenciasIaRepository {
   @override
@@ -50,14 +50,14 @@ const _goblin = Monstro(
 );
 
 void main() {
-  group('Co-Mestre RF-IA3 na TelaBestiarioMestre (Tarefa 3.3)', () {
+  group('Co-Mestre RF-IA3 na aba Encontros do TelaEscudoNotas', () {
     setUp(() {
       CoMestreService.limparCache();
       BancoDeAmeacas.carregarParaTestes(monstros: const [_goblin]);
     });
 
     testWidgets(
-      'abre Gerar Encontro, exibe selo IA + perigo + tesouro e adiciona tokens ao mapa',
+      'abre Gerar Encontro na aba Encontros (após Perigos), exibe selo IA e adiciona tokens apenas no mapa conectado à sessão',
       (tester) async {
         tester.view.physicalSize = const Size(1080, 1920);
         tester.view.devicePixelRatio = 1.0;
@@ -65,21 +65,38 @@ void main() {
 
         final cubit = MestreCubit(autoPersistir: false);
         addTearDown(cubit.close);
-        final tokensAntes = cubit.state.mapaAtual!.tokens.length;
+
+        final mapaSessaoAntes = cubit.state.mapaConectadoSessao!;
+        final tokensSessaoAntes = mapaSessaoAntes.tokens.length;
+
+        // Cria um segundo mapa na aventura e seleciona-o fora da sessão para provar
+        // que o encontro só entra no mapa conectado à sessão (mapaAtivoId).
+        cubit.criarMapa(
+          nome: 'Mapa Secundário Fora da Sessão',
+          largura: 10,
+          altura: 10,
+        );
+        final outroMapa = cubit.state.aventuraAtual!.mapas
+            .firstWhere((m) => m.id != mapaSessaoAntes.id);
+        final tokensOutroAntes = outroMapa.tokens.length;
 
         await tester.pumpWidget(
           MaterialApp(
-            home: Scaffold(
-              body: TelaBestiarioMestre(
-                cubit: cubit,
-                autoCarregar: false,
-                agentGateway: _FakeEncontroGateway(),
-                preferenciasIa: _PrefsMemoria(),
-              ),
+            home: TelaEscudoNotas(
+              cubit: cubit,
+              abaInicial: TelaEscudoNotas.abaEncontros,
+              agentGateway: _FakeEncontroGateway(),
+              preferenciasIa: _PrefsMemoria(),
             ),
           ),
         );
         await tester.pumpAndSettle();
+
+        expect(find.text('Encontros'), findsOneWidget);
+        expect(
+          find.textContaining('Mapa conectado: ${mapaSessaoAntes.nome}'),
+          findsOneWidget,
+        );
 
         final btn = find.byKey(const Key('btn_co_mestre_encontro'));
         expect(btn, findsOneWidget);
@@ -99,7 +116,12 @@ void main() {
         await tester.tap(find.byKey(const Key('btn_adicionar_encontro_mapa')));
         await tester.pumpAndSettle();
 
-        expect(cubit.state.mapaAtual!.tokens.length, tokensAntes + 2);
+        final mapaSessaoDepois = cubit.state.mapaConectadoSessao!;
+        final outroMapaDepois = cubit.state.aventuraAtual!.mapas
+            .firstWhere((m) => m.id == outroMapa.id);
+
+        expect(mapaSessaoDepois.tokens.length, tokensSessaoAntes + 2);
+        expect(outroMapaDepois.tokens.length, tokensOutroAntes);
       },
     );
 
@@ -112,13 +134,11 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: TelaBestiarioMestre(
-              cubit: cubit,
-              autoCarregar: false,
-              agentGateway: _FakeEncontroGateway(),
-              preferenciasIa: _PrefsMemoria(),
-            ),
+          home: TelaEscudoNotas(
+            cubit: cubit,
+            abaInicial: TelaEscudoNotas.abaEncontros,
+            agentGateway: _FakeEncontroGateway(),
+            preferenciasIa: _PrefsMemoria(),
           ),
         ),
       );

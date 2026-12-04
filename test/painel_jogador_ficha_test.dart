@@ -791,7 +791,10 @@ void main() {
         );
 
         // 1 toque na linha de Iniciativa abre o diálogo de rolagem
-        await tester.tap(find.byKey(const Key('pericia_row_INICIATIVA')));
+        final rowIniciativa = find.byKey(const Key('pericia_row_INICIATIVA'));
+        await tester.ensureVisible(rowIniciativa);
+        await tester.pumpAndSettle();
+        await tester.tap(rowIniciativa);
         await tester.pumpAndSettle();
 
         expect(find.text('Iniciativa'), findsNWidgets(2));

@@ -9,6 +9,7 @@ import '../../../../domain/entities/habilidades/modelos_habilidade_duracao.dart'
 import '../../../../domain/entities/mestre/modelos_mestre.dart';
 import '../../../controllers/mestre_controller/mestre_cubit.dart';
 import '../../../controllers/mestre_controller/mestre_state.dart';
+import '../../../widgets/token_avatar_widget.dart';
 
 /// Tabuleiro VTT do Mestre com renderização via CustomPainter + BlocSelector por camada,
 /// suporte a Imagem de Fundo na Grid, Fog of War por célula, Terrenos,
@@ -547,13 +548,15 @@ class _MestreBattlemapWidgetState extends State<MestreBattlemapWidget> {
     final bool oculto = !token.visivelParaJogadores;
 
     final nomeLimpo = token.nome.trim();
-    final String iniciais = nomeLimpo.isEmpty
-        ? '?'
-        : (nomeLimpo.length >= 2
-            ? nomeLimpo.substring(0, 2).toUpperCase()
-            : nomeLimpo.toUpperCase());
     final String primeiroNome =
         nomeLimpo.isEmpty ? 'Token' : nomeLimpo.split(' ').first;
+    final double avatarSize = (math.min(w, h) * span - 10).clamp(16.0, 200.0);
+    final int buffsAtivos = !emPreviewJogador
+        ? token.efeitos.where((e) => e.ativo && e.ehBuff).length
+        : 0;
+    final int debuffsAtivos = !emPreviewJogador
+        ? token.efeitos.where((e) => e.ativo && !e.ehBuff).length
+        : 0;
 
     return AnimatedPositioned(
       key: ValueKey('token_${token.id}'),
@@ -607,14 +610,13 @@ class _MestreBattlemapWidgetState extends State<MestreBattlemapWidget> {
               child: Stack(
                 alignment: Alignment.center,
                 children: [
-                  // Iniciais do Personagem
-                  Text(
-                    iniciais,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w900,
-                      fontSize: span > 1 ? 14 : 11,
-                    ),
+                  // Retrato customizado, ícone da raça ou iniciais
+                  TokenAvatarWidget(
+                    nome: token.nome,
+                    retrato: token.retrato,
+                    iconeRaca: token.iconeRaca,
+                    size: avatarSize,
+                    fontSize: span > 1 ? 14 : 11,
                   ),
 
                   if (turnoAtivo)
@@ -652,6 +654,68 @@ class _MestreBattlemapWidgetState extends State<MestreBattlemapWidget> {
                           size: 10,
                           color: Colors.amberAccent,
                         ),
+                      ),
+                    ),
+
+                  // Indicador compacto de buffs/debuffs ativos (apenas visão do Mestre)
+                  if ((buffsAtivos > 0 || debuffsAtivos > 0) &&
+                      !emPreviewJogador)
+                    Positioned(
+                      top: oculto ? 13 : 0,
+                      right: 0,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (buffsAtivos > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 3,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.green.shade700,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: Colors.black87,
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Text(
+                                '▲$buffsAtivos',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 7,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          if (debuffsAtivos > 0)
+                            Container(
+                              margin: EdgeInsets.only(
+                                left: buffsAtivos > 0 ? 1 : 0,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 3,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.deepOrange.shade700,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: Colors.black87,
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Text(
+                                '▼$debuffsAtivos',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 7,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
 
@@ -723,6 +787,7 @@ class _GridLayerSlice {
         other.mapaReal.gridVisivel == mapaReal.gridVisivel &&
         other.mapaReal.opacidadeGrid == mapaReal.opacidadeGrid &&
         identical(other.mapaReal.terrenos, mapaReal.terrenos) &&
+        identical(other.mapaReal.perigosCelulas, mapaReal.perigosCelulas) &&
         identical(other.mapaReal.coresCelulas, mapaReal.coresCelulas) &&
         identical(other.mapaReal.celulasReveladas, mapaReal.celulasReveladas) &&
         other.emPreviewJogador == emPreviewJogador &&
@@ -742,6 +807,7 @@ class _GridLayerSlice {
         mapaReal.gridVisivel,
         mapaReal.opacidadeGrid,
         identityHashCode(mapaReal.terrenos),
+        identityHashCode(mapaReal.perigosCelulas),
         identityHashCode(mapaReal.coresCelulas),
         identityHashCode(mapaReal.celulasReveladas),
         emPreviewJogador,
@@ -853,6 +919,14 @@ class _BattlemapGridPainter extends CustomPainter {
   static final Paint _dificilMark = Paint()
     ..color = Colors.amberAccent.withValues(alpha: 0.85)
     ..strokeWidth = 1.3
+    ..style = PaintingStyle.stroke;
+  static final Paint _perigoFill = Paint()
+    ..color = const Color(0xFFDC2626).withValues(alpha: 0.34)
+    ..style = PaintingStyle.fill;
+  static final Paint _perigoMark = Paint()
+    ..color = Colors.amberAccent.withValues(alpha: 0.95)
+    ..strokeWidth = 1.6
+    ..strokeCap = StrokeCap.round
     ..style = PaintingStyle.stroke;
   static final Paint _alcanceFill = Paint()
     ..color = const Color(0xFF38BDF8).withValues(alpha: 0.35)
@@ -1007,6 +1081,19 @@ class _BattlemapGridPainter extends CustomPainter {
           ..lineTo(topRight.dx, topRight.dy + iconSize)
           ..close();
         canvas.drawPath(path, _dificilMark);
+      } else if (entry.value == TipoTerreno.perigo) {
+        canvas.drawRect(rect, _perigoFill);
+        final cx = rect.center.dx;
+        final topY = rect.top + minDim * 0.24;
+        final midY = rect.top + minDim * 0.58;
+        final dotY = rect.top + minDim * 0.74;
+        canvas.drawLine(Offset(cx, topY), Offset(cx, midY), _perigoMark);
+        canvas.drawCircle(
+          Offset(cx, dotY),
+          math.max(1.2, minDim * 0.045),
+          _perigoMark..style = PaintingStyle.fill,
+        );
+        _perigoMark.style = PaintingStyle.stroke;
       }
     }
   }
@@ -1224,6 +1311,14 @@ class _BattlemapGridPainter extends CustomPainter {
         oldDelegate.emPreviewJogador != emPreviewJogador ||
         (!identical(oldDelegate.mapaExibido.terrenos, mapaExibido.terrenos) &&
             !mapEquals(oldDelegate.mapaExibido.terrenos, mapaExibido.terrenos)) ||
+        (!identical(
+              oldDelegate.mapaExibido.perigosCelulas,
+              mapaExibido.perigosCelulas,
+            ) &&
+            !mapEquals(
+              oldDelegate.mapaExibido.perigosCelulas,
+              mapaExibido.perigosCelulas,
+            )) ||
         (!identical(
               oldDelegate.mapaExibido.coresCelulas,
               mapaExibido.coresCelulas,
