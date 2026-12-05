@@ -1,0 +1,302 @@
+{
+  "_comment": "Overrides curados de Hooks para poderes de Tormenta20 (Edição Jogo do Ano). Aplicados pelo tool/prepare_t20_db.py com prioridade sobre a compilação automática.",
+  "by_id": {
+    "deformidade": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "deformidade_lefou",
+          "params": {
+            "slots": 2,
+            "skill_bonus": 2,
+            "allow_tormenta_power_swap": true,
+            "exempt_from_charisma_loss": true
+          }
+        }
+      ]
+    },
+    "versatil": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "versatil_humano",
+          "params": {
+            "mandatory_skills": 1,
+            "flexible_skill_or_general_power": 1
+          }
+        }
+      ]
+    },
+    "memoria_postuma": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "memoria_postuma_osteon",
+          "params": {}
+        }
+      ]
+    },
+    "ataque_especial": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "ataque_especial",
+          "params": {
+            "pm_per_step": 1,
+            "bonus_per_step": 4,
+            "upgrade_levels": [1, 5, 9, 13, 17]
+          }
+        }
+      ]
+    },
+    "durao": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "durao_guerreiro",
+          "params": {
+            "pm_cost": 3,
+            "action": "reacao",
+            "damage_multiplier": 0.5
+          }
+        }
+      ]
+    },
+    "golpe_pessoal": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "golpe_pessoal",
+          "params": {}
+        }
+      ]
+    },
+    "forma_selvagem": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "forma_selvagem",
+          "params": {}
+        }
+      ]
+    },
+    "engenhoqueiro": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "engenhoqueiro",
+          "params": {}
+        }
+      ]
+    },
+    "furia": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "furia_barbaro",
+          "params": {
+            "pm_cost": 2,
+            "upgrade_levels": [1, 6, 11, 16]
+          }
+        }
+      ]
+    },
+    "esquiva": {
+      "hook_tier": "declarative",
+      "hooks": [
+        { "hook": "stat_bonus", "target": "defesa", "value": 2 },
+        { "hook": "skill_bonus", "skills": ["reflexos"], "value": 2 }
+      ]
+    },
+    "vitalidade": {
+      "hook_tier": "declarative",
+      "hooks": [
+        { "hook": "stat_bonus", "target": "pv_por_nivel", "value": 1 },
+        { "hook": "skill_bonus", "skills": ["fortitude"], "value": 2 }
+      ]
+    },
+    "vontade_de_ferro": {
+      "hook_tier": "declarative",
+      "hooks": [
+        { "hook": "stat_bonus", "target": "pm_cada_2_niveis", "value": 1 },
+        { "hook": "skill_bonus", "skills": ["vontade"], "value": 2 }
+      ]
+    },
+    "atletico": {
+      "hook_tier": "declarative",
+      "hooks": [
+        { "hook": "skill_bonus", "skills": ["atletismo"], "value": 2 },
+        { "hook": "stat_bonus", "target": "deslocamento", "value": 3 }
+      ]
+    },
+    "investigador": {
+      "hook_tier": "declarative",
+      "hooks": [
+        { "hook": "skill_bonus", "skills": ["investigacao"], "value": 2 }
+      ]
+    },
+    "costas_largas": {
+      "hook_tier": "declarative",
+      "hooks": [
+        { "hook": "stat_bonus", "target": "carga", "value": 5 }
+      ]
+    },
+    "estilo_de_arma_e_escudo": {
+      "hook_tier": "declarative",
+      "hooks": [
+        {
+          "hook": "stat_bonus",
+          "target": "defesa",
+          "value": 2,
+          "condition": "escudo_equipado"
+        }
+      ]
+    },
+    "ataque_poderoso": {
+      "hook_tier": "declarative",
+      "hooks": [
+        {
+          "hook": "combat_toggle",
+          "pmCost": 0,
+          "action": "livre",
+          "attackBonus": -2,
+          "damageBonus": 5,
+          "defenseBonus": 0,
+          "duration": "ataque",
+          "condition": "corpo_a_corpo"
+        }
+      ]
+    },
+    "combate_defensivo": {
+      "hook_tier": "declarative",
+      "hooks": [
+        {
+          "hook": "combat_toggle",
+          "pmCost": 0,
+          "action": "livre",
+          "attackBonus": -2,
+          "damageBonus": 0,
+          "defenseBonus": 5,
+          "duration": "turno"
+        }
+      ]
+    },
+    "encouracado": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "linha_encouracado",
+          "params": { "role": "base" }
+        }
+      ]
+    },
+    "inexpugnavel": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "linha_encouracado",
+          "params": { "role": "inexpugnavel" }
+        }
+      ]
+    },
+    "fanatico": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "linha_encouracado",
+          "params": { "role": "fanatico" }
+        }
+      ]
+    },
+    "carapaca": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "poder_tormenta_escalavel",
+          "params": { "target": "defesa", "base": 1, "step_every_two_others": 1 }
+        }
+      ]
+    },
+    "antenas": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "poder_tormenta_escalavel",
+          "params": {
+            "skills": ["iniciativa", "percepcao", "vontade"],
+            "base": 1,
+            "step_every_two_others": 1
+          }
+        }
+      ]
+    },
+    "articulacoes_flexiveis": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "poder_tormenta_escalavel",
+          "params": {
+            "skills": ["acrobacia", "furtividade", "reflexos"],
+            "base": 1,
+            "step_every_two_others": 1
+          }
+        }
+      ]
+    },
+    "maos_membranosas": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "poder_tormenta_escalavel",
+          "params": {
+            "skills": ["atletismo", "fortitude"],
+            "base": 1,
+            "step_every_two_others": 1
+          }
+        }
+      ]
+    },
+    "olhos_vermelhos": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "poder_tormenta_escalavel",
+          "params": {
+            "skills": ["intimidacao"],
+            "base": 1,
+            "step_every_two_others": 1
+          }
+        }
+      ]
+    }
+  },
+  "by_prefix": {
+    "aumento_de_atributo": {
+      "hook_tier": "custom_handler",
+      "hooks": [
+        {
+          "hook": "custom_handler",
+          "handler": "aumento_de_atributo",
+          "params": { "value": 1, "max_per_tier": 1 }
+        }
+      ]
+    }
+  }
+}

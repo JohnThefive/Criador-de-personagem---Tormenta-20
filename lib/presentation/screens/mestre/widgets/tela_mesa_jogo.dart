@@ -616,6 +616,33 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
             ),
             const SizedBox(width: 4),
 
+            // Botão de Descanso do Grupo (T20 JdA)
+            Tooltip(
+              message: 'Descanso do Grupo',
+              child: InkWell(
+                key: const Key('btn_descanso_grupo_mestre'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _exibirSheetDescansoGrupo(context),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: MestreCores.escuroSurfaceContainer,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: MestreCores.escuroOutline),
+                  ),
+                  child: const Icon(
+                    Icons.hotel_outlined,
+                    size: 14,
+                    color: MestreCores.escuroOuro,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+
             // Botão do Rastreador de Iniciativa
             Tooltip(
               message: 'Rastreador de Iniciativa',
@@ -3269,7 +3296,7 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Aplicar Condição T20',
+              'Aplicar Condição',
               style: TextStyle(
                 fontFamily: 'serif',
                 color: MestreCores.escuroOnSurface,
@@ -3290,6 +3317,139 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
                   },
                 );
               }).toList(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _exibirSheetDescansoGrupo(BuildContext context) {
+    final opcoes =
+        <({String titulo, String subtitulo, double mult, bool total, IconData icone, Color cor})>[
+      (
+        titulo: 'Descanso Ruim',
+        subtitulo: 'Recupera ½ do Nível em PV e PM (mín. 1)',
+        mult: 0.5,
+        total: false,
+        icone: Icons.bedtime_off_outlined,
+        cor: Colors.orangeAccent,
+      ),
+      (
+        titulo: 'Descanso Normal',
+        subtitulo: 'Recupera 1× o Nível em PV e PM (padrão T20)',
+        mult: 1.0,
+        total: false,
+        icone: Icons.hotel_outlined,
+        cor: Colors.lightBlueAccent,
+      ),
+      (
+        titulo: 'Descanso Confortável',
+        subtitulo: 'Recupera 2× o Nível em PV e PM',
+        mult: 2.0,
+        total: false,
+        icone: Icons.king_bed_outlined,
+        cor: Colors.greenAccent,
+      ),
+      (
+        titulo: 'Descanso Luxuoso',
+        subtitulo: 'Recupera 3× o Nível em PV e PM',
+        mult: 3.0,
+        total: false,
+        icone: Icons.auto_awesome,
+        cor: MestreCores.escuroOuro,
+      ),
+      (
+        titulo: 'Recuperação Total (100%)',
+        subtitulo: 'Restaura PV e PM máximos de todos os heróis',
+        mult: 1.0,
+        total: true,
+        icone: Icons.favorite_outline,
+        cor: Colors.pinkAccent,
+      ),
+    ];
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: MestreCores.escuroSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => AppBottomSheetContainer(
+        scrollable: true,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Descanso do Grupo',
+              style: TextStyle(
+                fontFamily: 'serif',
+                color: MestreCores.escuroOnSurface,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Recupera PV e PM de todos os heróis no mapa e sincroniza via LAN.',
+              style: TextStyle(
+                color: MestreCores.escuroOnSurfaceVariant,
+                fontSize: 12,
+              ),
+            ),
+            const SizedBox(height: 12),
+            ...opcoes.map(
+              (op) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
+                  color: MestreCores.escuroSurfaceContainer,
+                  borderRadius: BorderRadius.circular(10),
+                  child: ListTile(
+                    dense: true,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      side: const BorderSide(color: MestreCores.escuroOutline),
+                    ),
+                    leading: Icon(op.icone, color: op.cor, size: 20),
+                    title: Text(
+                      op.titulo,
+                      style: const TextStyle(
+                        color: MestreCores.escuroOnSurface,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                    subtitle: Text(
+                      op.subtitulo,
+                      style: const TextStyle(
+                        color: MestreCores.escuroOnSurfaceVariant,
+                        fontSize: 11,
+                      ),
+                    ),
+                    onTap: () {
+                      final qtd = widget.cubit.aplicarDescansoGrupo(
+                        multiplicador: op.mult,
+                        rotulo: op.titulo,
+                        recuperacaoTotal: op.total,
+                      );
+                      Navigator.pop(ctx);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              qtd > 0
+                                  ? '${op.titulo} aplicado a $qtd herói(s).'
+                                  : 'Nenhum herói no mapa ativo para descansar.',
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ),
+              ),
             ),
           ],
         ),

@@ -1,113 +1,260 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../../../domain/entities/equipamento/arma.dart';
+
 import '../../../../domain/entities/equipamento/item_geral.dart';
 import '../../../../domain/entities/equipamento/item_vestido.dart';
-import '../../../../domain/entities/equipamento/protecao.dart';
+import '../../../../domain/entities/personagem/personagem.dart';
 import '../../../../domain/services/data_services/call_armaduras.dart';
 import '../../../../domain/services/data_services/call_armas.dart';
 import '../../../../domain/services/ficha_services/regras_carga_service.dart';
 import '../../../controllers/ficha_controller/ficha_cubit.dart';
 import '../../../controllers/ficha_controller/ficha_state.dart';
 import '../../../widgets/app_safe_scaffold.dart';
-import 'card_metrica_clicavel.dart';
+import 'dialogo_rolagem_dado.dart';
 import 'dialogos_ficha.dart';
+import 'ficha_tokens.dart';
 
 class AbaInventarioView extends StatelessWidget {
   const AbaInventarioView({super.key});
 
-  Future<void> _editarMoeda(
-    BuildContext context, {
-    required String titulo,
-    required int valorAtual,
-    required ValueChanged<int> onSalvar,
-  }) async {
-    final res = await showDialog<int>(
+  Future<void> _abrirCarteiraTibares(
+    BuildContext context,
+    FichaCubit cubit,
+    Personagem p,
+  ) async {
+    final tcCtrl = TextEditingController(text: '${p.tibaresCobre}');
+    final tpCtrl = TextEditingController(text: '${p.tibares}');
+    final toCtrl = TextEditingController(text: '${p.tibaresOuro}');
+
+    await showModalBottomSheet<void>(
       context: context,
-      builder: (_) =>
-          _DialogoCarteiraMoeda(titulo: titulo, valorAtual: valorAtual),
+      isScrollControlled: true,
+      backgroundColor: FichaTokens.card(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => AppBottomSheetContainer(
+        scrollable: true,
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Bolsa de Tibares (T\$)',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: FichaTokens.textPrimary(ctx),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '1 TO (Ouro) = 10 T\$ (Prata) = 100 TC (Cobre).',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: FichaTokens.textSecondary(ctx),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: tcCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'TC (Cobre)',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: tpCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'T\$ (Prata)',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: toCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'TO (Ouro)',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: FichaTokens.brandPrimary(ctx),
+              ),
+              onPressed: () {
+                cubit.definirTibares(
+                  cobre: (int.tryParse(tcCtrl.text) ?? 0).clamp(0, 999999),
+                  prata: (int.tryParse(tpCtrl.text) ?? 0).clamp(0, 999999),
+                  ouro: (int.tryParse(toCtrl.text) ?? 0).clamp(0, 999999),
+                );
+                Navigator.pop(ctx);
+              },
+              child: const Text('Salvar Saldo'),
+            ),
+          ],
+        ),
+      ),
     );
-    if (res != null) {
-      onSalvar(res);
-    }
   }
 
-  Future<void> _selecionarArmaduraSlot1(
+  Future<void> _adicionarArma(BuildContext context, FichaCubit cubit) async {
+    final armas = BancoDeArmas.todas;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: FichaTokens.card(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        maxChildSize: 0.92,
+        builder: (_, ctrl) => Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                'Adicionar Arma',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: FichaTokens.textPrimary(ctx),
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView.separated(
+                controller: ctrl,
+                itemCount: armas.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (_, i) {
+                  final a = armas[i];
+                  return ListTile(
+                    title: Text(
+                      a.nome,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      '${a.dano} (${a.criticoFormatado}) • ${a.espacos} esp. • T\$ ${a.precoTibar}',
+                    ),
+                    trailing: const Icon(Icons.add_circle_outline),
+                    onTap: () {
+                      cubit.adicionarArmaInventario(a);
+                      Navigator.pop(ctx);
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _adicionarItemMochila(
     BuildContext context,
     FichaCubit cubit,
   ) async {
+    final res = await showDialog<String>(
+      context: context,
+      builder: (_) => const CampoTextoDialog(
+        titulo: 'Adicionar Item à Mochila',
+        valorInicial: '',
+        label: 'Nome do item (opcional: "(2 esp)" ou "(0 esp)")',
+        hint: 'Ex: Corda (1 esp)',
+      ),
+    );
+    if (res != null && res.trim().isNotEmpty) {
+      cubit.adicionarItemMochila(res.trim());
+    }
+  }
+
+  Future<void> _selecionarArmadura(
+    BuildContext context,
+    FichaCubit cubit,
+  ) async {
+    if (cubit.personagem.ehGolem) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Golens (Chassi) não podem vestir armaduras comuns.'),
+        ),
+      );
+      return;
+    }
     final armaduras = [
       ...BancoDeArmaduras.armadurasLeves(),
       ...BancoDeArmaduras.armadurasPesadas(),
     ];
     final atual = cubit.personagem.armaduraEquipada;
-
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      backgroundColor: FichaTokens.card(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.72,
-        minChildSize: 0.45,
-        maxChildSize: 0.92,
         expand: false,
-        builder: (_, scrollController) => Column(
+        initialChildSize: 0.7,
+        maxChildSize: 0.9,
+        builder: (_, ctrl) => Column(
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text(
-                    'Slot 1 Vestido — Armadura',
+                    'Armadura (Slot 1)',
                     style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                   ),
                   if (atual != null)
-                    TextButton.icon(
+                    TextButton(
                       onPressed: () {
                         cubit.equiparArmadura(null);
                         Navigator.pop(ctx);
                       },
-                      icon: const Icon(Icons.close, size: 18),
-                      label: const Text('Desequipar'),
+                      child: const Text('Desequipar'),
                     ),
                 ],
               ),
             ),
             Expanded(
               child: ListView.separated(
-                controller: scrollController,
-                padding: appListPaddingWithBottomInset(
-                  context,
-                  const EdgeInsets.fromLTRB(16, 4, 16, 20),
-                ),
+                controller: ctrl,
                 itemCount: armaduras.length,
                 separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (_, idx) {
-                  final arm = armaduras[idx];
-                  final equipada = atual?.key == arm.key;
+                itemBuilder: (_, i) {
+                  final arm = armaduras[i];
                   return ListTile(
-                    selected: equipada,
-                    leading: Icon(
-                      arm.ehArmaduraPesada
-                          ? Icons.security_rounded
-                          : Icons.shield_outlined,
-                      color: equipada
-                          ? const Color(0xFFD32F2F)
-                          : const Color(0xFF475569),
-                    ),
                     title: Text(
                       arm.nome,
-                      style: const TextStyle(fontWeight: FontWeight.w800),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     subtitle: Text(
-                      'Defesa +${arm.bonusDefesa} • Pen. -${arm.penalidadeArmadura} • ${arm.espacos} esp. • ${arm.ehArmaduraPesada ? "Pesada" : "Leve"}',
-                      style: const TextStyle(fontSize: 12),
+                      'Defesa +${arm.bonusDefesa} • Pen. -${arm.penalidadeArmadura} • ${arm.espacos} esp.',
                     ),
-                    trailing: equipada
-                        ? const Icon(
-                            Icons.check_circle_rounded,
-                            color: Color(0xFFD32F2F),
-                          )
+                    trailing: atual?.key == arm.key
+                        ? const Icon(Icons.check_circle, color: Color(0xFFB71C1C))
                         : null,
                     onTap: () {
                       cubit.equiparArmadura(arm);
@@ -126,135 +273,47 @@ class AbaInventarioView extends StatelessWidget {
   Future<void> _selecionarEscudo(BuildContext context, FichaCubit cubit) async {
     final escudos = BancoDeArmaduras.escudos();
     final atual = cubit.personagem.escudoEquipado;
-
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: FichaTokens.card(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Escudo Empunhado',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                  ),
-                  if (atual != null)
-                    TextButton(
-                      onPressed: () {
-                        cubit.equiparEscudo(null);
-                        Navigator.pop(ctx);
-                      },
-                      child: const Text('Desequipar'),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              ...escudos.map((esc) {
-                final equipado = atual?.key == esc.key;
-                return ListTile(
-                  leading: const Icon(Icons.shield_rounded),
-                  title: Text(
-                    esc.nome,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(
-                    'Defesa +${esc.bonusDefesa} • Pen. -${esc.penalidadeArmadura} • ${esc.espacos} esp.',
-                  ),
-                  trailing: equipado
-                      ? const Icon(
-                          Icons.check_circle_rounded,
-                          color: Color(0xFFD32F2F),
-                        )
-                      : null,
-                  onTap: () {
-                    cubit.equiparEscudo(esc);
-                    Navigator.pop(ctx);
-                  },
-                );
-              }),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _editarSlotVestidoExtra(
-    BuildContext context,
-    FichaCubit cubit, {
-    required int slotIndex,
-    ItemVestido? atual,
-  }) async {
-    await showDialog<void>(
-      context: context,
-      builder: (_) => _DialogoSlotVestidoExtra(
-        numeroSlotVisual: slotIndex + 1,
-        existente: atual,
-        onSalvar: (item) => cubit.salvarItemVestidoExtra(item),
-        onRemover: () => cubit.removerItemVestidoExtra(slotIndex),
-      ),
-    );
-  }
-
-  Future<void> _selecionarNovaArma(
-    BuildContext context,
-    FichaCubit cubit,
-  ) async {
-    final todasArmas = BancoDeArmas.todas;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.75,
-        minChildSize: 0.45,
-        maxChildSize: 0.92,
-        expand: false,
-        builder: (_, scrollController) => Column(
+      builder: (ctx) => AppBottomSheetContainer(
+        scrollable: true,
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            const Padding(
-              padding: EdgeInsets.all(12),
-              child: Text(
-                'Adicionar Arma ao Inventário',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-              ),
-            ),
-            Expanded(
-              child: ListView.separated(
-                controller: scrollController,
-                padding: appListPaddingWithBottomInset(
-                  context,
-                  const EdgeInsets.fromLTRB(16, 0, 16, 20),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Escudo Empunhado',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                 ),
-                itemCount: todasArmas.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (_, idx) {
-                  final arma = todasArmas[idx];
-                  return ListTile(
-                    dense: true,
-                    title: Text(
-                      arma.nome,
-                      style: const TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                    subtitle: Text(
-                      'Dano ${arma.dano} (${arma.criticoFormatado}) • ${arma.proficiencia.label} • ${arma.espacos} esp.',
-                    ),
-                    trailing: const Icon(
-                      Icons.add_circle_outline,
-                      color: Color(0xFFD32F2F),
-                    ),
-                    onTap: () {
-                      cubit.adicionarArmaInventario(arma);
+                if (atual != null)
+                  TextButton(
+                    onPressed: () {
+                      cubit.equiparEscudo(null);
                       Navigator.pop(ctx);
                     },
-                  );
+                    child: const Text('Desequipar'),
+                  ),
+              ],
+            ),
+            ...escudos.map(
+              (esc) => ListTile(
+                title: Text(esc.nome),
+                subtitle: Text(
+                  'Defesa +${esc.bonusDefesa} • Pen. -${esc.penalidadeArmadura} • ${esc.espacos} esp.',
+                ),
+                trailing: atual?.key == esc.key
+                    ? const Icon(Icons.check_circle, color: Color(0xFFB71C1C))
+                    : null,
+                onTap: () {
+                  cubit.equiparEscudo(esc);
+                  Navigator.pop(ctx);
                 },
               ),
             ),
@@ -264,476 +323,94 @@ class AbaInventarioView extends StatelessWidget {
     );
   }
 
-  Future<void> _adicionarOuEditarItemMochila(
-    BuildContext context,
-    FichaCubit cubit, {
-    int? index,
-    String valorInicial = '',
-  }) async {
-    final texto = await showDialog<String>(
-      context: context,
-      builder: (_) => CampoTextoDialog(
-        titulo: index == null ? 'Adicionar Item na Mochila' : 'Editar Item',
-        valorInicial: valorInicial,
-        label: 'Nome do item (opcional: "(2 esp)" ou "(0 esp)")',
-        hint: 'Ex: Bálsamo Restaurador, Corda (1 esp)...',
-        textoBotaoConfirmar: index == null ? 'ADICIONAR' : 'SALVAR',
-      ),
-    );
-
-    if (texto != null) {
-      if (index == null) {
-        cubit.adicionarItemMochila(texto);
-      } else {
-        cubit.editarItemMochila(index, texto);
-      }
-    }
-  }
-
-  Future<void> _mostrarModalMelhoriasArma(
-    BuildContext context,
-    FichaCubit cubit,
-    int indexArma,
-    Arma armaInicial,
-  ) async {
-    final melhorias = List<String>.from(armaInicial.melhorias);
-    final encantos = List<String>.from(armaInicial.encantos);
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (_, setModalState) {
-          void toggleMelhoria(String id) {
-            setModalState(() {
-              if (melhorias.contains(id)) {
-                melhorias.remove(id);
-              } else if (melhorias.length < 4) {
-                melhorias.add(id);
-              }
-            });
-          }
-
-          void toggleEncanto(String id) {
-            setModalState(() {
-              if (encantos.contains(id)) {
-                encantos.remove(id);
-              } else if (encantos.length < 3) {
-                encantos.add(id);
-              }
-            });
-          }
-
-          final preview = armaInicial.copyWith(
-            melhorias: List<String>.from(melhorias),
-            encantos: List<String>.from(encantos),
-          );
-
-          return DraggableScrollableSheet(
-            initialChildSize: 0.78,
-            minChildSize: 0.5,
-            maxChildSize: 0.94,
-            expand: false,
-            builder: (_, scrollController) => ListView(
-              controller: scrollController,
-              padding: appListPaddingWithBottomInset(
-                context,
-                const EdgeInsets.all(16),
-              ),
-              children: [
-                Text(
-                  'Melhorias & Encantos — ${armaInicial.nome}',
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Dano ${preview.danoEfetivo} (${preview.criticoFormatado}) • Atq +${preview.bonusAtaqueMelhorias} • Dano +${preview.bonusDanoMelhorias} • ${preview.espacosEfetivos} esp.',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFFB91C1C),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  'MELHORIAS SUPERIORES (${melhorias.length}/4)',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFF475569),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: CatalogoItensGeraisEMelhorias
-                      .melhoriasArmasDisponiveis
-                      .entries
-                      .map((e) {
-                        final sel = melhorias.contains(e.key);
-                        return FilterChip(
-                          selected: sel,
-                          label: Text(
-                            e.value,
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                          selectedColor: const Color(0xFFFEE2E2),
-                          checkmarkColor: const Color(0xFFB91C1C),
-                          onSelected: (_) => toggleMelhoria(e.key),
-                        );
-                      })
-                      .toList(),
-                ),
-                const Divider(height: 24),
-                Text(
-                  'ENCANTOS MÁGICOS (${encantos.length}/3)',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFF475569),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: CatalogoItensGeraisEMelhorias
-                      .encantosArmasDisponiveis
-                      .entries
-                      .map((e) {
-                        final sel = encantos.contains(e.key);
-                        return FilterChip(
-                          selected: sel,
-                          label: Text(
-                            e.value,
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                          selectedColor: const Color(0xFFE0E7FF),
-                          checkmarkColor: const Color(0xFF3730A3),
-                          onSelected: (_) => toggleEncanto(e.key),
-                        );
-                      })
-                      .toList(),
-                ),
-                const SizedBox(height: 18),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFD32F2F),
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(double.infinity, 46),
-                  ),
-                  onPressed: () {
-                    cubit.atualizarArmaInventario(indexArma, preview);
-                    Navigator.pop(sheetCtx);
-                  },
-                  child: const Text(
-                    'APLICAR MELHORIAS & ENCANTOS',
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> _mostrarModalMelhoriasProtecao(
-    BuildContext context,
-    FichaCubit cubit,
-    Protecao protecaoInicial, {
-    required bool ehEscudo,
-  }) async {
-    final melhorias = List<String>.from(protecaoInicial.melhorias);
-    final encantos = List<String>.from(protecaoInicial.encantos);
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (_, setModalState) {
-          void toggleMelhoria(String id) {
-            setModalState(() {
-              if (melhorias.contains(id)) {
-                melhorias.remove(id);
-              } else if (melhorias.length < 4) {
-                melhorias.add(id);
-              }
-            });
-          }
-
-          void toggleEncanto(String id) {
-            setModalState(() {
-              if (encantos.contains(id)) {
-                encantos.remove(id);
-              } else if (encantos.length < 3) {
-                encantos.add(id);
-              }
-            });
-          }
-
-          final preview = protecaoInicial.copyWith(
-            melhorias: List<String>.from(melhorias),
-            encantos: List<String>.from(encantos),
-          );
-
-          return DraggableScrollableSheet(
-            initialChildSize: 0.72,
-            minChildSize: 0.45,
-            maxChildSize: 0.92,
-            expand: false,
-            builder: (_, scrollController) => ListView(
-              controller: scrollController,
-              padding: appListPaddingWithBottomInset(
-                context,
-                const EdgeInsets.all(16),
-              ),
-              children: [
-                Text(
-                  'Melhorias & Encantos — ${protecaoInicial.nome}',
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Defesa +${preview.bonusDefesaEfetivo} • Pen. -${preview.penalidadeArmaduraEfetiva.abs()} • RD ${preview.rdMelhorias} • ${preview.espacosEfetivos} esp.',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFFB91C1C),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  'MELHORIAS SUPERIORES (${melhorias.length}/4)',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFF475569),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: CatalogoItensGeraisEMelhorias
-                      .melhoriasProtecoesDisponiveis
-                      .entries
-                      .map((e) {
-                        final sel = melhorias.contains(e.key);
-                        return FilterChip(
-                          selected: sel,
-                          label: Text(
-                            e.value,
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                          selectedColor: const Color(0xFFFEE2E2),
-                          checkmarkColor: const Color(0xFFB91C1C),
-                          onSelected: (_) => toggleMelhoria(e.key),
-                        );
-                      })
-                      .toList(),
-                ),
-                const Divider(height: 24),
-                Text(
-                  'ENCANTOS MÁGICOS (${encantos.length}/3)',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFF475569),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: CatalogoItensGeraisEMelhorias
-                      .encantosProtecoesDisponiveis
-                      .entries
-                      .map((e) {
-                        final sel = encantos.contains(e.key);
-                        return FilterChip(
-                          selected: sel,
-                          label: Text(
-                            e.value,
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                          selectedColor: const Color(0xFFE0E7FF),
-                          checkmarkColor: const Color(0xFF3730A3),
-                          onSelected: (_) => toggleEncanto(e.key),
-                        );
-                      })
-                      .toList(),
-                ),
-                const SizedBox(height: 18),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFD32F2F),
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(double.infinity, 46),
-                  ),
-                  onPressed: () {
-                    if (ehEscudo) {
-                      cubit.equiparEscudo(preview);
-                    } else {
-                      cubit.equiparArmadura(preview);
-                    }
-                    Navigator.pop(sheetCtx);
-                  },
-                  child: const Text(
-                    'APLICAR MELHORIAS & ENCANTOS',
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> _abrirCatalogoItensGerais(
+  Future<void> _adicionarItemVestidoExtra(
     BuildContext context,
     FichaCubit cubit,
   ) async {
-    CategoriaItemGeral? filtroCat;
+    final opcoes = CatalogoItensGeraisEMelhorias.itensGerais
+        .where((i) => i.categoria == CategoriaItemGeral.vestuario)
+        .toList();
+    final usados = cubit.personagem.itensVestidosExtras
+        .map((e) => e.slotIndex)
+        .toSet();
+    final proximoSlot = [2, 3, 4].firstWhere(
+      (s) => !usados.contains(s),
+      orElse: () => 2,
+    );
+    final customCtrl = TextEditingController();
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: FichaTokens.card(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (_, setModalState) {
-          final itens = filtroCat == null
-              ? CatalogoItensGeraisEMelhorias.itensGerais
-              : CatalogoItensGeraisEMelhorias.itensPorCategoria(filtroCat!);
-
-          return DraggableScrollableSheet(
-            initialChildSize: 0.78,
-            minChildSize: 0.5,
-            maxChildSize: 0.94,
-            expand: false,
-            builder: (_, scrollController) => Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Catálogo de Itens Gerais (T20)',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Alquímicos, Esotéricos, Vestuário, Alimentação e Ferramentas.',
-                    style: TextStyle(fontSize: 12, color: Colors.black54),
-                  ),
-                  const SizedBox(height: 10),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ChoiceChip(
-                            selected: filtroCat == null,
-                            label: const Text('Todos'),
-                            onSelected: (_) =>
-                                setModalState(() => filtroCat = null),
-                          ),
-                        ),
-                        ...CategoriaItemGeral.values.map((cat) {
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: ChoiceChip(
-                              selected: filtroCat == cat,
-                              label: Text(cat.label),
-                              onSelected: (_) =>
-                                  setModalState(() => filtroCat = cat),
-                            ),
-                          );
-                        }),
-                      ],
+      builder: (ctx) => AppBottomSheetContainer(
+        scrollable: true,
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Equipar Item Vestido (Máx. 4 no total)',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: customCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Item vestido personalizado',
+                      hintText: 'Ex: Capa Élfica, Botas Velozes',
+                      isDense: true,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: ListView.separated(
-                      controller: scrollController,
-                      padding: appListPaddingWithBottomInset(
-                        context,
-                        const EdgeInsets.only(bottom: 16),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: () {
+                    final nome = customCtrl.text.trim();
+                    if (nome.isEmpty) return;
+                    cubit.salvarItemVestidoExtra(
+                      ItemVestido(
+                        slotIndex: proximoSlot,
+                        nome: nome,
+                        espacos: 1,
                       ),
-                      itemCount: itens.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (_, idx) {
-                        final item = itens[idx];
-                        return ListTile(
-                          dense: true,
-                          title: Text(
-                            '${item.nome} (T\$ ${item.precoTibares})',
-                            style: const TextStyle(fontWeight: FontWeight.w800),
-                          ),
-                          subtitle: Text(
-                            '${item.categoria.label} • ${item.espacos} esp. • ${item.efeitoResumo}',
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (item.ehVestido)
-                                TextButton(
-                                  onPressed: () {
-                                    cubit.adicionarItemGeral(
-                                      item,
-                                      vestirEmSlotLivre: true,
-                                    );
-                                    Navigator.pop(sheetCtx);
-                                  },
-                                  child: const Text(
-                                    'Vestir',
-                                    style: TextStyle(fontSize: 11.5),
-                                  ),
-                                ),
-                              IconButton(
-                                tooltip: 'Adicionar na mochila',
-                                icon: const Icon(
-                                  Icons.add_circle_outline,
-                                  color: Color(0xFFD32F2F),
-                                ),
-                                onPressed: () {
-                                  cubit.adicionarItemGeral(item);
-                                  Navigator.pop(sheetCtx);
-                                },
-                              ),
-                            ],
-                          ),
-                        );
-                      },
+                    );
+                    Navigator.pop(ctx);
+                  },
+                  child: const Text('Add'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ...opcoes.take(12).map(
+              (item) => ListTile(
+                dense: true,
+                title: Text(item.nome),
+                subtitle: Text('${item.espacos} esp. • T\$ ${item.precoTibar}'),
+                trailing: const Icon(Icons.add_circle_outline),
+                onTap: () {
+                  cubit.salvarItemVestidoExtra(
+                    ItemVestido(
+                      slotIndex: proximoSlot,
+                      nome: item.nome,
+                      espacos: item.espacos,
+                      bonusDefesa: item.bonusDefesa,
+                      bonusPericias: item.bonusPericias,
+                      bonusCDMagia: item.bonusCDMagia,
                     ),
-                  ),
-                ],
+                  );
+                  Navigator.pop(ctx);
+                },
               ),
             ),
-          );
-        },
+          ],
+        ),
       ),
     );
   }
@@ -741,1093 +418,593 @@ class AbaInventarioView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<FichaCubit, FichaState>(
-      buildWhen: (prev, curr) {
-        final p1 = prev.personagem;
-        final p2 = curr.personagem;
-        return p1.armas != p2.armas ||
-            p1.armaduraEquipada != p2.armaduraEquipada ||
-            p1.escudoEquipado != p2.escudoEquipado ||
-            p1.itensVestidosExtras != p2.itensVestidosExtras ||
-            p1.itensInventario != p2.itensInventario ||
-            p1.engenhocas != p2.engenhocas ||
-            p1.tibares != p2.tibares ||
-            p1.tibaresCobre != p2.tibaresCobre ||
-            p1.tibaresOuro != p2.tibaresOuro ||
-            p1.cargaAtual != p2.cargaAtual ||
-            p1.limiteCarga != p2.limiteCarga ||
-            p1.atributos != p2.atributos;
-      },
       builder: (context, state) {
         final cubit = context.read<FichaCubit>();
         final p = state.personagem;
-        final carga = RegrasCargaService.avaliarCarga(p);
-        final progressoCarga = carga.limiteCarga > 0
-            ? (carga.cargaAtual / carga.limiteCarga).clamp(0.0, 1.0)
+        final statusCarga = RegrasCargaService.avaliarCarga(p);
+        final slotsUsados =
+            (p.armaduraEquipada != null ? 1 : 0) + p.itensVestidosExtras.length;
+        final slotsLivres = (4 - slotsUsados).clamp(0, 4);
+
+        final progressoCarga = statusCarga.limiteCarga > 0
+            ? (statusCarga.cargaAtual / statusCarga.limiteCarga).clamp(0.0, 1.0)
             : 1.0;
 
-        return CustomScrollView(
-          slivers: [
-            appNestedOverlapInjector(context),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-              sliver: SliverToBoxAdapter(
+        return ListView(
+          padding: appListPaddingWithBottomInset(
+            context,
+            const EdgeInsets.fromLTRB(12, 10, 12, 24),
+          ),
+          children: [
+            // 1. CAPACIDADE DE CARGA (ESPAÇOS VISUALMENTE MARCANTE)
+            InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => FichaInfoSheet.mostrar(
+                context,
+                titulo: 'Capacidade de Carga',
+                valorFinal:
+                    '${statusCarga.cargaAtual}/${statusCarga.limiteCarga}',
+                resumo:
+                    'Limite normal: ${statusCarga.limiteCarga} espaços (10 + 2×FOR).\n'
+                    'Sobrecarga (${statusCarga.limiteCarga + 1} a ${statusCarga.cargaMaximaAbsoluta}): -2 penalidade de armadura e -3m deslocamento.\n'
+                    'Máximo absoluto: ${statusCarga.cargaMaximaAbsoluta} espaços (2× o limite).',
+              ),
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: statusCarga.sobrecarregado
+                      ? FichaTokens.brandSurface(context)
+                      : FichaTokens.card(context),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: statusCarga.sobrecarregado
+                        ? FichaTokens.brandPrimary(context)
+                        : FichaTokens.border(context),
+                  ),
+                ),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // 1. ÁREA DE CARGAS (ESPAÇOS / CAPACIDADE)
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: carga.sobrecarregado
-                            ? const Color(0xFFFEF2F2)
-                            : Colors.white,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: carga.sobrecarregado
-                              ? const Color(0xFFEF4444)
-                              : const Color(0xFFE2E8F0),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.fitness_center_rounded,
+                          size: 18,
+                          color: statusCarga.sobrecarregado
+                              ? FichaTokens.brandPrimary(context)
+                              : FichaTokens.textPrimary(context),
                         ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.fitness_center_rounded,
-                                    size: 18,
-                                    color: carga.sobrecarregado
-                                        ? const Color(0xFFB91C1C)
-                                        : const Color(0xFF334155),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  const Text(
-                                    'Capacidade de Carga',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              Text(
-                                '${carga.cargaAtual} / ${carga.limiteCarga} espaços (Máx: ${carga.cargaMaximaAbsoluta})',
-                                key: const Key('texto_resumo_carga'),
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: 12.5,
-                                  color: carga.sobrecarregado
-                                      ? const Color(0xFFB91C1C)
-                                      : const Color(0xFF0F172A),
-                                ),
-                              ),
-                            ],
-                          ),
-                          LinearProgressIndicator(
-                            value: progressoCarga,
-                            minHeight: 9,
-                            borderRadius: BorderRadius.circular(6),
-                            backgroundColor: const Color(0xFFE2E8F0),
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              carga.sobrecarregado
-                                  ? const Color(0xFFDC2626)
-                                  : (progressoCarga > 0.8
-                                        ? const Color(0xFFF59E0B)
-                                        : const Color(0xFF10B981)),
-                            ),
-                          ),
-                          if (carga.sobrecarregado) ...[
-                            const SizedBox(height: 6),
-                            const Text(
-                              '⚠ Sobrecarregado: Defesa limitada, -2 de penalidade de armadura e -3m no deslocamento!',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFFB91C1C),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    // 2. CONTROLE DE TIBARES EM DENOMINAÇÕES (TC, T$, TO)
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Row(
-                                children: [
-                                  Icon(
-                                    Icons.monetization_on_rounded,
-                                    color: Color(0xFFD97706),
-                                    size: 19,
-                                  ),
-                                  SizedBox(width: 6),
-                                  Text(
-                                    'Bolsa de Tibares',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              Text(
-                                'Total equiv.: T\$ ${p.patrimonioTotalTibares.toStringAsFixed(1)}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  color: Color(0xFF92400E),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: CardMetricaClicavel(
-                                  keyWidget: const Key('card_tibar_cobre'),
-                                  rotulo: 'TC',
-                                  subtitulo: 'Cobre (0,1)',
-                                  valor: '${p.tibaresCobre}',
-                                  corRotulo: const Color(0xFF9A3412),
-                                  tamanhoRotulo: 11.5,
-                                  pesoRotulo: FontWeight.w900,
-                                  tamanhoValor: 18,
-                                  pesoValor: FontWeight.w900,
-                                  minHeight: 62,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 8,
-                                  ),
-                                  onTap: () => _editarMoeda(
-                                    context,
-                                    titulo: 'Tibares de Cobre (TC)',
-                                    valorAtual: p.tibaresCobre,
-                                    onSalvar: (v) =>
-                                        cubit.definirTibares(cobre: v),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: CardMetricaClicavel(
-                                  keyWidget: const Key('card_tibar_prata'),
-                                  rotulo: 'T\$',
-                                  subtitulo: 'Padrão (1)',
-                                  valor: '${p.tibares}',
-                                  corRotulo: const Color(0xFF334155),
-                                  tamanhoRotulo: 11.5,
-                                  pesoRotulo: FontWeight.w900,
-                                  tamanhoValor: 18,
-                                  pesoValor: FontWeight.w900,
-                                  minHeight: 62,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 8,
-                                  ),
-                                  onTap: () => _editarMoeda(
-                                    context,
-                                    titulo: 'Tibares Padrão (T\$)',
-                                    valorAtual: p.tibares,
-                                    onSalvar: (v) =>
-                                        cubit.definirTibares(prata: v),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: CardMetricaClicavel(
-                                  keyWidget: const Key('card_tibar_ouro'),
-                                  rotulo: 'TO',
-                                  subtitulo: 'Ouro (10)',
-                                  valor: '${p.tibaresOuro}',
-                                  corRotulo: const Color(0xFFB45309),
-                                  tamanhoRotulo: 11.5,
-                                  pesoRotulo: FontWeight.w900,
-                                  tamanhoValor: 18,
-                                  pesoValor: FontWeight.w900,
-                                  minHeight: 62,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 8,
-                                  ),
-                                  onTap: () => _editarMoeda(
-                                    context,
-                                    titulo: 'Tibares de Ouro (TO)',
-                                    valorAtual: p.tibaresOuro,
-                                    onSalvar: (v) =>
-                                        cubit.definirTibares(ouro: v),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 14),
-
-                    // 3. QUATRO SLOTS SEPARADOS PARA ITENS VESTIDOS (SLOT 1 = ARMADURA)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 2),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Itens Vestidos (Limite: 4 Slots)',
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Capacidade de Carga',
                             style: TextStyle(
                               fontWeight: FontWeight.w800,
-                              fontSize: 15,
-                              color: Color(0xFF0F172A),
+                              fontSize: 14,
+                              color: FichaTokens.textPrimary(context),
                             ),
                           ),
-                          Text(
-                            'Regra T20 JdA',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: Color(0xFF64748B),
-                            ),
+                        ),
+                        Text(
+                          '${statusCarga.cargaAtual} / ${statusCarga.limiteCarga} esp. (Máx ${statusCarga.cargaMaximaAbsoluta})',
+                          key: const Key('texto_resumo_carga'),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w900,
+                            color: statusCarga.sobrecarregado
+                                ? FichaTokens.brandPrimary(context)
+                                : FichaTokens.textPrimary(context),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 8),
-                    // Slot 1: Armadura Equipada
-                    _SlotItemVestidoCard(
-                      key: const Key('slot_vestido_1'),
-                      numeroSlot: 1,
-                      titulo: p.armaduraEquipada != null
-                          ? '${p.armaduraEquipada!.nome}${p.armaduraEquipada!.ehSuperiorOuMagica ? " ✨" : ""}'
-                          : 'Sem armadura equipada',
-                      subtitulo: p.armaduraEquipada != null
-                          ? 'Defesa +${p.armaduraEquipada!.bonusDefesaEfetivo} • Pen. -${p.armaduraEquipada!.penalidadeArmaduraEfetiva.abs()}${p.armaduraEquipada!.rdMelhorias > 0 ? " • RD ${p.armaduraEquipada!.rdMelhorias}" : ""}'
-                          : 'Toque para vestir uma armadura do catálogo',
-                      espacos: p.armaduraEquipada?.espacosEfetivos ?? 0,
-                      ocupado: p.armaduraEquipada != null,
-                      onTap: () => _selecionarArmaduraSlot1(context, cubit),
-                      onConfigurarMelhorias: p.armaduraEquipada != null
-                          ? () => _mostrarModalMelhoriasProtecao(
-                              context,
-                              cubit,
-                              p.armaduraEquipada!,
-                              ehEscudo: false,
-                            )
-                          : null,
-                    ),
-                    // Slots 2, 3 e 4: Itens Vestidos Extras
-                    for (int slotIdx = 1; slotIdx <= 3; slotIdx++)
-                      Builder(
-                        builder: (_) {
-                          final itemExtra = p.itensVestidosExtras
-                              .where((i) => i.slotIndex == slotIdx)
-                              .firstOrNull;
-                          return _SlotItemVestidoCard(
-                            key: Key('slot_vestido_${slotIdx + 1}'),
-                            numeroSlot: slotIdx + 1,
-                            titulo:
-                                itemExtra?.nome ?? 'Slot ${slotIdx + 1} livre',
-                            subtitulo: itemExtra != null
-                                ? (itemExtra.beneficio.isNotEmpty
-                                      ? itemExtra.beneficio
-                                      : 'Item vestido equipado')
-                                : 'Toque para equipar capa, botas, amuleto, anel...',
-                            espacos: itemExtra?.espacos ?? 0,
-                            ocupado: itemExtra != null,
-                            onTap: () => _editarSlotVestidoExtra(
-                              context,
-                              cubit,
-                              slotIndex: slotIdx,
-                              atual: itemExtra,
-                            ),
-                          );
-                        },
-                      ),
-
-                    const SizedBox(height: 12),
-
-                    // ESCUDO EMPUNHADO & ARMAS CARREGADAS
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'Empunhados & Armas',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              Row(
-                                children: [
-                                  TextButton.icon(
-                                    onPressed: () =>
-                                        _selecionarEscudo(context, cubit),
-                                    icon: const Icon(
-                                      Icons.shield_rounded,
-                                      size: 16,
-                                    ),
-                                    label: Text(
-                                      p.escudoEquipado?.nome ?? 'Escudo',
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Adicionar arma',
-                                    constraints: const BoxConstraints(
-                                      minWidth: 44,
-                                      minHeight: 44,
-                                    ),
-                                    onPressed: () =>
-                                        _selecionarNovaArma(context, cubit),
-                                    icon: const Icon(
-                                      Icons.add_circle,
-                                      color: Color(0xFFD32F2F),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                          if (p.escudoEquipado == null && p.armas.isEmpty)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 6),
-                              child: Text(
-                                'Nenhum escudo ou arma carregada.',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Color(0xFF94A3B8),
-                                ),
-                              ),
-                            )
-                          else ...[
-                            if (p.escudoEquipado != null)
-                              _LinhaCompactaEquipamento(
-                                icone: Icons.shield_rounded,
-                                nome:
-                                    '${p.escudoEquipado!.nome}${p.escudoEquipado!.ehSuperiorOuMagica ? " ✨" : ""} (Empunhado)',
-                                detalhe:
-                                    '+${p.escudoEquipado!.bonusDefesaEfetivo} Def • Pen. -${p.escudoEquipado!.penalidadeArmaduraEfetiva.abs()}${p.escudoEquipado!.rdMelhorias > 0 ? " • RD ${p.escudoEquipado!.rdMelhorias}" : ""}',
-                                espacos: p.escudoEquipado!.espacosEfetivos,
-                                onConfigurarMelhorias: () =>
-                                    _mostrarModalMelhoriasProtecao(
-                                      context,
-                                      cubit,
-                                      p.escudoEquipado!,
-                                      ehEscudo: true,
-                                    ),
-                                onRemover: () => cubit.equiparEscudo(null),
-                              ),
-                            ...List.generate(p.armas.length, (idx) {
-                              final Arma a = p.armas[idx];
-                              final extrasAtqDano =
-                                  (a.bonusAtaqueMelhorias > 0 ||
-                                      a.bonusDanoMelhorias > 0)
-                                  ? ' • +${a.bonusAtaqueMelhorias} Atq / +${a.bonusDanoMelhorias} Dano'
-                                  : '';
-                              return _LinhaCompactaEquipamento(
-                                icone: Icons.colorize_rounded,
-                                nome:
-                                    '${a.nome}${a.ehSuperiorOuMagica ? " ✨" : ""}',
-                                detalhe:
-                                    'Dano ${a.danoEfetivo} (${a.criticoFormatado}) • ${a.tipoDano.label}$extrasAtqDano',
-                                espacos: a.espacosEfetivos,
-                                onConfigurarMelhorias: () =>
-                                    _mostrarModalMelhoriasArma(
-                                      context,
-                                      cubit,
-                                      idx,
-                                      a,
-                                    ),
-                                onRemover: () =>
-                                    cubit.removerArmaInventario(idx),
-                              );
-                            }),
-                          ],
-                        ],
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: progressoCarga,
+                        minHeight: 10,
+                        backgroundColor: FichaTokens.border(context),
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          statusCarga.sobrecarregado
+                              ? const Color(0xFFDC2626)
+                              : (progressoCarga > 0.8
+                                    ? const Color(0xFFF59E0B)
+                                    : const Color(0xFF10B981)),
+                        ),
                       ),
                     ),
-
-                    const SizedBox(height: 14),
+                    if (statusCarga.sobrecarregado) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Sobrecarregado: -2 penalidade de armadura e -3m no deslocamento!',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: FichaTokens.brandPrimary(context),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
+            const SizedBox(height: 10),
 
-            // 4. MOCHILA OTIMIZADA (CABEÇALHO + SLIVERLIST VIRTUALIZADO)
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                12,
-                0,
-                12,
-                p.itensInventario.isEmpty ? 28 : 0,
-              ),
-              sliver: SliverToBoxAdapter(
-                child: Container(
+            // 2. BOLSA DE TIBARES EXPRESSIVA (TC, T$, TO)
+            Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                key: const Key('card_bolsa_tibares'),
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => _abrirCarteiraTibares(context, cubit, p),
+                child: Ink(
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: p.itensInventario.isEmpty
-                        ? BorderRadius.circular(14)
-                        : const BorderRadius.vertical(top: Radius.circular(14)),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF78350F), Color(0xFFB45309)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF78350F).withValues(alpha: 0.22),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 8, 8, 4),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Mochila (${p.itensInventario.length} itens)',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 15,
-                                  color: Color(0xFF0F172A),
-                                ),
-                              ),
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(8),
                             ),
-                            TextButton.icon(
-                              key: const Key('btn_catalogo_itens_gerais'),
-                              style: TextButton.styleFrom(
-                                minimumSize: const Size(40, 44),
-                                foregroundColor: const Color(0xFF1E293B),
-                              ),
-                              onPressed: () =>
-                                  _abrirCatalogoItensGerais(context, cubit),
-                              icon: const Icon(
-                                Icons.inventory_2_outlined,
-                                size: 17,
-                              ),
-                              label: const Text(
-                                'Catálogo T20',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 12,
-                                ),
-                              ),
+                            child: const Icon(
+                              Icons.monetization_on_rounded,
+                              color: Color(0xFFFDE68A),
+                              size: 18,
                             ),
-                            TextButton.icon(
-                              key: const Key('btn_adicionar_item_mochila'),
-                              style: TextButton.styleFrom(
-                                minimumSize: const Size(44, 44),
-                                foregroundColor: const Color(0xFFD32F2F),
-                              ),
-                              onPressed: () =>
-                                  _adicionarOuEditarItemMochila(context, cubit),
-                              icon: const Icon(Icons.add_rounded, size: 20),
-                              label: const Text(
-                                'Novo Item',
-                                style: TextStyle(fontWeight: FontWeight.w800),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Divider(height: 1),
-                      if (p.itensInventario.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 22),
-                          child: Center(
+                          ),
+                          const SizedBox(width: 8),
+                          const Expanded(
                             child: Text(
-                              'Mochila vazia. Toque em "Novo Item" para registrar consumíveis e equipamentos.',
-                              textAlign: TextAlign.center,
+                              'Bolsa de Tibares',
                               style: TextStyle(
-                                fontSize: 12.5,
-                                color: Color(0xFF94A3B8),
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
                               ),
                             ),
                           ),
-                        ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              'Total: T\$ ${p.patrimonioTotalTibares.toStringAsFixed(1)}',
+                              style: const TextStyle(
+                                color: Color(0xFFFEF3C7),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          const Icon(
+                            Icons.edit_outlined,
+                            color: Colors.white70,
+                            size: 16,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildMoedaTile(
+                              key: const Key('card_tibar_cobre'),
+                              sigla: 'TC',
+                              nome: 'Cobre',
+                              valor: '${p.tibaresCobre}',
+                              corBadge: const Color(0xFFFB923C),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _buildMoedaTile(
+                              key: const Key('card_tibar_prata'),
+                              sigla: 'T\$',
+                              nome: 'Prata',
+                              valor: '${p.tibares}',
+                              corBadge: const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _buildMoedaTile(
+                              key: const Key('card_tibar_ouro'),
+                              sigla: 'TO',
+                              nome: 'Ouro',
+                              valor: '${p.tibaresOuro}',
+                              corBadge: const Color(0xFFFCD34D),
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
               ),
             ),
+            const SizedBox(height: 14),
 
-            if (p.itensInventario.isNotEmpty)
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 28),
-                sliver: SliverList.builder(
-                  itemCount: p.itensInventario.length,
-                  itemBuilder: (context, idx) {
-                    final item = p.itensInventario[idx];
-                    final esp = RegrasCargaService.obterEspacoItem(item);
-                    final ehUltimo = idx == p.itensInventario.length - 1;
-                    return Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        border: Border(
-                          left: const BorderSide(color: Color(0xFFE2E8F0)),
-                          right: const BorderSide(color: Color(0xFFE2E8F0)),
-                          bottom: ehUltimo
-                              ? const BorderSide(color: Color(0xFFE2E8F0))
-                              : BorderSide.none,
-                        ),
-                        borderRadius: ehUltimo
-                            ? const BorderRadius.vertical(
-                                bottom: Radius.circular(14),
-                              )
-                            : BorderRadius.zero,
+            // 2. ARMAS (USO FREQUENTE — PRIMEIRO!)
+            _buildSecaoHeader(
+              context,
+              titulo: 'Armas (${p.armas.length})',
+              rotuloBotao: '+ Arma',
+              onPressed: () => _adicionarArma(context, cubit),
+            ),
+            const SizedBox(height: 6),
+            if (p.armas.isEmpty)
+              _buildEstadoVazio(
+                context,
+                'Nenhuma arma equipada. Toque em "+ Arma" para adicionar.',
+              )
+            else
+              ...p.armas.asMap().entries.map((entry) {
+                final idx = entry.key;
+                final arma = entry.value;
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  color: FichaTokens.card(context),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: FichaTokens.border(context)),
+                  ),
+                  child: ListTile(
+                    dense: true,
+                    title: Text(
+                      arma.nome,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                        color: FichaTokens.textPrimary(context),
                       ),
-                      child: Column(
+                    ),
+                    subtitle: Text(
+                      '${arma.dano} (${arma.criticoFormatado}) • ${arma.tipoDano.label} • ${arma.espacosEfetivos} esp.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: FichaTokens.textSecondary(context),
+                      ),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Rolar ataque',
+                          icon: Icon(
+                            Icons.casino_outlined,
+                            color: FichaTokens.brandPrimary(context),
+                          ),
+                          onPressed: () => mostrarDialogoAtaqueArma(
+                            context,
+                            personagem: p,
+                            arma: arma,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Remover arma',
+                          icon: const Icon(Icons.delete_outline, size: 20),
+                          onPressed: () => cubit.removerArmaInventario(idx),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            const SizedBox(height: 12),
+
+            // 3. MOCHILA / ITENS (USO FREQUENTE — ACIMA DOS SLOTS VAZIOS!)
+            _buildSecaoHeader(
+              context,
+              titulo: 'Mochila & Itens (${p.itensInventario.length})',
+              rotuloBotao: '+ Item',
+              onPressed: () => _adicionarItemMochila(context, cubit),
+            ),
+            const SizedBox(height: 6),
+            if (p.itensInventario.isEmpty)
+              _buildEstadoVazio(
+                context,
+                'Mochila vazia. Toque em "+ Item" para registrar equipamentos.',
+              )
+            else
+              Card(
+                margin: EdgeInsets.zero,
+                color: FichaTokens.card(context),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: FichaTokens.border(context)),
+                ),
+                child: Column(
+                  children: p.itensInventario.asMap().entries.map((entry) {
+                    final idx = entry.key;
+                    final item = entry.value;
+                    final esp = RegrasCargaService.obterEspacoItem(item);
+                    return ListTile(
+                      dense: true,
+                      title: Text(
+                        item,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: FichaTokens.textPrimary(context),
+                        ),
+                      ),
+                      subtitle: Text(
+                        '$esp espaço${esp == 1 ? "" : "s"}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: FichaTokens.textSecondary(context),
+                        ),
+                      ),
+                      trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          InkWell(
-                            onTap: () => _adicionarOuEditarItemMochila(
-                              context,
-                              cubit,
-                              index: idx,
-                              valorInicial: item,
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
                             ),
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(minHeight: 44),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 4,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Text(
-                                      '${idx + 1}.',
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.bold,
-                                        color: Color(0xFF94A3B8),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        item,
-                                        style: const TextStyle(
-                                          fontSize: 13.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: Color(0xFF1E293B),
-                                        ),
-                                      ),
-                                    ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFF1F5F9),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        '$esp esp',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          color: Color(0xFF475569),
-                                        ),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Remover $item',
-                                      constraints: const BoxConstraints(
-                                        minWidth: 44,
-                                        minHeight: 44,
-                                      ),
-                                      padding: EdgeInsets.zero,
-                                      onPressed: () =>
-                                          cubit.removerItemMochila(idx),
-                                      icon: const Icon(
-                                        Icons.close_rounded,
-                                        size: 18,
-                                        color: Color(0xFF94A3B8),
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                            decoration: BoxDecoration(
+                              color: FichaTokens.surface(context),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: FichaTokens.border(context),
+                              ),
+                            ),
+                            child: Text(
+                              '$esp esp.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: FichaTokens.textSecondary(context),
                               ),
                             ),
                           ),
-                          if (!ehUltimo)
-                            const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                          IconButton(
+                            tooltip: 'Remover item',
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: () => cubit.removerItemMochila(idx),
+                          ),
                         ],
                       ),
                     );
-                  },
+                  }).toList(),
                 ),
               ),
-            appBottomSafeSliver(context, extra: 0),
+            const SizedBox(height: 14),
+
+            // 4. PROTEÇÕES & ITENS VESTIDOS (COMPACTO — SEM 3 CARDS VAZIOS REPETIDOS)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      'Proteções & Vestidos ($slotsUsados/4)',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: FichaTokens.textPrimary(context),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Regra de itens vestidos T20 JdA',
+                      icon: const Icon(Icons.info_outline_rounded, size: 18),
+                      onPressed: () => FichaInfoSheet.mostrar(
+                        context,
+                        titulo: 'Limite de Itens Vestidos (T20 JdA)',
+                        resumo:
+                            'Você pode vestir até 4 itens simultaneamente (incluindo sua armadura). Itens adicionais na mochila não concedem bônus passivos.',
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            Card(
+              margin: EdgeInsets.zero,
+              color: FichaTokens.card(context),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: FichaTokens.border(context)),
+              ),
+              child: Column(
+                children: [
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.shield_outlined),
+                    title: Text(
+                      p.ehGolem
+                          ? 'Armadura: Chassi de Golem (+2 Def)'
+                          : (p.armaduraEquipada != null
+                                ? 'Armadura: ${p.armaduraEquipada!.nome}'
+                                : 'Armadura: Nenhuma'),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: p.armaduraEquipada != null
+                        ? Text(
+                            'Defesa +${p.armaduraEquipada!.bonusDefesaEfetivo} • Pen. -${p.armaduraEquipada!.penalidadeArmaduraEfetiva.abs()} • ${p.armaduraEquipada!.espacosEfetivos} esp.',
+                          )
+                        : null,
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _selecionarArmadura(context, cubit),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.security_outlined),
+                    title: Text(
+                      p.escudoEquipado != null
+                          ? 'Escudo: ${p.escudoEquipado!.nome}'
+                          : 'Escudo: Nenhum',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: p.escudoEquipado != null
+                        ? Text(
+                            'Defesa +${p.escudoEquipado!.bonusDefesaEfetivo} • Pen. -${p.escudoEquipado!.penalidadeArmaduraEfetiva.abs()}',
+                          )
+                        : null,
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _selecionarEscudo(context, cubit),
+                  ),
+                  ...p.itensVestidosExtras.map(
+                    (it) => Column(
+                      children: [
+                        const Divider(height: 1),
+                        ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.checkroom_outlined),
+                          title: Text(
+                            it.nome,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text('${it.espacos} esp.'),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: () =>
+                                cubit.removerItemVestidoExtra(it.slotIndex),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (slotsLivres > 0) ...[
+                    const Divider(height: 1),
+                    ListTile(
+                      dense: true,
+                      leading: Icon(
+                        Icons.add_circle_outline,
+                        color: FichaTokens.brandPrimary(context),
+                      ),
+                      title: Text(
+                        'Equipar item vestido ($slotsLivres slot${slotsLivres == 1 ? "" : "s"} livre${slotsLivres == 1 ? "" : "s"})',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: FichaTokens.brandPrimary(context),
+                        ),
+                      ),
+                      onTap: () => _adicionarItemVestidoExtra(context, cubit),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ],
         );
       },
     );
   }
-}
 
-class _SlotItemVestidoCard extends StatelessWidget {
-  final int numeroSlot;
-  final String titulo;
-  final String subtitulo;
-  final int espacos;
-  final bool ocupado;
-  final VoidCallback onTap;
-  final VoidCallback? onConfigurarMelhorias;
+  Widget _buildSecaoHeader(
+    BuildContext context, {
+    required String titulo,
+    required String rotuloBotao,
+    required VoidCallback onPressed,
+  }) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          titulo,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+            color: FichaTokens.textPrimary(context),
+          ),
+        ),
+        FilledButton.tonal(
+          onPressed: onPressed,
+          style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            minimumSize: const Size(48, 36),
+          ),
+          child: Text(rotuloBotao),
+        ),
+      ],
+    );
+  }
 
-  const _SlotItemVestidoCard({
-    super.key,
-    required this.numeroSlot,
-    required this.titulo,
-    required this.subtitulo,
-    required this.espacos,
-    required this.ocupado,
-    required this.onTap,
-    this.onConfigurarMelhorias,
-  });
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildMoedaTile({
+    Key? key,
+    required String sigla,
+    required String nome,
+    required String valor,
+    required Color corBadge,
+  }) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: ocupado ? Colors.white : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 54),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: ocupado
-                    ? const Color(0xFFD32F2F).withValues(alpha: 0.4)
-                    : const Color(0xFFE2E8F0),
-              ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: ocupado
-                        ? const Color(0xFFFEF2F2)
-                        : const Color(0xFFE2E8F0),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Center(
-                    child: Text(
-                      '$numeroSlot',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w900,
-                        color: ocupado
-                            ? const Color(0xFFB91C1C)
-                            : const Color(0xFF64748B),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        titulo,
-                        style: TextStyle(
-                          fontWeight: ocupado
-                              ? FontWeight.w800
-                              : FontWeight.w600,
-                          fontSize: 13.5,
-                          color: ocupado
-                              ? const Color(0xFF0F172A)
-                              : const Color(0xFF64748B),
-                        ),
-                      ),
-                      Text(
-                        subtitulo,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: Color(0xFF64748B),
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                if (onConfigurarMelhorias != null)
-                  IconButton(
-                    tooltip: 'Melhorias e Encantos',
-                    constraints: const BoxConstraints(
-                      minWidth: 36,
-                      minHeight: 36,
-                    ),
-                    padding: EdgeInsets.zero,
-                    onPressed: onConfigurarMelhorias,
-                    icon: const Icon(
-                      Icons.auto_awesome_outlined,
-                      size: 18,
-                      color: Color(0xFFD97706),
-                    ),
-                  ),
-                if (ocupado)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      '$espacos esp',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  )
-                else
-                  const Icon(
-                    Icons.add_circle_outline,
-                    size: 20,
-                    color: Color(0xFF94A3B8),
-                  ),
-              ],
-            ),
-          ),
-        ),
+      key: key,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
       ),
-    );
-  }
-}
-
-class _LinhaCompactaEquipamento extends StatelessWidget {
-  final IconData icone;
-  final String nome;
-  final String detalhe;
-  final int espacos;
-  final VoidCallback? onConfigurarMelhorias;
-  final VoidCallback onRemover;
-
-  const _LinhaCompactaEquipamento({
-    required this.icone,
-    required this.nome,
-    required this.detalhe,
-    required this.espacos,
-    this.onConfigurarMelhorias,
-    required this.onRemover,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
+      child: Column(
         children: [
-          Icon(icone, size: 17, color: const Color(0xFF475569)),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  nome,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
-                  ),
-                ),
-                Text(
-                  detalhe,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFF64748B),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (onConfigurarMelhorias != null)
-            IconButton(
-              tooltip: 'Melhorias e Encantos',
-              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-              padding: EdgeInsets.zero,
-              onPressed: onConfigurarMelhorias,
-              icon: const Icon(
-                Icons.auto_awesome_outlined,
-                size: 18,
-                color: Color(0xFFD97706),
-              ),
-            ),
           Text(
-            '$espacos esp',
-            style: const TextStyle(
+            '$sigla • $nome',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: corBadge,
               fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFF64748B),
+              fontWeight: FontWeight.w800,
             ),
           ),
-          IconButton(
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-            onPressed: onRemover,
-            icon: const Icon(Icons.close, size: 18, color: Color(0xFF94A3B8)),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DialogoCarteiraMoeda extends StatefulWidget {
-  final String titulo;
-  final int valorAtual;
-
-  const _DialogoCarteiraMoeda({required this.titulo, required this.valorAtual});
-
-  @override
-  State<_DialogoCarteiraMoeda> createState() => _DialogoCarteiraMoedaState();
-}
-
-class _DialogoCarteiraMoedaState extends State<_DialogoCarteiraMoeda> {
-  late int _saldo;
-  late final TextEditingController _deltaCtrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _saldo = widget.valorAtual;
-    _deltaCtrl = TextEditingController();
-  }
-
-  @override
-  void dispose() {
-    _deltaCtrl.dispose();
-    super.dispose();
-  }
-
-  void _somar(int delta) {
-    _deltaCtrl.clear();
-    setState(() {
-      _saldo = (_saldo + delta).clamp(0, 9999999);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.titulo, style: const TextStyle(fontSize: 17)),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+          const SizedBox(height: 2),
           Text(
-            '$_saldo',
-            style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            alignment: WrapAlignment.center,
-            children: [-10, -1, 1, 10, 100].map((d) {
-              return ActionChip(
-                label: Text(d > 0 ? '+$d' : '$d'),
-                onPressed: () => _somar(d),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _deltaCtrl,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Ou definir valor exato',
-              border: OutlineInputBorder(),
+            valor,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.w900,
             ),
-            onChanged: (txt) {
-              final v = int.tryParse(txt);
-              if (v != null && v >= 0) {
-                setState(() => _saldo = v);
-              }
-            },
           ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('CANCELAR'),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFFD32F2F),
-            foregroundColor: Colors.white,
-          ),
-          onPressed: () => Navigator.pop(context, _saldo),
-          child: const Text('CONFIRMAR'),
-        ),
-      ],
     );
   }
-}
 
-class _DialogoSlotVestidoExtra extends StatefulWidget {
-  final int numeroSlotVisual;
-  final ItemVestido? existente;
-  final ValueChanged<ItemVestido> onSalvar;
-  final VoidCallback onRemover;
-
-  const _DialogoSlotVestidoExtra({
-    required this.numeroSlotVisual,
-    this.existente,
-    required this.onSalvar,
-    required this.onRemover,
-  });
-
-  @override
-  State<_DialogoSlotVestidoExtra> createState() =>
-      _DialogoSlotVestidoExtraState();
-}
-
-class _DialogoSlotVestidoExtraState extends State<_DialogoSlotVestidoExtra> {
-  late final TextEditingController _nomeCtrl;
-  late final TextEditingController _beneficioCtrl;
-  late int _espacos;
-
-  @override
-  void initState() {
-    super.initState();
-    _nomeCtrl = TextEditingController(text: widget.existente?.nome ?? '');
-    _beneficioCtrl = TextEditingController(
-      text: widget.existente?.beneficio ?? '',
-    );
-    _espacos = widget.existente?.espacos ?? 1;
-  }
-
-  @override
-  void dispose() {
-    _nomeCtrl.dispose();
-    _beneficioCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text('Slot ${widget.numeroSlotVisual} — Item Vestido'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _nomeCtrl,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Nome do item vestido',
-                hintText: 'Ex: Manto do Carisma, Botas Velozes...',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _beneficioCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Benefício / Efeito',
-                hintText: 'Ex: +1 em Diplomacia, +3m deslocamento',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Espaços ocupados:',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                DropdownButton<int>(
-                  value: _espacos,
-                  items: [0, 1, 2, 3, 4, 5]
-                      .map(
-                        (e) => DropdownMenuItem(
-                          value: e,
-                          child: Text('$e ${e == 1 ? "espaço" : "espaços"}'),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _espacos = v);
-                  },
-                ),
-              ],
-            ),
-          ],
+  Widget _buildEstadoVazio(BuildContext context, String msg) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: FichaTokens.card(context),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: FichaTokens.border(context)),
+      ),
+      child: Text(
+        msg,
+        style: TextStyle(
+          fontSize: 13,
+          color: FichaTokens.textSecondary(context),
         ),
       ),
-      actions: [
-        if (widget.existente != null)
-          TextButton(
-            onPressed: () {
-              widget.onRemover();
-              Navigator.pop(context);
-            },
-            child: const Text(
-              'DESEQUIPAR',
-              style: TextStyle(color: Colors.red),
-            ),
-          ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('CANCELAR'),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFFD32F2F),
-            foregroundColor: Colors.white,
-          ),
-          onPressed: () {
-            widget.onSalvar(
-              ItemVestido(
-                slotIndex: widget.numeroSlotVisual - 1,
-                nome: _nomeCtrl.text.trim(),
-                beneficio: _beneficioCtrl.text.trim(),
-                espacos: _espacos,
-              ),
-            );
-            Navigator.pop(context);
-          },
-          child: const Text('SALVAR'),
-        ),
-      ],
     );
   }
 }

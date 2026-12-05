@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../domain/entities/personagem/divindade.dart';
 import '../../../../domain/services/data_services/call_divindades.dart';
+import '../../../../domain/services/data_services/call_magias.dart';
+import '../../../../domain/services/data_services/call_pericias.dart';
 import '../../../../domain/validators/validador_divindade.dart';
 import '../../../controllers/ficha_controller/personagem_cubit.dart';
 import '../../../../helpers/deuses_jpeg.dart';
@@ -181,7 +183,7 @@ class _PaginaSelecaoDivindadeState extends State<PaginaSelecaoDivindade> {
                         child: InkWell(
                           onTap: () {
                             if (exigeDevocao) {
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
                                 SnackBar(
                                   content: Text(
                                     "Sua classe (${widget.state.personagem.classes[0].classeDefinicao.nome}) "
@@ -1093,7 +1095,7 @@ class _PaginaSelecaoDivindadeState extends State<PaginaSelecaoDivindade> {
             child: InkWell(
               onTap: () {
                 if (!validacaoPoder.ehElegivel && modoEstrito) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
                     SnackBar(
                       content: Text(
                         "Pré-requisitos não cumpridos: "
@@ -1227,8 +1229,116 @@ class _PaginaSelecaoDivindadeState extends State<PaginaSelecaoDivindade> {
             ),
           );
         }),
+        if (widget.state.poderesConcedidosSelecionados.any(
+          (p) => p.key.toLowerCase() == 'conhecimento_enciclopedico',
+        ))
+          _buildSeletorConhecimentoEnciclopedico(cubit),
+        if (widget.state.poderesConcedidosSelecionados.any(
+          (p) => p.key.toLowerCase() == 'centelha_magica',
+        ))
+          _buildSeletorCentelhaMagica(cubit),
         const SizedBox(height: 20),
       ],
+    );
+  }
+
+  Widget _buildSeletorConhecimentoEnciclopedico(PersonagemCubit cubit) {
+    final hooks = widget.state.personagem.escolhasHooks;
+    final p1 = hooks['conhecimento_enciclopedico_1']?.toString();
+    final p2 = hooks['conhecimento_enciclopedico_2']?.toString();
+    final periciasInt = BancoDePericias.todas
+        .where((p) => p.atributoChave == 'INT')
+        .toList();
+
+    return Card(
+      color: Colors.amber.shade50,
+      margin: const EdgeInsets.only(top: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Conhecimento Enciclopédico — 2 Perícias de INT (${(p1 != null ? 1 : 0) + (p2 != null ? 1 : 0)}/2)',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: periciasInt.map((per) {
+                final sel = p1 == per.key || p2 == per.key;
+                return FilterChip(
+                  label: Text(per.label, style: const TextStyle(fontSize: 12)),
+                  selected: sel,
+                  onSelected: (_) {
+                    if (p1 == per.key) {
+                      cubit.atualizarEscolhaHook(
+                        'conhecimento_enciclopedico_1',
+                        null,
+                      );
+                    } else if (p2 == per.key) {
+                      cubit.atualizarEscolhaHook(
+                        'conhecimento_enciclopedico_2',
+                        null,
+                      );
+                    } else if (p1 == null || p1.isEmpty) {
+                      cubit.atualizarEscolhaHook(
+                        'conhecimento_enciclopedico_1',
+                        per.key,
+                      );
+                    } else {
+                      cubit.atualizarEscolhaHook(
+                        'conhecimento_enciclopedico_2',
+                        per.key,
+                      );
+                    }
+                  },
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSeletorCentelhaMagica(PersonagemCubit cubit) {
+    final escolhida =
+        widget.state.personagem.escolhasHooks['centelha_magica']?.toString();
+    final magias1 = BancoDeMagias.todas.where((m) => m.circulo == 1).toList();
+
+    return Card(
+      color: Colors.deepPurple.shade50,
+      margin: const EdgeInsets.only(top: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Centelha Mágica — 1 Magia de 1º Círculo (${escolhida != null ? "1/1" : "0/1"})',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              initialValue: magias1.any((m) => m.id == escolhida) ? escolhida : null,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                isDense: true,
+                hintText: 'Selecione 1 magia de 1º círculo',
+              ),
+              items: magias1
+                  .map(
+                    (m) => DropdownMenuItem(value: m.id, child: Text(m.nome)),
+                  )
+                  .toList(),
+              onChanged: (val) =>
+                  cubit.atualizarEscolhaHook('centelha_magica', val),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

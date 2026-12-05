@@ -1,7 +1,6 @@
 import 'dart:collection';
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import '../../../core/database/compendium_database.dart';
 import '../../entities/habilidades_complexas/forma_selvagem.dart';
 
 class BancoDeFormasSelvagens {
@@ -21,27 +20,24 @@ class BancoDeFormasSelvagens {
     }
   }
 
-  static List<FormaSelvagem> _parse(String raw) {
-    final List<dynamic> jsonList = jsonDecode(raw);
-    return jsonList
-        .map(
-          (item) =>
-              FormaSelvagem.fromJson(Map<String, dynamic>.from(item as Map)),
-        )
-        .toList();
-  }
-
   static Future<void> carregar() async {
     try {
-      final raw = await rootBundle.loadString(
-        'assets/data/classes_data/especifico_classe/druida/formas_selvagens.json',
-        cache: false,
+      final decoded = await CompendiumDatabase.loadSubsistemaJson(
+        'formas_selvagens',
       );
-      _dados = _parse(raw);
-      _reconstruirIndex();
+      if (decoded is List) {
+        _dados = decoded
+            .map(
+              (item) => FormaSelvagem.fromJson(
+                Map<String, dynamic>.from(item as Map),
+              ),
+            )
+            .toList();
+        _reconstruirIndex();
+      }
     } catch (e, stack) {
-      debugPrint('Erro ao carregar formas_selvagens.json: $e\n$stack');
-      assert(false, 'Erro ao carregar formas_selvagens.json: $e');
+      debugPrint('Erro ao carregar formas_selvagens do SQLite: $e\n$stack');
+      assert(false, 'Erro ao carregar formas_selvagens do SQLite: $e');
     }
   }
 

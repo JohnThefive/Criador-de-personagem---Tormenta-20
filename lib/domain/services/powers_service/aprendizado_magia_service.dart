@@ -223,7 +223,7 @@ class AprendizadoMagiaService {
     if (circuloLiberado > 0 && magia.circulo <= circuloLiberado) return true;
 
     final tipo = magia.tipo.trim().toLowerCase();
-    if ((tipo == 'arcana' || tipo == 'divina') && _possuiTeurgistaMistico(p)) {
+    if ((tipo == 'arcana' || tipo == 'divina') && possuiTeurgistaMistico(p)) {
       final tipoOposto = tipo == 'arcana' ? 'divina' : 'arcana';
       final circuloOposto = obterCirculoMaximoPorTipoMagia(p, tipoOposto);
       if (circuloOposto > 0 && magia.circulo <= circuloOposto) {
@@ -239,7 +239,7 @@ class AprendizadoMagiaService {
     return false;
   }
 
-  static bool _possuiTeurgistaMistico(Personagem p) {
+  static bool possuiTeurgistaMistico(Personagem p) {
     bool match(String s) {
       final norm = s.trim().toLowerCase();
       return norm == 'teurgista_mistico' || norm == 'teurgista místico';
@@ -272,11 +272,14 @@ class AprendizadoMagiaService {
     return (esperadas - atuais).clamp(0, 99);
   }
 
-  /// Retorna a lista de magias elegíveis no nível informado para a classe/caminho
+  /// Retorna a lista de magias elegíveis no nível informado para a classe/caminho,
+  /// respeitando opcionalmente as 3 escolas escolhidas (Bardo/Druida) e Teurgista Místico.
   static List<Magia> obterMagiasDisponiveis(
     String classeId, {
     String? caminhoId,
     int nivelClasse = 1,
+    List<String>? escolasPermitidas,
+    bool incluirTeurgistaMistico = false,
   }) {
     final regras = obterRegrasIniciais(classeId, caminhoId: caminhoId);
     if (!regras.isConjurador || regras.tipoMagia == null) {
@@ -284,9 +287,37 @@ class AprendizadoMagiaService {
     }
 
     final circMax = obterCirculoMaximoClasse(classeId, nivelClasse);
-    return BancoDeMagias.filtrarPorClasseETipo(
+    final circEfetivo = circMax > 0 ? circMax : 1;
+    var lista = BancoDeMagias.filtrarPorClasseETipo(
       tipo: regras.tipoMagia!,
-      circuloMaximo: circMax > 0 ? circMax : 1,
+      circuloMaximo: circEfetivo,
     );
+
+    if (incluirTeurgistaMistico) {
+      final tipoOposto = regras.tipoMagia!.toLowerCase() == 'arcana'
+          ? 'divina'
+          : 'arcana';
+      final extras = BancoDeMagias.filtrarPorClasseETipo(
+        tipo: tipoOposto,
+        circuloMaximo: circEfetivo,
+      );
+      final vistos = lista.map((m) => m.id).toSet();
+      lista = [
+        ...lista,
+        for (final m in extras)
+          if (vistos.add(m.id)) m,
+      ];
+    }
+
+    if (escolasPermitidas != null && escolasPermitidas.isNotEmpty) {
+      final permitidasNorm = escolasPermitidas
+          .map((e) => e.trim().toLowerCase())
+          .toSet();
+      lista = lista
+          .where((m) => permitidasNorm.contains(m.escola.trim().toLowerCase()))
+          .toList();
+    }
+
+    return lista;
   }
 }

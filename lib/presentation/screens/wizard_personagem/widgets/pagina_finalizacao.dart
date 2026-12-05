@@ -5,7 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../../domain/entities/personagem/personagem.dart';
+import '../../../../domain/services/data_services/call_magias.dart';
+import '../../../../domain/services/data_services/call_pericias.dart';
 import '../../../../domain/services/ficha_services/personagem_storage_service.dart';
+import '../../../../domain/services/powers_service/poder_validador_service.dart';
 import '../../../controllers/ficha_controller/personagem_cubit.dart';
 import '../../../controllers/home_controller/home_cubit.dart';
 
@@ -160,8 +164,13 @@ class _PaginaFinalizacaoState extends State<PaginaFinalizacao> {
             p1.alinhamento != p2.alinhamento ||
             p1.pvTotal != p2.pvTotal ||
             p1.pmTotal != p2.pmTotal ||
-            p1.defesaBase != p2.defesaBase ||
+            p1.defesaFinal != p2.defesaFinal ||
             p1.tamanho != p2.tamanho ||
+            p1.deslocamentoEfetivoMetros != p2.deslocamentoEfetivoMetros ||
+            p1.poderesGerais != p2.poderesGerais ||
+            p1.poderesConcedidos != p2.poderesConcedidos ||
+            p1.periciasTreinadas != p2.periciasTreinadas ||
+            p1.magiasConhecidas != p2.magiasConhecidas ||
             p1.tibares != p2.tibares ||
             p1.cargaAtual != p2.cargaAtual ||
             p1.limiteCarga != p2.limiteCarga ||
@@ -487,6 +496,7 @@ class _PaginaFinalizacaoState extends State<PaginaFinalizacao> {
                         Expanded(
                           flex: 2,
                           child: DropdownButtonFormField<String>(
+                            isExpanded: true,
                             initialValue: p.alinhamento,
                             style: const TextStyle(
                               color: Color(0xFF1F2937),
@@ -795,14 +805,15 @@ class _PaginaFinalizacaoState extends State<PaginaFinalizacao> {
                     const SizedBox(height: 12),
                     Row(
                       children: [
-                        // Defesa Base
+                        // Defesa Final
                         Expanded(
                           child: _buildCombatStatItem(
                             icon: Icons.security_rounded,
-                            label: "Defesa Base",
+                            label: "Defesa Final",
                             sigla: "DEFESA",
-                            valor: "${p.defesaBase}",
-                            detalhe: "10 + Destreza",
+                            valor: "${p.defesaFinal}",
+                            detalhe:
+                                "Deslocamento: ${p.deslocamentoEfetivoFormatado}",
                             fundoCor: const Color(0xFFF0FDF4),
                             bordaCor: const Color(0xFFBBF7D0),
                             iconeCor: const Color(0xFF16A34A),
@@ -952,26 +963,30 @@ class _PaginaFinalizacaoState extends State<PaginaFinalizacao> {
                                   size: 20,
                                 ),
                                 const SizedBox(width: 8),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text(
-                                      "CARGA",
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: Color(0xFF166534),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        "CARGA",
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF166534),
+                                        ),
                                       ),
-                                    ),
-                                    Text(
-                                      "${p.cargaAtual}/${p.limiteCarga} esp.",
-                                      style: const TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.bold,
-                                        color: Color(0xFF15803D),
+                                      Text(
+                                        "${p.cargaAtual}/${p.limiteCarga} esp.",
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF15803D),
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),
@@ -1065,6 +1080,13 @@ class _PaginaFinalizacaoState extends State<PaginaFinalizacao> {
               ),
             ),
 
+            const SizedBox(height: 16),
+
+            // ==========================================
+            // CARD 4: RESUMO DE PODERES, PERÍCIAS, MAGIAS E AUDITORIA
+            // ==========================================
+            _buildCardResumoBuild(p),
+
             const SizedBox(height: 20),
 
             // ==========================================
@@ -1127,7 +1149,9 @@ class _PaginaFinalizacaoState extends State<PaginaFinalizacao> {
                                 .read<HomeCubit>()
                                 .carregarPersonagensReais();
 
-                            ScaffoldMessenger.of(context).showSnackBar(
+                            ScaffoldMessenger.of(context)
+                              ..clearSnackBars()
+                              ..showSnackBar(
                               SnackBar(
                                 backgroundColor: const Color(0xFF1F2937),
                                 behavior: SnackBarBehavior.floating,
@@ -1170,6 +1194,153 @@ class _PaginaFinalizacaoState extends State<PaginaFinalizacao> {
           ],
         );
       },
+    );
+  }
+
+  Widget _buildCardResumoBuild(Personagem p) {
+    final alertas = <String>[];
+    if (p.classes.isNotEmpty) {
+      for (final pod in p.poderesGerais) {
+        final res = PoderValidadorService.validar(
+          personagem: p,
+          classeDoPersonagem: p.classes[0],
+          poder: pod,
+        );
+        if (!res.jaPossui && res.pendencias.isNotEmpty) {
+          alertas.add(
+            '${pod.nome}: requer ${res.pendencias.map((r) => r.descricao).join(", ")}',
+          );
+        }
+      }
+    }
+
+    final periciasLabels = p.periciasTreinadas
+        .map<String>((k) => BancoDePericias.getByKey(k).label)
+        .toList();
+    final poderesNomes = <String>[
+      ...?p.raca?.habilidadesRaca.keys,
+      ...p.poderesGerais.map<String>((pod) => pod.nome),
+      ...p.poderesConcedidos.map<String>((pod) => pod.nome),
+    ];
+    final magiasNomes = p.magiasConhecidas.map<String>((id) {
+      final m = BancoDeMagias.getById(id);
+      return m.id == 'UNKNOWN' ? id : m.nome;
+    }).toList();
+
+    return Card(
+      color: Colors.white,
+      elevation: 1.5,
+      shadowColor: Colors.black.withValues(alpha: 0.08),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFE5E7EB)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Resumo da Ficha (Conferência Final)',
+              style: TextStyle(
+                color: Color(0xFF111827),
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '${p.raca?.nome ?? "Sem raça"} • '
+              '${p.classes.isNotEmpty ? p.classes[0].classeDefinicao.nome : "Sem classe"}'
+              '${p.origem != null ? " • ${p.origem!.nome}" : ""}'
+              '${p.divindade != null ? " • Devoto de ${p.divindade!.nome}" : ""}',
+              style: const TextStyle(fontSize: 12.5, color: Color(0xFF4B5563)),
+            ),
+            if (alertas.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFFCA5A5)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Atenção — Pré-requisitos pendentes após os Atributos:',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF991B1B),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    ...alertas.map(
+                      (a) => Text(
+                        '• $a',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: Color(0xFF7F1D1D),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (poderesNomes.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Habilidades & Poderes (${poderesNomes.length}):',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF374151),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                poderesNomes.join(' • '),
+                style: const TextStyle(fontSize: 12, color: Color(0xFF4B5563)),
+              ),
+            ],
+            if (periciasLabels.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Perícias Treinadas (${periciasLabels.length}):',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF374151),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                periciasLabels.join(' • '),
+                style: const TextStyle(fontSize: 12, color: Color(0xFF4B5563)),
+              ),
+            ],
+            if (magiasNomes.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Magias Conhecidas (${magiasNomes.length}):',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF374151),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                magiasNomes.join(' • '),
+                style: const TextStyle(fontSize: 12, color: Color(0xFF4B5563)),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 

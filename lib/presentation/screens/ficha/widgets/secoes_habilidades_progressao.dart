@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import '../../../../domain/entities/personagem/personagem.dart';
 import '../../../../domain/services/ficha_services/calculo_ficha_service.dart';
 import '../../../controllers/ficha_controller/ficha_cubit.dart';
+import '../../../widgets/app_safe_scaffold.dart';
 import 'dialogos_ficha.dart';
+import 'ficha_tokens.dart';
 
 /// Botão compacto (>= 44px área útil) para ativar qualquer poder que consuma PM.
 class BotaoAtivarPoderPM extends StatelessWidget {
@@ -145,18 +147,279 @@ class SecaoProficienciasEGerais extends StatelessWidget {
     required this.cubit,
   });
 
-  Future<void> _adicionarProficiencia(BuildContext context) async {
+  static const _catalogoProficiencias = <({String nome, String categoria, String detalhe})>[
+    (
+      nome: 'Armas Simples',
+      categoria: 'Proficiência',
+      detalhe: 'Adagas, clavas, lanças, arcos curtos e demais armas simples sem penalidade de -5.',
+    ),
+    (
+      nome: 'Armas Marciais',
+      categoria: 'Proficiência',
+      detalhe: 'Espadas longas, machados de batalha, arcos longos, montantes e armas de guerra.',
+    ),
+    (
+      nome: 'Armas Exóticas',
+      categoria: 'Proficiência',
+      detalhe: 'Katana, espada bastarda (1 mão), corrente com cravos, chicote e armas raras.',
+    ),
+    (
+      nome: 'Armas de Fogo',
+      categoria: 'Proficiência',
+      detalhe: 'Pistolas, mosquetes e armas de pólvora (ex: poder de Bucaneiro ou Proficiência).',
+    ),
+    (
+      nome: 'Armaduras Leves',
+      categoria: 'Proficiência',
+      detalhe: 'Couro, gibão de peles e couraça sem sofrer penalidade por falta de proficiência.',
+    ),
+    (
+      nome: 'Armaduras Pesadas',
+      categoria: 'Proficiência',
+      detalhe: 'Brunea, cota de malha, meia-armadura e armadura completa sem penalidade extra.',
+    ),
+    (
+      nome: 'Escudos',
+      categoria: 'Proficiência',
+      detalhe: 'Permite empunhar escudos leves e pesados mantendo bônus na Defesa sem penalidade extra.',
+    ),
+    (
+      nome: 'Visão na Penumbra',
+      categoria: 'Sentido',
+      detalhe: 'Enxerga normalmente em áreas de luz fraca (meia-luz), ignorando camuflagem leve.',
+    ),
+    (
+      nome: 'Visão no Escuro',
+      categoria: 'Sentido',
+      detalhe: 'Enxerga no escuro total em preto e branco (alcance padrão 18m ou conforme a habilidade).',
+    ),
+    (
+      nome: 'Faro',
+      categoria: 'Sentido',
+      detalhe: 'Percebe inimigos invisíveis ou escondidos em alcance curto pelo olfato.',
+    ),
+    (
+      nome: 'Deslocamento de Escalada',
+      categoria: 'Movimentação',
+      detalhe: 'Escala superfícies verticais sem precisar de testes rotineiros de Atletismo.',
+    ),
+    (
+      nome: 'Deslocamento de Natação',
+      categoria: 'Movimentação',
+      detalhe: 'Move-se na água com naturalidade e evita penalidades comuns de combate submerso.',
+    ),
+    (
+      nome: 'Deslocamento de Voo',
+      categoria: 'Movimentação',
+      detalhe: 'Desloca-se livremente pelo ar conforme a habilidade ou poder concedido.',
+    ),
+  ];
+
+  static String _detalheItem(String nome) {
+    final lower = nome.trim().toLowerCase();
+    for (final item in _catalogoProficiencias) {
+      if (item.nome.toLowerCase() == lower) return item.detalhe;
+    }
+    return 'Proficiência, sentido ou característica especial registrada para este personagem (pode vir de raça, poder de classe, poder geral ou acordo com o mestre).';
+  }
+
+  Future<void> _adicionarProficienciaPersonalizada(BuildContext context) async {
     final res = await showDialog<String>(
       context: context,
       builder: (_) => const CampoTextoDialog(
-        titulo: 'Nova Proficiência / Imunidade / Sentido',
+        titulo: 'Proficiência ou Sentido Personalizado',
         label: 'Descrição',
-        hint: 'Ex: Armas de Fogo, Visão no Escuro 18m, Escalada 9m...',
+        hint: 'Ex: Armas de Fogo (Pistola), Visão no Escuro 18m...',
         textoBotaoConfirmar: 'ADICIONAR',
       ),
     );
+    if (res != null && res.trim().isNotEmpty) {
+      cubit.adicionarProficienciaExtra(res.trim());
+    }
+  }
+
+  Future<void> _adicionarProficiencia(
+    BuildContext context,
+    ResumoProficienciasESentidos resumo,
+  ) async {
+    final jaPossui = {
+      ...resumo.proficienciasClasse.map((e) => e.toLowerCase()),
+      ...resumo.proficienciasExtras.map((e) => e.toLowerCase()),
+    };
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: FichaTokens.card(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        maxChildSize: 0.92,
+        builder: (_, ctrl) => Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 12, 6),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.verified_user_outlined,
+                    color: FichaTokens.brandPrimary(ctx),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Escolher Proficiência ou Sentido',
+                          style: TextStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
+                            color: FichaTokens.textPrimary(ctx),
+                          ),
+                        ),
+                        Text(
+                          'Selecione da lista oficial (ex: poder de classe/geral) ou adicione personalizado.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: FichaTokens.textSecondary(ctx),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView.separated(
+                controller: ctrl,
+                padding: appListPaddingWithBottomInset(
+                  ctx,
+                  const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                ),
+                itemCount: _catalogoProficiencias.length + 1,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (_, idx) {
+                  if (idx == _catalogoProficiencias.length) {
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _adicionarProficienciaPersonalizada(context);
+                        },
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        label: const Text('Digitar personalizado...'),
+                      ),
+                    );
+                  }
+                  final item = _catalogoProficiencias[idx];
+                  final possui = jaPossui.contains(item.nome.toLowerCase());
+                  final corCat = item.categoria == 'Proficiência'
+                      ? FichaTokens.brandPrimary(ctx)
+                      : FichaTokens.mana(ctx);
+                  return ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 4,
+                    ),
+                    leading: CircleAvatar(
+                      backgroundColor: corCat.withValues(alpha: 0.12),
+                      child: Icon(
+                        item.categoria == 'Proficiência'
+                            ? Icons.shield_outlined
+                            : Icons.visibility_outlined,
+                        color: corCat,
+                        size: 19,
+                      ),
+                    ),
+                    title: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            item.nome,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: FichaTokens.textPrimary(ctx),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: corCat.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            item.categoria,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: corCat,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    subtitle: Text(
+                      item.detalhe,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: FichaTokens.textSecondary(ctx),
+                      ),
+                    ),
+                    trailing: possui
+                        ? Icon(
+                            Icons.check_circle_rounded,
+                            color: FichaTokens.trained(ctx),
+                          )
+                        : const Icon(Icons.add_circle_outline_rounded),
+                    onTap: possui
+                        ? null
+                        : () {
+                            cubit.adicionarProficienciaExtra(item.nome);
+                            Navigator.pop(ctx);
+                          },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editarDeslocamento(BuildContext context) async {
+    final res = await showDialog<String>(
+      context: context,
+      builder: (_) => CampoTextoDialog(
+        titulo: 'Deslocamento Base (metros)',
+        valorInicial: personagem.deslocamentoBaseMetros % 1 == 0
+            ? '${personagem.deslocamentoBaseMetros.toInt()}'
+            : '${personagem.deslocamentoBaseMetros}',
+        label: 'Deslocamento em metros (ex: 9, 12, 10.5)',
+        hint: 'Sugestão racial: ${personagem.deslocamentoRacialSugeridoFormatado}',
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      ),
+    );
     if (res != null) {
-      cubit.adicionarProficienciaExtra(res);
+      final parsed = double.tryParse(res.replaceAll(',', '.'));
+      if (parsed != null) {
+        cubit.definirDeslocamentoCustom(parsed);
+      }
     }
   }
 
@@ -184,52 +447,64 @@ class SecaoProficienciasEGerais extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Deslocamento
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
+        // Deslocamento (editável direto aqui também!)
+        Material(
+          color: FichaTokens.card(context),
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.directions_run_rounded,
-                  color: Color(0xFFD32F2F),
-                ),
+            onTap: () => _editarDeslocamento(context),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: FichaTokens.border(context)),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Deslocamento Terrestre',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF64748B),
-                        fontWeight: FontWeight.w600,
-                      ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: FichaTokens.brandSurface(context),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    Text(
-                      resumo.deslocamentoBase,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF0F172A),
-                      ),
+                    child: Icon(
+                      Icons.directions_run_rounded,
+                      color: FichaTokens.brandPrimary(context),
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Deslocamento Terrestre',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: FichaTokens.textSecondary(context),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          resumo.deslocamentoBase,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: FichaTokens.textPrimary(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.edit_outlined,
+                    size: 18,
+                    color: FichaTokens.textSecondary(context),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
 
@@ -239,9 +514,9 @@ class SecaoProficienciasEGerais extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: FichaTokens.card(context),
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
+            border: Border.all(color: FichaTokens.border(context)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -249,29 +524,43 @@ class SecaoProficienciasEGerais extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Proficiências & Sentidos',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF0F172A),
+                  Expanded(
+                    child: Text(
+                      'Proficiências & Sentidos',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: FichaTokens.textPrimary(context),
+                      ),
                     ),
                   ),
                   TextButton.icon(
+                    key: const Key('btn_adicionar_proficiencia_resumo'),
                     style: TextButton.styleFrom(
                       minimumSize: const Size(44, 44),
                     ),
-                    onPressed: () => _adicionarProficiencia(context),
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Adicionar'),
+                    onPressed: () => _adicionarProficiencia(context, resumo),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Escolher'),
                   ),
                 ],
               ),
+              Text(
+                'Toque em qualquer item para ver detalhes. Use "Escolher" para adicionar proficiências ganhas por poderes (ex: Armas de Fogo).',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: FichaTokens.textSecondary(context),
+                ),
+              ),
+              const SizedBox(height: 10),
               if (resumo.proficienciasClasse.isEmpty &&
                   resumo.proficienciasExtras.isEmpty)
-                const Text(
+                Text(
                   'Nenhuma proficiência especial registrada.',
-                  style: TextStyle(fontSize: 12.5, color: Color(0xFF94A3B8)),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: FichaTokens.textSecondary(context),
+                  ),
                 )
               else
                 Wrap(
@@ -279,66 +568,112 @@ class SecaoProficienciasEGerais extends StatelessWidget {
                   runSpacing: 6,
                   children: [
                     ...resumo.proficienciasClasse.map(
-                      (prof) => Chip(
-                        backgroundColor: const Color(0xFFF1F5F9),
+                      (prof) => ActionChip(
+                        backgroundColor: FichaTokens.surface(context),
+                        side: BorderSide(color: FichaTokens.border(context)),
+                        avatar: Icon(
+                          Icons.shield_outlined,
+                          size: 15,
+                          color: FichaTokens.textSecondary(context),
+                        ),
                         label: Text(
                           prof,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
+                            color: FichaTokens.textPrimary(context),
                           ),
+                        ),
+                        onPressed: () => FichaInfoSheet.mostrar(
+                          context,
+                          titulo: prof,
+                          resumo: _detalheItem(prof),
+                          notaRegra: 'Origem: Proficiência base da sua classe.',
                         ),
                       ),
                     ),
                     ...List.generate(resumo.proficienciasExtras.length, (idx) {
                       final extra = resumo.proficienciasExtras[idx];
                       return InputChip(
-                        backgroundColor: const Color(0xFFFEF2F2),
+                        backgroundColor: FichaTokens.brandSurface(context),
+                        side: BorderSide(
+                          color: FichaTokens.brandPrimary(
+                            context,
+                          ).withValues(alpha: 0.35),
+                        ),
                         label: Text(
                           extra,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: Color(0xFFB91C1C),
+                            color: FichaTokens.brandPrimary(context),
                           ),
+                        ),
+                        onPressed: () => FichaInfoSheet.mostrar(
+                          context,
+                          titulo: extra,
+                          resumo: _detalheItem(extra),
+                          notaRegra:
+                              'Origem: Proficiência/sentido adicionado por poder ou escolha do jogador.',
                         ),
                         onDeleted: () => cubit.removerProficienciaExtra(idx),
                       );
                     }),
                   ],
                 ),
-              if (resumo.sentidosEDeslocamentosEspeciais.isNotEmpty) ...[
-                const Divider(height: 22),
-                const Text(
-                  'Sentidos, Imunidades & Movimentação Detectados:',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF334155),
-                  ),
+              const Divider(height: 22),
+              Text(
+                'Sentidos, Imunidades & Movimentação',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: FichaTokens.textPrimary(context),
                 ),
-                const SizedBox(height: 8),
+              ),
+              const SizedBox(height: 6),
+              if (resumo.sentidosEDeslocamentosEspeciais.isEmpty)
+                Row(
+                  children: [
+                    Icon(
+                      Icons.visibility_outlined,
+                      size: 15,
+                      color: FichaTokens.textSecondary(context),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Visão comum (sem sentidos especiais raciais detectados). Toque em "Escolher" para adicionar sentidos de poderes ou itens.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: FichaTokens.textSecondary(context),
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              else
                 ...resumo.sentidosEDeslocamentosEspeciais.map(
                   (item) => Padding(
                     padding: const EdgeInsets.only(bottom: 6),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Padding(
-                          padding: EdgeInsets.only(top: 3),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
                           child: Icon(
                             Icons.visibility_outlined,
                             size: 15,
-                            color: Color(0xFFD32F2F),
+                            color: FichaTokens.brandPrimary(context),
                           ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             item,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12.5,
-                              color: Color(0xFF334155),
+                              color: FichaTokens.textPrimary(context),
                               height: 1.35,
                             ),
                           ),
@@ -347,7 +682,6 @@ class SecaoProficienciasEGerais extends StatelessWidget {
                     ),
                   ),
                 ),
-              ],
             ],
           ),
         ),

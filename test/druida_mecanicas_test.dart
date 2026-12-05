@@ -1,10 +1,6 @@
-import 'dart:convert';
-import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:t20_creator/domain/entities/personagem/atributos.dart';
-import 'package:t20_creator/domain/entities/personagem/classe.dart';
 import 'package:t20_creator/domain/entities/personagem/classe_do_personagem.dart';
-import 'package:t20_creator/domain/entities/habilidades_complexas/companheiro_animal.dart';
 import 'package:t20_creator/domain/entities/habilidades_complexas/forma_selvagem.dart';
 import 'package:t20_creator/domain/entities/personagem/personagem.dart';
 import 'package:t20_creator/domain/entities/personagem/poder.dart';
@@ -16,37 +12,10 @@ import 'package:t20_creator/domain/services/ficha_services/personagem_storage_se
 
 void main() {
   setUpAll(() async {
-    // Carrega dados de teste se em ambiente VM
-    final arquivoClasses = File('assets/data/classes_data/banco_classe.json');
-    if (arquivoClasses.existsSync()) {
-      final jsonList = jsonDecode(arquivoClasses.readAsStringSync()) as List;
-      BancoDeClasses.carregarParaTestes(
-        jsonList.map((e) => Classe.fromJson(e)).toList(),
-      );
-    }
-
-    final arquivoFormas = File(
-      'assets/data/classes_data/especifico_classe/druida/formas_selvagens.json',
-    );
-    if (arquivoFormas.existsSync()) {
-      final jsonList = jsonDecode(arquivoFormas.readAsStringSync()) as List;
-      BancoDeFormasSelvagens.carregarParaTestes(
-        jsonList.map((e) => FormaSelvagem.fromJson(e)).toList(),
-      );
-    }
-
-    final arquivoCompanheiros = File(
-      'assets/data/classes_data/especifico_classe/druida/tipos_companheiro_animal.json',
-    );
-    if (arquivoCompanheiros.existsSync()) {
-      final jsonMap =
-          jsonDecode(arquivoCompanheiros.readAsStringSync())
-              as Map<String, dynamic>;
-      final jsonList = jsonMap['tipos'] as List;
-      BancoDeCompanheiros.carregarParaTestes(
-        jsonList.map((e) => TipoCompanheiroAnimal.fromJson(e)).toList(),
-      );
-    }
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await BancoDeClasses.carregar();
+    await BancoDeFormasSelvagens.carregar();
+    await BancoDeCompanheiros.carregar();
   });
 
   Personagem criarDruidaBase({

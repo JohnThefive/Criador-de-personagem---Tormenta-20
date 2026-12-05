@@ -18,6 +18,7 @@ import '../../../domain/services/ficha_services/motor_multiclasse_service.dart';
 import '../../../domain/services/ficha_services/personagem_storage_service.dart';
 import '../../../domain/services/powers_service/aprendizado_magia_service.dart';
 import '../../../domain/entities/personagem/resumo_level_up.dart';
+import '../../../domain/services/powers_service/effect_engine.dart';
 import 'ficha_state.dart';
 
 class FichaCubit extends Cubit<FichaState> {
@@ -367,6 +368,42 @@ class FichaCubit extends Cubit<FichaState> {
     return true;
   }
 
+  Future<void> ativarHook(String id, {int? danoRecebido}) async {
+    final p = personagem;
+    final hook = EffectEngine.avaliar(p).togglesCombate.where((t) => t.id == id).firstOrNull;
+    if (hook == null) return;
+    final ativos = {...p.togglesCombateAtivos};
+    if (hook.ativo && id != 'durao') {
+      ativos.remove(id);
+      await atualizarPersonagem(p.copyWith(togglesCombateAtivos: ativos));
+      return;
+    }
+    if (id == 'durao' && (danoRecebido == null || danoRecebido <= 0)) return;
+    final gasto = CalculoFichaService.tentarGastarPM(p, hook.pmCost);
+    if (!gasto.sucesso) {
+      emit(state.copyWith(mensagemErro: gasto.mensagemErro, anularSucesso: true));
+      return;
+    }
+    var atualizado = gasto.personagemAtualizado;
+    if (id == 'durao') {
+      ativos.remove(id);
+      atualizado = atualizado.aplicarDano(danoRecebido! ~/ 2);
+    } else {
+      ativos.add(id);
+    }
+    await atualizarPersonagem(atualizado.copyWith(togglesCombateAtivos: ativos));
+  }
+
+  ({int ataque, int dano}) iniciarRolagemComArma(Arma arma) {
+    final p = personagem;
+    final resultado = EffectEngine.prepararAtaque(p, corpoACorpo: arma.ehCorpoACorpo);
+    final ativos = resultado.ativos;
+    if (ativos.length != p.togglesCombateAtivos.length) {
+      unawaited(atualizarPersonagem(p.copyWith(togglesCombateAtivos: ativos)));
+    }
+    return (ataque: resultado.ataque, dano: resultado.dano);
+  }
+
   /// Recupera Pontos de Mana (PM), respeitando regras de Punição Divina
   Future<bool> recuperarPM(int recuperado) async {
     if (recuperado <= 0) return false;
@@ -396,22 +433,59 @@ class FichaCubit extends Cubit<FichaState> {
     await atualizarPersonagem(atualizado);
   }
 
-  /// Adiciona Pontos de Experiência (XP)
+  static const int maxXpPorAdicao = 100000;
+  static const int maxXpTotal = 300000;
+
+  /// Adiciona Pontos de Experiência (XP) com validação de limites lógicos
   Future<void> adicionarXP(int valor) async {
-    if (valor <= 0) return;
+    if (valor <= 0) {
+      emit(
+        state.copyWith(
+          mensagemErro: 'Informe um valor de XP positivo maior que zero.',
+        ),
+      );
+      return;
+    }
+    if (valor > maxXpPorAdicao) {
+      emit(
+        state.copyWith(
+          mensagemErro:
+              'Valor muito alto! Adicione no máximo $maxXpPorAdicao XP por vez.',
+        ),
+      );
+      return;
+    }
     final anterior = state.personagem;
-    final atualizado = anterior.adicionarXP(valor);
-    String? feedback = '+$valor XP adicionados!';
+    final novoTotal = (anterior.experienciaAtual + valor).clamp(0, maxXpTotal);
+    final ganhoReal = novoTotal - anterior.experienciaAtual;
+    if (ganhoReal <= 0) {
+      emit(
+        state.copyWith(
+          mensagemErro: 'Limite máximo de $maxXpTotal XP já atingido.',
+        ),
+      );
+      return;
+    }
+    final atualizado = anterior.adicionarXP(ganhoReal);
+    String? feedback = '+$ganhoReal XP adicionados!';
     if (!anterior.temXpSuficienteParaSubirNivel &&
         atualizado.temXpSuficienteParaSubirNivel) {
       feedback =
-          '+$valor XP adicionados! Você acumulou XP suficiente para subir para o nível ${atualizado.nivelPersonagem + 1}!';
+          '+$ganhoReal XP adicionados! Você acumulou XP suficiente para subir para o nível ${atualizado.nivelPersonagem + 1}!';
     }
     await atualizarPersonagem(atualizado, mensagemSucesso: feedback);
   }
 
   /// Define um valor exato para os Pontos de Experiência (XP) acumulados
   Future<void> definirXP(int novoTotal) async {
+    if (novoTotal < 0 || novoTotal > maxXpTotal) {
+      emit(
+        state.copyWith(
+          mensagemErro: 'XP total deve estar entre 0 e $maxXpTotal.',
+        ),
+      );
+      return;
+    }
     final atualizado = state.personagem.definirXP(novoTotal);
     await atualizarPersonagem(
       atualizado,
@@ -979,5 +1053,92 @@ class FichaCubit extends Cubit<FichaState> {
   Future<void> removerFoto() async {
     final atualizado = state.personagem.copyWith(anularFoto: true);
     await atualizarPersonagem(atualizado);
+  }
+
+  // --- RESGATES DE USO ÚNICO (BENEFÍCIOS DE 1º NÍVEL: ESPECIALISTA, PROTÓTIPO, ESPÓLIO) ---
+
+  /// Resgate único de Especialista (Ladino): registra max(1, INT) perícias treinadas
+  /// nas quais o Ladino pode gastar 1 PM para dobrar o bônus de treinamento.
+  Future<void> resgatarEspecialistaLadino(List<String> periciasKeys) async {
+    final p = state.personagem;
+    final hooks = Map<String, dynamic>.from(p.escolhasHooks)
+      ..['ladino_especialista_pericias'] = periciasKeys
+          .map((k) => k.trim().toUpperCase())
+          .toList()
+      ..['ladino_especialista_concluido'] = true;
+
+    await atualizarPersonagem(
+      p.copyWith(escolhasHooks: hooks),
+      mensagemSucesso: 'Especialista configurado com sucesso!',
+    );
+  }
+
+  /// Resgate único de Protótipo (Inventor): item superior (+1 melhoria) ou 10 alquímicos até T$ 500.
+  Future<void> resgatarPrototipoInventor({
+    required String descricaoItem,
+    Arma? arma,
+  }) async {
+    final p = state.personagem;
+    final itens = List<String>.from(p.itensInventario)
+      ..removeWhere((i) => i.startsWith('Protótipo ('));
+    final armas = List<Arma>.from(p.armas);
+
+    if (arma != null) {
+      armas.add(arma);
+    } else if (descricaoItem.trim().isNotEmpty) {
+      itens.add(descricaoItem.trim());
+    }
+
+    final hooks = Map<String, dynamic>.from(p.escolhasHooks)
+      ..['inventor_prototipo_concluido'] = true
+      ..['inventor_prototipo_item'] = descricaoItem.trim();
+
+    await atualizarPersonagem(
+      p.copyWith(armas: armas, itensInventario: itens, escolhasHooks: hooks),
+      mensagemSucesso: 'Protótipo resgatado: ${descricaoItem.trim()}',
+    );
+  }
+
+  /// Resgate único de Espólio (Nobre): item gratuito de até T$ 2.000.
+  Future<void> resgatarEspolioNobre({
+    required String descricaoItem,
+    Arma? arma,
+    Protecao? protecao,
+  }) async {
+    final p = state.personagem;
+    final itens = List<String>.from(p.itensInventario)
+      ..removeWhere((i) => i.startsWith('Espólio ('));
+    final armas = List<Arma>.from(p.armas);
+    var armaduraEq = p.armaduraEquipada;
+    var escudoEq = p.escudoEquipado;
+
+    if (arma != null) {
+      armas.add(arma);
+    } else if (protecao != null) {
+      if (protecao.ehEscudo && escudoEq == null) {
+        escudoEq = protecao;
+      } else if (!protecao.ehEscudo && armaduraEq == null && !p.ehGolem) {
+        armaduraEq = protecao;
+      } else {
+        itens.add('${protecao.nome} (Espólio)');
+      }
+    } else if (descricaoItem.trim().isNotEmpty) {
+      itens.add(descricaoItem.trim());
+    }
+
+    final hooks = Map<String, dynamic>.from(p.escolhasHooks)
+      ..['nobre_espolio_concluido'] = true
+      ..['nobre_espolio_item'] = descricaoItem.trim();
+
+    await atualizarPersonagem(
+      p.copyWith(
+        armas: armas,
+        itensInventario: itens,
+        armaduraEquipada: armaduraEq,
+        escudoEquipado: escudoEq,
+        escolhasHooks: hooks,
+      ),
+      mensagemSucesso: 'Espólio resgatado: ${descricaoItem.trim()}',
+    );
   }
 }

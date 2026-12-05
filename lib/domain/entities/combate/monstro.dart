@@ -179,7 +179,9 @@ class AtaqueMonstro {
   final String nome;
   final int bonusAtaque; // ex: +8
   final String dano; // ex: "1d8+4"
-  final String? danoExtra; // ex: "2d8 essencia"
+  final String? _danoExtra;
+  final List<({String dano, String tipo})> parcelasExtras;
+  String? get danoExtra => parcelasExtras.isEmpty ? _danoExtra : parcelasExtras.map((p) => "${p.dano} ${p.tipo}").join(" + "); // ex: "2d8 essencia"
   final int margemAmeaca; // ex: 20
   final int multiplicadorCritico; // ex: 2
   final TipoDanoArma tipoDano;
@@ -193,7 +195,8 @@ class AtaqueMonstro {
     required this.nome,
     required this.bonusAtaque,
     required this.dano,
-    this.danoExtra,
+    String? danoExtra,
+    this.parcelasExtras = const [],
     this.margemAmeaca = 20,
     this.multiplicadorCritico = 2,
     this.tipoDano = TipoDanoArma.impacto,
@@ -202,7 +205,7 @@ class AtaqueMonstro {
     this.acao = 'padrao',
     this.custoPm = 0,
     this.descricaoEfeito,
-  });
+  }) : _danoExtra = danoExtra;
 
   static TipoDanoArma _parseTipoDanoArma(String? raw) {
     final norm = (raw ?? '').toLowerCase().trim();
@@ -222,6 +225,7 @@ class AtaqueMonstro {
       bonusAtaque: (json['bonusAtaque'] as num?)?.toInt() ?? 0,
       dano: (json['dano'] ?? '1d4').toString(),
       danoExtra: json['danoExtra']?.toString(),
+      parcelasExtras: [for (final p in (json['parcelasExtras'] as List? ?? const []).whereType<Map>()) (dano: p['dano'].toString(), tipo: p['tipo'].toString())],
       margemAmeaca: (json['margemAmeaca'] as num?)?.toInt() ?? 20,
       multiplicadorCritico: (json['multiplicadorCritico'] as num?)?.toInt() ?? 2,
       tipoDano: _parseTipoDanoArma(bruto),
@@ -239,6 +243,7 @@ class AtaqueMonstro {
         'bonusAtaque': bonusAtaque,
         'dano': dano,
         'danoExtra': danoExtra,
+        if (parcelasExtras.isNotEmpty) 'parcelasExtras': [for (final p in parcelasExtras) {'dano':p.dano,'tipo':p.tipo}],
         'margemAmeaca': margemAmeaca,
         'multiplicadorCritico': multiplicadorCritico,
         'tipoDano': tipoDanoBruto ?? tipoDano.name,

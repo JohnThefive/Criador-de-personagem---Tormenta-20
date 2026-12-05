@@ -1,24 +1,22 @@
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import '../../../core/database/compendium_database.dart';
 
 class BancoDeRegrasMontariaSagrada {
   static Map<String, dynamic>? _dados;
 
-  static Map<String, dynamic> _parse(String raw) {
-    return jsonDecode(raw) as Map<String, dynamic>;
-  }
-
   static Future<void> carregar() async {
     try {
-      final raw = await rootBundle.loadString(
-        'assets/data/classes_data/especifico_classe/cavaleiro/regras_montaria_sagrada.json',
-        cache: false,
+      final decoded = await CompendiumDatabase.loadSubsistemaJson(
+        'regras_montaria_sagrada',
       );
-      _dados = _parse(raw);
+      if (decoded is Map) {
+        _dados = Map<String, dynamic>.from(decoded);
+      }
     } catch (e, stack) {
-      debugPrint('Erro ao carregar regras_montaria_sagrada.json: $e\n$stack');
-      assert(false, 'Erro ao carregar regras_montaria_sagrada.json: $e');
+      debugPrint(
+        'Erro ao carregar regras_montaria_sagrada do SQLite: $e\n$stack',
+      );
+      assert(false, 'Erro ao carregar regras_montaria_sagrada do SQLite: $e');
     }
   }
 

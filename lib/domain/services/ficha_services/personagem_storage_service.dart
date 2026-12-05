@@ -223,6 +223,9 @@ class PersonagemStorageService implements IPersonagemRepository {
       'altura': p.altura,
       'pvAtual': p.pvAtual,
       'pmAtual': p.pmAtual,
+      if (p.escolhasHooks.isNotEmpty) 'escolhasHooks': p.escolhasHooks,
+      if (p.togglesCombateAtivos.isNotEmpty)
+        'togglesCombateAtivos': p.togglesCombateAtivos.toList(),
       'experienciaAtual': p.experienciaAtual,
       'permissaoMestreSubirNivel': p.permissaoMestreSubirNivel,
       'modoTabletopAtivo': p.modoTabletopAtivo,
@@ -605,6 +608,14 @@ class PersonagemStorageService implements IPersonagemRepository {
       outrosBonusCDMagia: (map['outrosBonusCDMagia'] as num?)?.toInt() ?? 0,
       periciasDeformidadeLefou: periciasDeformidade,
       poderTormentaDeformidade: poderDeformidade,
+      escolhasHooks: map['escolhasHooks'] is Map
+          ? Map<String, dynamic>.from(map['escolhasHooks'] as Map)
+          : const {},
+      togglesCombateAtivos: map['togglesCombateAtivos'] is List
+          ? (map['togglesCombateAtivos'] as List)
+                .map((e) => e.toString())
+                .toSet()
+          : const {},
       itensInventario: List<String>.from(
         map['itensInventario'] ?? (origem?.itensIniciais ?? const []),
       ),

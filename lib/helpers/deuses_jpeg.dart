@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 // REsolver pra não precisar chamar Todo o caminho para chamar os JPEGs
 
 String? resolverIconeDeus(String id) {
-  final clean = id.toLowerCase().trim();
+  final clean = id.toLowerCase().trim().replaceAll('_', '-');
   final mapa = {
     'aharadak': 'assets/icons/deuses/aharadak.webp',
     'allihanna': 'assets/icons/deuses/allihanna.webp',

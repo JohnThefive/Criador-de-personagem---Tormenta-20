@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../domain/entities/equipamento/arma.dart';
 import '../../../../domain/entities/equipamento/protecao.dart';
-import '../../../../domain/services/data_services/call_armas.dart';
 import '../../../controllers/ficha_controller/personagem_cubit.dart';
 import '../../../widgets/app_safe_scaffold.dart';
 
@@ -17,6 +16,9 @@ class PaginaSelecaoEquipamento extends StatefulWidget {
 }
 
 class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
+  static const int _maxRodadasDinheiro = 3;
+  int _rodadasDinheiro = 0;
+
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
@@ -25,9 +27,12 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
     final statusCarga = state.statusCarga;
 
     // Regras de Proficiência e Opções de Equipamento
+    final opcoesArmas = state.opcoesArmasIniciais;
     final temProfMarcial = p.temProficienciaMarcial;
     final opcoesProtecoes = state.opcoesProtecoesIniciais;
     final bool arcanista = p.ehArcanista;
+    final bool ehGolem = p.ehGolem;
+    final bool semArmadura = arcanista || ehGolem;
 
     // Cálculos prévios de Defesa e Penalidade em tempo real para o HUD
     final armaduraAtual = state.armaduraInicial ?? p.armaduraEquipada;
@@ -38,7 +43,12 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
     final int bonusDefesaArmadura = armaduraAtual?.bonusDefesa ?? 0;
     final int bonusDefesaEscudo = escudoAtual?.bonusDefesa ?? 0;
     final int defesaEstimada =
-        10 + modDesAplicado + bonusDefesaArmadura + bonusDefesaEscudo;
+        10 +
+        modDesAplicado +
+        bonusDefesaArmadura +
+        bonusDefesaEscudo +
+        p.bonusRacialDefesa +
+        p.bonusDeclarativoDefesa;
 
     final int penalidadeBase =
         (armaduraAtual?.penalidadeArmadura ?? 0) +
@@ -55,7 +65,7 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
       slotsNecessarios++;
       if (state.armaMarcialInicial != null) slotsPreenchidos++;
     }
-    if (!arcanista) {
+    if (!semArmadura) {
       slotsNecessarios++;
       if (state.armaduraInicial != null) slotsPreenchidos++;
     }
@@ -285,7 +295,9 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                arcanista
+                                ehGolem
+                                    ? "Seu Chassi de Golem já concede +2 na Defesa e não permite vestir armaduras convencionais. Escolha suas armas gratuitas."
+                                    : arcanista
                                     ? "Como Arcanista, você não começa com armaduras por padrão. Você recebe 1 Arma Simples gratuita e seu kit de aventureiro."
                                     : temProfMarcial
                                     ? "Sua classe concede treino em Armas Marciais e Proteções! Escolha 1 Arma Simples, 1 Arma Marcial e sua Armadura inicial gratuitas."
@@ -303,6 +315,46 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
                     ),
                   ),
                 ),
+                if (p.classes.isNotEmpty &&
+                    (p.classes[0].classeDefinicao.idClasse.toLowerCase() ==
+                            'inventor' ||
+                        p.classes[0].classeDefinicao.idClasse.toLowerCase() ==
+                            'nobre')) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFFCD34D)),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.notifications_active_outlined,
+                          color: Color(0xFFB45309),
+                          size: 20,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            p.classes[0].classeDefinicao.idClasse
+                                        .toLowerCase() ==
+                                    'inventor'
+                                ? 'Protótipo (Inventor): após concluir a criação, um lembrete de uso único aparecerá na ficha para você escolher seu item superior (+1 melhoria) ou 10 alquímicos até T\$ 500.'
+                                : 'Espólio (Nobre): após concluir a criação, um lembrete de uso único aparecerá na ficha para você escolher e resgatar seu item gratuito de até T\$ 2.000.',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF78350F),
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 22),
 
                 // ----------------------------------------------------
@@ -326,7 +378,7 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
                     onTap: () => _abrirSeletorArmas(
                       context: context,
                       titulo: "Escolha sua Arma Simples",
-                      armas: BancoDeArmas.armasSimples(),
+                      armas: opcoesArmas.armasSimples,
                       onSelecionar: (arma) {
                         cubit.selecionarArmaSimplesInicial(arma);
                       },
@@ -339,7 +391,7 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
                     onTrocar: () => _abrirSeletorArmas(
                       context: context,
                       titulo: "Trocar Arma Simples",
-                      armas: BancoDeArmas.armasSimples(),
+                      armas: opcoesArmas.armasSimples,
                       armaAtual: state.armaSimplesInicial,
                       onSelecionar: (arma) {
                         cubit.selecionarArmaSimplesInicial(arma);
@@ -351,20 +403,16 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
                 const SizedBox(height: 24),
 
                 // ----------------------------------------------------
-                // 4. SLOT: ARMA MARCIAL (CONDICIONAL À PROFICIÊNCIA)
+                // 4. SLOT: ARMA MARCIAL (OCULTO SE SEM PROFICIÊNCIA)
                 // ----------------------------------------------------
-                _buildSecaoTitulo(
-                  titulo: "2. Arma Marcial",
-                  subtitulo: temProfMarcial
-                      ? "Concedida pelo treino marcial da classe"
-                      : "Sua classe não possui treino marcial",
-                  obrigatoria: temProfMarcial,
-                  concluida:
-                      !temProfMarcial || state.armaMarcialInicial != null,
-                ),
-                const SizedBox(height: 8),
-
                 if (temProfMarcial) ...[
+                  _buildSecaoTitulo(
+                    titulo: "Arma Marcial",
+                    subtitulo: "Concedida pelo treino marcial da classe",
+                    obrigatoria: true,
+                    concluida: state.armaMarcialInicial != null,
+                  ),
+                  const SizedBox(height: 8),
                   if (state.armaMarcialInicial == null)
                     _buildSlotVazioCard(
                       icone: Icons.shield_rounded,
@@ -375,7 +423,7 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
                       onTap: () => _abrirSeletorArmas(
                         context: context,
                         titulo: "Escolha sua Arma Marcial",
-                        armas: BancoDeArmas.armasMarciais(),
+                        armas: opcoesArmas.armasMarciais,
                         onSelecionar: (arma) {
                           cubit.selecionarArmaMarcialInicial(arma);
                         },
@@ -388,7 +436,7 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
                       onTrocar: () => _abrirSeletorArmas(
                         context: context,
                         titulo: "Trocar Arma Marcial",
-                        armas: BancoDeArmas.armasMarciais(),
+                        armas: opcoesArmas.armasMarciais,
                         armaAtual: state.armaMarcialInicial,
                         onSelecionar: (arma) {
                           cubit.selecionarArmaMarcialInicial(arma);
@@ -397,91 +445,71 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
                       onRemover: () =>
                           cubit.removerArmaInicial(ehMarcial: true),
                     ),
-                ] else ...[
-                  _buildCardBloqueado(
-                    titulo:
-                        "Slot Bloqueado (${p.classes.isNotEmpty ? p.classes[0].classeDefinicao.nome : 'Classe'})",
-                    mensagem:
-                        "Esta classe não confere proficiência com armas marciais. Você não precisa escolher este slot.",
-                  ),
+                  const SizedBox(height: 24),
                 ],
 
-                const SizedBox(height: 24),
-
                 // ----------------------------------------------------
-                // 5. SLOT: ARMADURA INICIAL (REGRAS T20)
+                // 5. SLOT: ARMADURA INICIAL (OCULTO SE GOLEM OU ARCANISTA)
                 // ----------------------------------------------------
-                _buildSecaoTitulo(
-                  titulo: "3. Armadura Inicial",
-                  subtitulo: arcanista
-                      ? "Arcanistas não iniciam com armaduras por regra"
-                      : p.temProficienciaArmadurasPesadas
-                      ? "Armaduras Leves ou Brúnea (Pesada)"
-                      : "Escolha uma armadura leve inicial gratuita",
-                  obrigatoria: !arcanista,
-                  concluida: arcanista || state.armaduraInicial != null,
-                ),
-                const SizedBox(height: 8),
-
-                if (arcanista) ...[
-                  _buildCardBloqueado(
-                    titulo: "Sem Armadura Inicial (Arcanista)",
-                    mensagem:
-                        "Arcanistas não recebem armadura de 1º nível. Armaduras impõem penalidades severas ao lançamento de magias arcanas caso não seja treinado.",
+                if (!semArmadura) ...[
+                  _buildSecaoTitulo(
+                    titulo: "Armadura Inicial",
+                    subtitulo: p.temProficienciaArmadurasPesadas
+                        ? "Armaduras Leves ou Brúnea (Pesada)"
+                        : "Escolha uma armadura leve inicial gratuita",
+                    obrigatoria: true,
+                    concluida: state.armaduraInicial != null,
                   ),
-                ] else if (state.armaduraInicial == null) ...[
-                  _buildSlotVazioCard(
-                    icone: Icons.security_rounded,
-                    titulo: "Selecionar Armadura Inicial",
-                    descricao: p.temProficienciaArmadurasPesadas
-                        ? "Escolha entre Armadura de Couro, Couro Batido, Gibão de Peles ou Brúnea..."
-                        : "Escolha entre Armadura de Couro, Couro Batido ou Gibão de Peles...",
-                    corDestaque: const Color(0xFF1D4ED8),
-                    onTap: () => _abrirSeletorProtecoes(
-                      context: context,
-                      titulo: "Escolha sua Armadura Inicial",
-                      protecoes: opcoesProtecoes.armadurasIniciais,
-                      protecaoAtual: state.armaduraInicial,
-                      onSelecionar: (armadura) {
-                        cubit.selecionarArmaduraInicial(armadura);
-                      },
+                  const SizedBox(height: 8),
+                  if (state.armaduraInicial == null)
+                    _buildSlotVazioCard(
+                      icone: Icons.security_rounded,
+                      titulo: "Selecionar Armadura Inicial",
+                      descricao: p.temProficienciaArmadurasPesadas
+                          ? "Escolha entre Armadura de Couro, Couro Batido, Gibão de Peles ou Brúnea..."
+                          : "Escolha entre Armadura de Couro, Couro Batido ou Gibão de Peles...",
+                      corDestaque: const Color(0xFF1D4ED8),
+                      onTap: () => _abrirSeletorProtecoes(
+                        context: context,
+                        titulo: "Escolha sua Armadura Inicial",
+                        protecoes: opcoesProtecoes.armadurasIniciais,
+                        protecaoAtual: state.armaduraInicial,
+                        onSelecionar: (armadura) {
+                          cubit.selecionarArmaduraInicial(armadura);
+                        },
+                      ),
+                    )
+                  else
+                    _buildCardProtecaoSelecionada(
+                      protecao: state.armaduraInicial!,
+                      tipoSlot: state.armaduraInicial!.ehArmaduraPesada
+                          ? "Armadura Pesada Gratuita"
+                          : "Armadura Leve Gratuita",
+                      onTrocar: () => _abrirSeletorProtecoes(
+                        context: context,
+                        titulo: "Trocar Armadura Inicial",
+                        protecoes: opcoesProtecoes.armadurasIniciais,
+                        protecaoAtual: state.armaduraInicial,
+                        onSelecionar: (armadura) {
+                          cubit.selecionarArmaduraInicial(armadura);
+                        },
+                      ),
+                      onRemover: () => cubit.removerArmaduraInicial(),
                     ),
-                  ),
-                ] else ...[
-                  _buildCardProtecaoSelecionada(
-                    protecao: state.armaduraInicial!,
-                    tipoSlot: state.armaduraInicial!.ehArmaduraPesada
-                        ? "Armadura Pesada Gratuita"
-                        : "Armadura Leve Gratuita",
-                    onTrocar: () => _abrirSeletorProtecoes(
-                      context: context,
-                      titulo: "Trocar Armadura Inicial",
-                      protecoes: opcoesProtecoes.armadurasIniciais,
-                      protecaoAtual: state.armaduraInicial,
-                      onSelecionar: (armadura) {
-                        cubit.selecionarArmaduraInicial(armadura);
-                      },
-                    ),
-                    onRemover: () => cubit.removerArmaduraInicial(),
-                  ),
+                  const SizedBox(height: 24),
                 ],
 
-                const SizedBox(height: 24),
-
                 // ----------------------------------------------------
-                // 6. SLOT: ESCUDO (CONDICIONAL À PROFICIÊNCIA)
+                // 6. SLOT: ESCUDO (OCULTO SE SEM PROFICIÊNCIA)
                 // ----------------------------------------------------
-                _buildSecaoTitulo(
-                  titulo: "4. Escudo",
-                  subtitulo: opcoesProtecoes.podeEscolherEscudo
-                      ? "Concedido pelo treino com escudos da sua classe"
-                      : "Sua classe não confere treino com escudos",
-                  obrigatoria: false,
-                  concluida: state.escudoInicial != null,
-                ),
-                const SizedBox(height: 8),
-
                 if (opcoesProtecoes.podeEscolherEscudo) ...[
+                  _buildSecaoTitulo(
+                    titulo: "Escudo",
+                    subtitulo: "Concedido pelo treino com escudos da sua classe",
+                    obrigatoria: false,
+                    concluida: state.escudoInicial != null,
+                  ),
+                  const SizedBox(height: 8),
                   if (state.escudoInicial == null)
                     _buildSlotVazioCard(
                       icone: Icons.shield_outlined,
@@ -514,16 +542,24 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
                       ),
                       onRemover: () => cubit.removerEscudoInicial(),
                     ),
-                ] else ...[
-                  _buildCardBloqueado(
-                    titulo:
-                        "Slot Bloqueado (${p.classes.isNotEmpty ? p.classes[0].classeDefinicao.nome : 'Classe'})",
-                    mensagem:
-                        "Sua classe não possui proficiência com escudos. Utilizar escudos sem treino impõe sua penalidade a testes de Força e Destreza.",
-                  ),
+                  const SizedBox(height: 24),
                 ],
 
-                const SizedBox(height: 28),
+                // ACORDEÃO EXPLICANDO SLOTS OCULTOS POR FALTA DE PROFICIÊNCIA
+                if (!temProfMarcial ||
+                    semArmadura ||
+                    !opcoesProtecoes.podeEscolherEscudo) ...[
+                  _buildAcordeaoSlotsOcultos(
+                    nomeClasse: p.classes.isNotEmpty
+                        ? p.classes[0].classeDefinicao.nome
+                        : 'sua classe',
+                    semMarcial: !temProfMarcial,
+                    ehGolem: ehGolem,
+                    ehArcanista: arcanista,
+                    semEscudo: !opcoesProtecoes.podeEscolherEscudo,
+                  ),
+                  const SizedBox(height: 20),
+                ],
 
                 // ----------------------------------------------------
                 // 7. SEÇÃO: DINHEIRO INICIAL (TIBARES - 4d6 T$)
@@ -703,61 +739,6 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildCardBloqueado({
-    required String titulo,
-    required String mensagem,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF3F4F6),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE5E7EB)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Colors.grey[300],
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.block_rounded,
-              size: 20,
-              color: Color(0xFF6B7280),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  titulo,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13.5,
-                    color: Color(0xFF374151),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  mensagem,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF6B7280),
-                    height: 1.3,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -1119,8 +1100,8 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
                   const SizedBox(height: 3),
                   Text(
                     tibares == null
-                        ? "Rolar 4 dados de 6 faces para determinar suas moedas iniciais."
-                        : "Total rolado: T\$ $tibares (Tibares guardados para a aventura)",
+                        ? "Rolar 4d6 para definir suas moedas iniciais (máx. $_maxRodadasDinheiro rolagens)."
+                        : "Total rolado: T\$ $tibares • ${_rodadasDinheiro >= _maxRodadasDinheiro ? "Limite atingido (3/3)" : "Restam ${_maxRodadasDinheiro - _rodadasDinheiro} de $_maxRodadasDinheiro rolagens"}",
                     style: const TextStyle(
                       fontSize: 12,
                       color: Color(0xFF6B7280),
@@ -1131,22 +1112,23 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
               ),
             ),
             ElevatedButton.icon(
-              onPressed: () {
-                final valor = cubit.rolarDinheiroInicial();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text("Você rolou 4d6 e obteve T\$ $valor!"),
-                    duration: const Duration(seconds: 2),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              },
+              key: const Key('btn_rolar_dinheiro_inicial'),
+              onPressed: _rodadasDinheiro >= _maxRodadasDinheiro
+                  ? null
+                  : () {
+                      cubit.rolarDinheiroInicial();
+                      setState(() => _rodadasDinheiro++);
+                    },
               icon: Icon(
                 tibares == null ? Icons.casino_outlined : Icons.refresh,
                 size: 16,
               ),
               label: Text(
-                tibares == null ? "Rolar" : "T\$ $tibares",
+                tibares == null
+                    ? "Rolar"
+                    : (_rodadasDinheiro >= _maxRodadasDinheiro
+                          ? "T\$ $tibares (3/3)"
+                          : "T\$ $tibares"),
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
               style: ElevatedButton.styleFrom(
@@ -1159,6 +1141,67 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
                 ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAcordeaoSlotsOcultos({
+    required String nomeClasse,
+    required bool semMarcial,
+    required bool ehGolem,
+    required bool ehArcanista,
+    required bool semEscudo,
+  }) {
+    final motivos = <String>[
+      if (semMarcial)
+        '• Arma Marcial: $nomeClasse não possui proficiência com armas marciais no 1º nível.',
+      if (ehGolem)
+        '• Armadura: Golens possuem Chassi (+2 Defesa) e não vestem armaduras convencionais.',
+      if (ehArcanista && !ehGolem)
+        '• Armadura: Arcanistas não iniciam com armadura (armaduras penalizam magias arcanas).',
+      if (semEscudo)
+        '• Escudo: $nomeClasse não possui proficiência com escudos no 1º nível.',
+    ];
+    return Container(
+      key: const Key('accordion_slots_ocultos'),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          dense: true,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+          leading: const Icon(
+            Icons.help_outline_rounded,
+            size: 19,
+            color: Color(0xFF475569),
+          ),
+          title: const Text(
+            'Por que alguns equipamentos não aparecem?',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF334155),
+            ),
+          ),
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                motivos.join('\n'),
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFF475569),
+                  height: 1.45,
                 ),
               ),
             ),
@@ -1194,12 +1237,14 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
                   size: 20,
                 ),
                 SizedBox(width: 8),
-                Text(
-                  "Kit Padrão de Aventureiro",
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF111827),
+                Expanded(
+                  child: Text(
+                    "Kit Padrão de Aventureiro",
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF111827),
+                    ),
                   ),
                 ),
               ],
@@ -1274,12 +1319,15 @@ class _PaginaSelecaoEquipamentoState extends State<PaginaSelecaoEquipamento> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            nome,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF374151),
+          Flexible(
+            child: Text(
+              nome,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF374151),
+              ),
             ),
           ),
           const SizedBox(width: 6),

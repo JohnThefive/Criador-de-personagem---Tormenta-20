@@ -146,16 +146,18 @@ void main() {
     );
 
     test(
-      'PersonagemCubit permite concluir origem Amnésico (1 único benefício selecionável)',
+      'PersonagemCubit permite concluir origem Amnésico (Lembranças Graduais + 1 perícia + 1 poder)',
       () {
         final cubit = PersonagemCubit();
         final amnesico = BancoDeOrigens.getById('amnesico')!;
 
         cubit.selecionarOrigem(amnesico);
-        expect(cubit.state.metaBeneficiosOrigem, equals(1));
+        expect(cubit.state.metaBeneficiosOrigem, equals(3));
         expect(cubit.state.concluiuOrigem, isFalse);
 
         cubit.togglePoderOrigem(amnesico.poderUnico);
+        cubit.togglePericiaOrigem(amnesico.periciasOpcoes.first);
+        cubit.togglePoderOrigem(amnesico.poderesGeraisOpcoes.first);
         expect(cubit.state.concluiuOrigem, isTrue);
       },
     );

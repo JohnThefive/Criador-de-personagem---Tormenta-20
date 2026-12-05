@@ -47,14 +47,15 @@ void main() {
     );
 
     test(
-      'Etapa 0 com método selecionado: Voltar retorna para MetodoAtributos.nenhum',
+      'Etapa 2 (Atributos) com método selecionado: Voltar retorna para MetodoAtributos.nenhum',
       () {
+        cubit.emitirEstadoParaTeste(cubit.state.copyWith(etapaAtual: 2));
         cubit.escolherMetodoAtributos(MetodoAtributos.compra);
         expect(cubit.state.metodoAtributos, equals(MetodoAtributos.compra));
 
         cubit.voltarEtapa();
         expect(cubit.state.metodoAtributos, equals(MetodoAtributos.nenhum));
-        expect(cubit.state.etapaAtual, equals(0));
+        expect(cubit.state.etapaAtual, equals(2));
       },
     );
 

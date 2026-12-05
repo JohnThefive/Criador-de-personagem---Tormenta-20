@@ -280,6 +280,15 @@ class _AbaSessaoViewState extends State<AbaSessaoView> {
             ),
             onPressed: state.codigoValido ? cubit.conectar : null,
           ),
+          if (!state.codigoValido)
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                'Digite o código da sala fornecido pelo Mestre para habilitar a conexão.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+              ),
+            ),
         ],
       ),
     );

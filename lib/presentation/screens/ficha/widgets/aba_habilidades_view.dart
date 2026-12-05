@@ -1019,17 +1019,17 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
       segments: const [
         ButtonSegment<int>(
           value: 0,
-          label: Text('Iniciais & Classe', overflow: TextOverflow.ellipsis),
-          icon: Icon(Icons.auto_awesome_outlined, size: 15),
+          label: Text('Habilidades'),
+          icon: Icon(Icons.military_tech_outlined, size: 15),
         ),
         ButtonSegment<int>(
           value: 1,
-          label: Text('Proficiências', overflow: TextOverflow.ellipsis),
+          label: Text('Resumo'),
           icon: Icon(Icons.shield_moon_outlined, size: 15),
         ),
         ButtonSegment<int>(
           value: 2,
-          label: Text('Progressão', overflow: TextOverflow.ellipsis),
+          label: Text('Progressão'),
           icon: Icon(Icons.timeline_rounded, size: 15),
         ),
       ],
@@ -1045,26 +1045,7 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
     final cubit = context.read<FichaCubit>();
 
     return BlocBuilder<FichaCubit, FichaState>(
-      buildWhen: (prev, curr) {
-        final p1 = prev.personagem;
-        final p2 = curr.personagem;
-        return p1.classes != p2.classes ||
-            p1.raca != p2.raca ||
-            p1.origem != p2.origem ||
-            p1.divindade != p2.divindade ||
-            p1.poderesGerais != p2.poderesGerais ||
-            p1.poderesConcedidos != p2.poderesConcedidos ||
-            p1.poderTormentaDeformidade != p2.poderTormentaDeformidade ||
-            p1.periciasDeformidadeLefou != p2.periciasDeformidadeLefou ||
-            p1.formaSelvagemAtiva != p2.formaSelvagemAtiva ||
-            p1.montariaSagrada != p2.montariaSagrada ||
-            p1.tipoCompanheiroAnimal != p2.tipoCompanheiroAnimal ||
-            p1.golpesPessoais != p2.golpesPessoais ||
-            p1.engenhocas != p2.engenhocas ||
-            p1.proficienciasExtras != p2.proficienciasExtras ||
-            p1.pmAtual != p2.pmAtual ||
-            p1.punicaoDivinaAtiva != p2.punicaoDivinaAtiva;
-      },
+      buildWhen: (prev, curr) => prev.personagem != curr.personagem,
       builder: (context, state) {
         final p = state.personagem;
         final habRaca = p.raca?.habilidadesRaca.entries.toList() ?? const [];

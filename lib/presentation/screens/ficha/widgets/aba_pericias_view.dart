@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+
 import '../../../../domain/services/ficha_services/calculo_ficha_service.dart';
 import '../../../controllers/ficha_controller/ficha_cubit.dart';
 import '../../../controllers/ficha_controller/ficha_state.dart';
 import '../../../widgets/app_safe_scaffold.dart';
 import 'dialogo_rolagem_dado.dart';
+import 'dialogos_ficha.dart';
+import 'ficha_tokens.dart';
 
 class AbaPericiasView extends StatefulWidget {
   const AbaPericiasView({super.key});
@@ -24,18 +27,70 @@ class _AbaPericiasViewState extends State<AbaPericiasView> {
     super.dispose();
   }
 
-  Future<void> _abrirEditorOutrosBonus(
+  Future<void> _abrirDetalheEEdicaoPericia(
     BuildContext context,
     FichaCubit cubit,
     ComposicaoPericia comp,
   ) async {
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => _DialogoBonusOutrosPericia(
-        nomePericia: comp.pericia.label,
-        valorInicial: comp.bonusOutros,
-        onSalvar: (novoValor) =>
-            cubit.definirOutrosBonusPericia(comp.pericia.key, novoValor),
+    await FichaInfoSheet.mostrar(
+      context,
+      titulo: '${comp.pericia.label} (${comp.pericia.atributoChave})',
+      valorFinal: comp.totalFormatado,
+      resumo: comp.bloqueadaSemTreino
+          ? 'Perícia marcada com ✱ exige treinamento para ser usada.'
+          : 'Toque na linha da perícia para rolar 1d20 ${comp.totalFormatado}.',
+      parcelas: comp.parcelas,
+      notaRegra: comp.sofrePenalidadeArmadura
+          ? '🛡 Sofre penalidade de armadura/sobrecarga.'
+          : null,
+      acaoExtra: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          if (!comp.ehTreinoFixoClasse)
+            FilledButton.tonalIcon(
+              onPressed: () {
+                cubit.alternarTreinoPericia(comp.pericia.key);
+                Navigator.pop(context);
+              },
+              icon: Icon(
+                comp.ehTreinada
+                    ? Icons.check_box_rounded
+                    : Icons.check_box_outline_blank_rounded,
+                size: 18,
+              ),
+              label: Text(
+                comp.ehTreinada ? 'Remover Treino' : 'Marcar Treinada',
+              ),
+            ),
+          FilledButton.tonalIcon(
+            onPressed: () async {
+              Navigator.pop(context);
+              final res = await showDialog<String>(
+                context: context,
+                builder: (_) => CampoTextoDialog(
+                  titulo: 'Outros — ${comp.pericia.label}',
+                  valorInicial: '${comp.bonusOutros}',
+                  label: 'Bônus/penalidade extra nesta perícia',
+                  hint: 'Ex: 2',
+                  keyboardType: const TextInputType.numberWithOptions(
+                    signed: true,
+                  ),
+                ),
+              );
+              if (res != null) {
+                cubit.definirOutrosBonusPericia(
+                  comp.pericia.key,
+                  int.tryParse(res) ?? 0,
+                );
+              }
+            },
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            label: Text(
+              'Outros (${comp.bonusOutros >= 0 ? "+${comp.bonusOutros}" : "${comp.bonusOutros}"})',
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -43,23 +98,10 @@ class _AbaPericiasViewState extends State<AbaPericiasView> {
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<FichaCubit, FichaState>(
-      buildWhen: (prev, curr) {
-        final p1 = prev.personagem;
-        final p2 = curr.personagem;
-        return p1.atributos != p2.atributos ||
-            p1.nivelPersonagem != p2.nivelPersonagem ||
-            p1.periciasTreinadas != p2.periciasTreinadas ||
-            p1.outrosBonusPericias != p2.outrosBonusPericias ||
-            p1.efeitosTemporarios != p2.efeitosTemporarios ||
-            p1.classes != p2.classes ||
-            p1.raca != p2.raca ||
-            p1.penalidadeArmaduraTotal != p2.penalidadeArmaduraTotal ||
-            p1.usaProtecaoSemProficiencia != p2.usaProtecaoSemProficiencia;
-      },
+      buildWhen: (prev, curr) => prev.personagem != curr.personagem,
       builder: (context, state) {
         final cubit = context.read<FichaCubit>();
         final personagem = state.personagem;
-
         final penArmadura = personagem.penalidadeArmaduraTotal;
         final grupos = CalculoFichaService.agruparPericiasPorAtributo(
           personagem,
@@ -70,716 +112,420 @@ class _AbaPericiasViewState extends State<AbaPericiasView> {
 
         final metadeNivel = (personagem.nivelPersonagem / 2).floor();
         final bonusTreino = personagem.bonusTreinamento;
+        final gruposVisiveis = grupos
+            .where((g) => g.pericias.isNotEmpty)
+            .toList();
 
-        return CustomScrollView(
-          slivers: [
-            appNestedOverlapInjector(context),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-              sliver: SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Bloco de apoio explicando o cálculo do Total
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.calculate_outlined,
-                                size: 18,
-                                color: Color(0xFFD32F2F),
-                              ),
-                              const SizedBox(width: 6),
-                              const Expanded(
-                                child: Text(
-                                  'Como é calculado o Total da Perícia',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 13,
-                                    color: Color(0xFF0F172A),
-                                  ),
-                                ),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(
-                                    0xFFD32F2F,
-                                  ).withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  '1 toque = Rolar',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFFD32F2F),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Total = ½ Nível (+$metadeNivel) + Atributo + Treino (+$bonusTreino se treinada) + Outros − Pen. Armadura (${penArmadura > 0 ? "-$penArmadura" : "0"}).',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF475569),
-                              height: 1.35,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            'Legenda: ✱ Somente treinada  •  🛡 Sofre penalidade de armadura/sobrecarga',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF64748B),
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 10),
-
-                    // Barra de busca rápida + Filtro Treinadas
-                    Row(
-                      children: [
-                        Expanded(
-                          child: SizedBox(
-                            height: 44,
-                            child: TextField(
-                              controller: _buscaController,
-                              onChanged: (val) =>
-                                  setState(() => _termoBusca = val),
-                              style: const TextStyle(fontSize: 13.5),
-                              decoration: InputDecoration(
-                                hintText: 'Buscar perícia (ex: Acrobacia)...',
-                                hintStyle: const TextStyle(fontSize: 13),
-                                prefixIcon: const Icon(Icons.search, size: 20),
-                                suffixIcon: _termoBusca.isNotEmpty
-                                    ? IconButton(
-                                        tooltip: 'Limpar busca',
-                                        icon: const Icon(Icons.clear, size: 18),
-                                        onPressed: () {
-                                          _buscaController.clear();
-                                          setState(() => _termoBusca = '');
-                                        },
-                                      )
-                                    : null,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 0,
-                                ),
-                                filled: true,
-                                fillColor: Colors.white,
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  borderSide: const BorderSide(
-                                    color: Color(0xFFCBD5E1),
-                                  ),
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  borderSide: const BorderSide(
-                                    color: Color(0xFFCBD5E1),
-                                  ),
-                                ),
-                              ),
-                            ),
+        return Column(
+          children: [
+            // Barra de busca + Filtro Treinadas
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _buscaController,
+                      decoration: InputDecoration(
+                        hintText: 'Buscar perícia...',
+                        prefixIcon: const Icon(Icons.search, size: 20),
+                        suffixIcon: _termoBusca.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 18),
+                                onPressed: () {
+                                  _buscaController.clear();
+                                  setState(() => _termoBusca = '');
+                                },
+                              )
+                            : null,
+                        filled: true,
+                        fillColor: FichaTokens.card(context),
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(
+                            color: FichaTokens.border(context),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        SizedBox(
-                          height: 44,
-                          child: FilterChip(
-                            selected: _apenasTreinadas,
-                            selectedColor: const Color(0xFFFEE2E2),
-                            checkmarkColor: const Color(0xFFB91C1C),
-                            label: const Text(
-                              'Treinadas',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            onSelected: (v) =>
-                                setState(() => _apenasTreinadas = v),
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 12),
-                  ],
-                ),
-              ),
-            ),
-
-            if (grupos.isEmpty)
-              const SliverPadding(
-                padding: EdgeInsets.fromLTRB(12, 0, 12, 28),
-                sliver: SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 36),
-                    child: Center(
-                      child: Text(
-                        'Nenhuma perícia encontrada para o filtro selecionado.',
-                        style: TextStyle(color: Color(0xFF64748B)),
                       ),
+                      onChanged: (v) => setState(() => _termoBusca = v),
                     ),
                   ),
+                  const SizedBox(width: 8),
+                  FilterChip(
+                    label: const Text('Treinadas'),
+                    selected: _apenasTreinadas,
+                    selectedColor: FichaTokens.trainedSurface(context),
+                    onSelected: (v) => setState(() => _apenasTreinadas = v),
+                  ),
+                ],
+              ),
+            ),
+
+            // Acordeão explicando como as perícias são calculadas
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+              child: Container(
+                key: const Key('btn_info_formula_pericias'),
+                decoration: BoxDecoration(
+                  color: FichaTokens.card(context),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: FichaTokens.border(context)),
                 ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 28),
-                sliver: SliverList.builder(
-                  itemCount: grupos.length,
-                  itemBuilder: (context, index) {
-                    final grupo = grupos[index];
-                    return _BlocoAtributoPericias(
-                      key: ValueKey('grupo_pericia_${grupo.siglaAtributo}'),
-                      grupo: grupo,
-                      onRolarPericia: (comp) => mostrarDialogoRolagemPericia(
-                        context,
-                        personagem: personagem,
-                        periciaKey: comp.pericia.key,
+                child: Theme(
+                  data: Theme.of(
+                    context,
+                  ).copyWith(dividerColor: Colors.transparent),
+                  child: ExpansionTile(
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
+                    tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+                    childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    leading: Icon(
+                      Icons.calculate_outlined,
+                      size: 18,
+                      color: FichaTokens.brandPrimary(context),
+                    ),
+                    title: Text(
+                      'Como as perícias são calculadas?',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: FichaTokens.textPrimary(context),
                       ),
-                      onAlternarTreino: (comp) =>
-                          cubit.alternarTreinoPericia(comp.pericia.key),
-                      onEditarOutros: (comp) =>
-                          _abrirEditorOutrosBonus(context, cubit, comp),
-                    );
-                  },
+                    ),
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Total = ½ Nível (+$metadeNivel) + Atributo + Treino (+$bonusTreino se treinada) + Outros − Pen. Armadura (${penArmadura > 0 ? "-$penArmadura" : "0"}).\n'
+                          '• 1 toque na linha rola 1d20 + Total\n'
+                          '• Toque em ⓘ na perícia para editar Treino/Outros\n'
+                          '• ✱ Somente treinada  •  🛡 Sofre penalidade de armadura',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.45,
+                            color: FichaTokens.textSecondary(context),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            appBottomSafeSliver(context, extra: 0),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _BlocoAtributoPericias extends StatelessWidget {
-  final GrupoPericiasAtributo grupo;
-  final void Function(ComposicaoPericia comp) onRolarPericia;
-  final void Function(ComposicaoPericia comp) onAlternarTreino;
-  final void Function(ComposicaoPericia comp) onEditarOutros;
-
-  const _BlocoAtributoPericias({
-    super.key,
-    required this.grupo,
-    required this.onRolarPericia,
-    required this.onAlternarTreino,
-    required this.onEditarOutros,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Cabeçalho do Grupo de Atributo
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            decoration: const BoxDecoration(
-              color: Color(0xFF1E293B),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(13)),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFD32F2F),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        grupo.siglaAtributo,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w900,
-                          fontSize: 11.5,
+
+            // Lista de perícias separadas por Atributo (igual à Ficha)
+            Expanded(
+              child: gruposVisiveis.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          'Nenhuma perícia encontrada para o filtro atual.',
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: FichaTokens.textSecondary(context),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '${grupo.nomeAtributo} (${grupo.valorAtributoFormatado})',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13.5,
+                    )
+                  : ListView.builder(
+                      padding: appListPaddingWithBottomInset(
+                        context,
+                        const EdgeInsets.fromLTRB(12, 2, 12, 24),
                       ),
-                    ),
-                  ],
-                ),
-                const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: 56,
-                      child: Text(
-                        'TREINO',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white70,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: 6),
-                    SizedBox(
-                      width: 60,
-                      child: Text(
-                        'OUTROS',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white70,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          // Linhas de perícias em ordem alfabética
-          ...List.generate(grupo.pericias.length, (index) {
-            final comp = grupo.pericias[index];
-            final ehUltima = index == grupo.pericias.length - 1;
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _LinhaPericiaWidget(
-                  composicao: comp,
-                  onRolar: () => onRolarPericia(comp),
-                  onAlternarTreino: () => onAlternarTreino(comp),
-                  onEditarOutros: () => onEditarOutros(comp),
-                ),
-                if (!ehUltima)
-                  const Divider(height: 1, color: Color(0xFFF1F5F9)),
-              ],
-            );
-          }),
-        ],
-      ),
-    );
-  }
-}
-
-class _LinhaPericiaWidget extends StatelessWidget {
-  final ComposicaoPericia composicao;
-  final VoidCallback onRolar;
-  final VoidCallback onAlternarTreino;
-  final VoidCallback onEditarOutros;
-
-  const _LinhaPericiaWidget({
-    required this.composicao,
-    required this.onRolar,
-    required this.onAlternarTreino,
-    required this.onEditarOutros,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = composicao.pericia;
-    final bloqueada = composicao.bloqueadaSemTreino;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: Row(
-        children: [
-          // Área principal clicável em 1 toque para rolar a perícia (>= 48px altura)
-          Expanded(
-            child: Semantics(
-              button: true,
-              label:
-                  'Rolar ${p.label}, total ${composicao.totalFormatado}${bloqueada ? ", somente treinada" : ""}',
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  key: Key('pericia_row_${p.key}'),
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: onRolar,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 6,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Row(
+                      itemCount: gruposVisiveis.length,
+                      itemBuilder: (context, gIdx) {
+                        final grupo = gruposVisiveis[gIdx];
+                        final corAttr = FichaTokens.corAtributo(
+                          context,
+                          grupo.siglaAtributo,
+                        );
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Flexible(
-                                child: Text(
-                                  '${p.label}${p.somenteTreinada ? " ✱" : ""}${composicao.sofrePenalidadeArmadura ? " 🛡" : ""}',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: composicao.ehTreinada
-                                        ? FontWeight.w800
-                                        : FontWeight.w600,
-                                    color: bloqueada
-                                        ? const Color(0xFF94A3B8)
-                                        : const Color(0xFF0F172A),
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              // TOTAL AO LADO DO NOME
+                              // Cabeçalho do Atributo
                               Container(
+                                margin: const EdgeInsets.only(bottom: 6),
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
+                                  horizontal: 10,
+                                  vertical: 6,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: bloqueada
-                                      ? const Color(0xFFF1F5F9)
-                                      : const Color(0xFFFEF2F2),
-                                  borderRadius: BorderRadius.circular(8),
+                                  color: corAttr.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
-                                    color: bloqueada
-                                        ? const Color(0xFFCBD5E1)
-                                        : const Color(
-                                            0xFFD32F2F,
-                                          ).withValues(alpha: 0.45),
+                                    color: corAttr.withValues(alpha: 0.35),
                                   ),
                                 ),
                                 child: Row(
-                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(
-                                      Icons.casino_outlined,
-                                      size: 12,
-                                      color: bloqueada
-                                          ? const Color(0xFF94A3B8)
-                                          : const Color(0xFFD32F2F),
+                                    Container(
+                                      width: 4,
+                                      height: 16,
+                                      decoration: BoxDecoration(
+                                        color: corAttr,
+                                        borderRadius: BorderRadius.circular(2),
+                                      ),
                                     ),
-                                    const SizedBox(width: 4),
+                                    const SizedBox(width: 8),
                                     Text(
-                                      composicao.totalFormatado,
-                                      key: Key('pericia_total_${p.key}'),
+                                      '${grupo.nomeAtributo} (${grupo.siglaAtributo})',
                                       style: TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w900,
-                                        color: bloqueada
-                                            ? const Color(0xFF64748B)
-                                            : const Color(0xFFB91C1C),
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: corAttr,
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: corAttr,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        grupo.valorAtributoFormatado,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w900,
+                                          color: Colors.white,
+                                        ),
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
+                              // Perícias deste atributo
+                              ...grupo.pericias.map((comp) {
+                                final keyPer = comp.pericia.key;
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: Material(
+                                    key: Key('pericia_row_$keyPer'),
+                                    color: FichaTokens.card(context),
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(12),
+                                      onTap: () => mostrarDialogoRolagemPericia(
+                                        context,
+                                        personagem: personagem,
+                                        periciaKey: keyPer,
+                                      ),
+                                      child: Container(
+                                        constraints: const BoxConstraints(
+                                          minHeight: 54,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 8,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          border: Border.all(
+                                            color: comp.ehTreinada
+                                                ? FichaTokens.trained(
+                                                    context,
+                                                  ).withValues(alpha: 0.45)
+                                                : FichaTokens.border(context),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            // Nome + Badges
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: [
+                                                  Row(
+                                                    children: [
+                                                      if (comp.ehTreinada)
+                                                        Padding(
+                                                          padding:
+                                                              const EdgeInsets.only(
+                                                                right: 6,
+                                                              ),
+                                                          child: Icon(
+                                                            Icons
+                                                                .check_circle_rounded,
+                                                            size: 16,
+                                                            color:
+                                                                FichaTokens.trained(
+                                                                  context,
+                                                                ),
+                                                          ),
+                                                        ),
+                                                      Flexible(
+                                                        child: Text(
+                                                          comp.pericia.label,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: TextStyle(
+                                                            fontSize: 15,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            color:
+                                                                comp.bloqueadaSemTreino
+                                                                ? FichaTokens
+                                                                      .textSecondary(
+                                                                        context,
+                                                                      )
+                                                                : FichaTokens
+                                                                      .textPrimary(
+                                                                        context,
+                                                                      ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      if (comp
+                                                          .pericia
+                                                          .somenteTreinada)
+                                                        const Padding(
+                                                          padding:
+                                                              EdgeInsets.only(
+                                                                left: 4,
+                                                              ),
+                                                          child: Text(
+                                                            '✱',
+                                                            style: TextStyle(
+                                                              fontSize: 12,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      if (comp
+                                                          .sofrePenalidadeArmadura)
+                                                        const Padding(
+                                                          padding:
+                                                              EdgeInsets.only(
+                                                                left: 4,
+                                                              ),
+                                                          child: Text(
+                                                            '🛡',
+                                                            style: TextStyle(
+                                                              fontSize: 12,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                    ],
+                                                  ),
+                                                  if (comp.bloqueadaSemTreino)
+                                                    Text(
+                                                      'Exige treinamento',
+                                                      style: TextStyle(
+                                                        fontSize: 11.5,
+                                                        color:
+                                                            FichaTokens.textSecondary(
+                                                              context,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                            ),
+
+                                            // Total grande (alvo ≥ 48dp)
+                                            Container(
+                                              key: Key('pericia_total_$keyPer'),
+                                              constraints: const BoxConstraints(
+                                                minWidth: 54,
+                                                minHeight: 40,
+                                              ),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 10,
+                                                    vertical: 6,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: comp.ehTreinada
+                                                    ? FichaTokens.trainedSurface(
+                                                        context,
+                                                      )
+                                                    : FichaTokens.surface(
+                                                        context,
+                                                      ),
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: [
+                                                  Text(
+                                                    comp.totalFormatado,
+                                                    style: TextStyle(
+                                                      fontSize: 17,
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      color: comp.ehTreinada
+                                                          ? FichaTokens.trained(
+                                                              context,
+                                                            )
+                                                          : FichaTokens
+                                                                .textPrimary(
+                                                                  context,
+                                                                ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Icon(
+                                                    Icons.casino_outlined,
+                                                    size: 14,
+                                                    color: corAttr,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+
+                                            // Botão ⓘ para ver parcelas e editar Treino / Outros
+                                            IconButton(
+                                              tooltip: 'Detalhes e edição',
+                                              icon: Icon(
+                                                Icons.info_outline_rounded,
+                                                size: 20,
+                                                color:
+                                                    FichaTokens.textSecondary(
+                                                      context,
+                                                    ),
+                                              ),
+                                              onPressed: () =>
+                                                  _abrirDetalheEEdicaoPericia(
+                                                    context,
+                                                    cubit,
+                                                    comp,
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }),
                             ],
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            composicao.resumoParcelas,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF64748B),
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
+                        );
+                      },
                     ),
-                  ),
-                ),
-              ),
             ),
-          ),
-
-          const SizedBox(width: 4),
-
-          // Botão de TREINO (alvo >= 44x44px)
-          Semantics(
-            button: true,
-            toggled: composicao.ehTreinada,
-            label: 'Treino em ${p.label}',
-            child: Tooltip(
-              message: composicao.ehTreinoFixoClasse
-                  ? 'Treinada pela Classe (+${composicao.bonusTreino})'
-                  : (composicao.ehTreinada
-                        ? 'Remover treino'
-                        : 'Marcar como treinada'),
-              child: InkWell(
-                key: Key('pericia_treino_${p.key}'),
-                borderRadius: BorderRadius.circular(10),
-                onTap: onAlternarTreino,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minWidth: 56,
-                    minHeight: 44,
-                  ),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    decoration: BoxDecoration(
-                      color: composicao.ehTreinada
-                          ? const Color(0xFFECFDF5)
-                          : const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: composicao.ehTreinada
-                            ? const Color(0xFF10B981)
-                            : const Color(0xFFE2E8F0),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          composicao.ehTreinoFixoClasse
-                              ? Icons.verified_rounded
-                              : (composicao.ehTreinada
-                                    ? Icons.check_circle_rounded
-                                    : Icons.radio_button_unchecked),
-                          size: 15,
-                          color: composicao.ehTreinada
-                              ? const Color(0xFF059669)
-                              : const Color(0xFF94A3B8),
-                        ),
-                        if (composicao.ehTreinada) ...[
-                          const SizedBox(width: 3),
-                          Text(
-                            '+${composicao.bonusTreino}',
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF047857),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-          const SizedBox(width: 6),
-
-          // Campo de OUTROS (bônus diversos, alvo >= 44x44px)
-          Semantics(
-            button: true,
-            label:
-                'Editar bônus outros de ${p.label}, atual ${composicao.bonusOutros}',
-            child: InkWell(
-              key: Key('pericia_outros_${p.key}'),
-              borderRadius: BorderRadius.circular(10),
-              onTap: onEditarOutros,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 60, minHeight: 44),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  decoration: BoxDecoration(
-                    color: composicao.bonusOutros != 0
-                        ? const Color(0xFFEFF6FF)
-                        : const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: composicao.bonusOutros != 0
-                          ? const Color(0xFF3B82F6)
-                          : const Color(0xFFE2E8F0),
-                    ),
-                  ),
-                  child: Center(
-                    child: Text(
-                      composicao.bonusOutros > 0
-                          ? '+${composicao.bonusOutros}'
-                          : '${composicao.bonusOutros}',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: composicao.bonusOutros != 0
-                            ? const Color(0xFF1D4ED8)
-                            : const Color(0xFF64748B),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DialogoBonusOutrosPericia extends StatefulWidget {
-  final String nomePericia;
-  final int valorInicial;
-  final ValueChanged<int> onSalvar;
-
-  const _DialogoBonusOutrosPericia({
-    required this.nomePericia,
-    required this.valorInicial,
-    required this.onSalvar,
-  });
-
-  @override
-  State<_DialogoBonusOutrosPericia> createState() =>
-      _DialogoBonusOutrosPericiaState();
-}
-
-class _DialogoBonusOutrosPericiaState
-    extends State<_DialogoBonusOutrosPericia> {
-  late int _valor;
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _valor = widget.valorInicial;
-    _controller = TextEditingController(text: '$_valor');
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _alterar(int novo) {
-    final limitado = novo.clamp(-50, 99);
-    setState(() {
-      _valor = limitado;
-      _controller.text = '$limitado';
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: Text(
-        'Outros — ${widget.nomePericia}',
-        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text(
-            ' Some bônus permanentes de poderes, itens vestidos, parceiros ou aprimoramentos.',
-            style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton.filledTonal(
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                onPressed: () => _alterar(_valor - 1),
-                icon: const Icon(Icons.remove),
-              ),
-              const SizedBox(width: 12),
-              SizedBox(
-                width: 84,
-                child: TextField(
-                  controller: _controller,
-                  textAlign: TextAlign.center,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    signed: true,
-                  ),
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
-                  ),
-                  decoration: const InputDecoration(
-                    border: OutlineInputBorder(),
-                    contentPadding: EdgeInsets.symmetric(vertical: 10),
-                  ),
-                  onChanged: (txt) {
-                    final parsed = int.tryParse(txt);
-                    if (parsed != null) {
-                      _valor = parsed.clamp(-50, 99);
-                    }
-                  },
-                ),
-              ),
-              const SizedBox(width: 12),
-              IconButton.filledTonal(
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                onPressed: () => _alterar(_valor + 1),
-                icon: const Icon(Icons.add),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (_valor != 0)
-            TextButton(
-              onPressed: () => _alterar(0),
-              child: const Text('Zerar bônus (0)'),
-            ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('CANCELAR'),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            minimumSize: const Size(96, 44),
-            backgroundColor: const Color(0xFFD32F2F),
-            foregroundColor: Colors.white,
-          ),
-          onPressed: () {
-            final parsed = int.tryParse(_controller.text) ?? _valor;
-            widget.onSalvar(parsed);
-            Navigator.of(context).pop();
-          },
-          child: const Text('SALVAR'),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 }

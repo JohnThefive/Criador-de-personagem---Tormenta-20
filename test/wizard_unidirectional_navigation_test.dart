@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:t20_creator/domain/services/data_services/call_racas.dart';
 import 'package:t20_creator/domain/services/data_services/catalogo_service.dart';
 import 'package:t20_creator/domain/services/ficha_services/personagem_storage_service.dart';
 import 'package:t20_creator/presentation/controllers/ficha_controller/personagem_cubit.dart';
@@ -58,16 +59,13 @@ void main() {
         final personagemCubit = PersonagemCubit();
         final homeCubit = HomeCubit();
 
-        // Configura atributos zerando compra de pontos para habilitar botão Próximo
-        personagemCubit.escolherMetodoAtributos(MetodoAtributos.compra);
-        // Distribui pontos até zerar (10 pontos):
-        // FOR 2 (custo 2), DES 2 (custo 2), CON 2 (custo 2), INT 2 (custo 2), SAB 2 (custo 2) => total 10
-        personagemCubit.alterarAtributoCompra('FOR', 2);
-        personagemCubit.alterarAtributoCompra('DES', 2);
-        personagemCubit.alterarAtributoCompra('CON', 2);
-        personagemCubit.alterarAtributoCompra('INT', 2);
-        personagemCubit.alterarAtributoCompra('SAB', 2);
-        expect(personagemCubit.state.pontosRestantesCompra, equals(0));
+        // Seleciona Raça na Etapa 0 (ordem canônica: Raça -> Classe -> Atributos...)
+        personagemCubit.selecionarRaca(
+          BancoDeRacas.getById('humano')!,
+          atributosVariaveis: ['FOR', 'DES', 'CON'],
+        );
+        personagemCubit.atualizarEscolhaHook('versatil_pericia_1', 'PERCEPCAO');
+        personagemCubit.atualizarEscolhaHook('versatil_poder', 'esquiva');
 
         await tester.pumpWidget(
           criarAppTeste(
@@ -77,19 +75,18 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Na etapa 0, o AppBar deve exibir arrow_back
-        expect(find.byIcon(Icons.arrow_back), findsOneWidget);
-        expect(find.byIcon(Icons.close), findsNothing);
+        // Na etapa 0, o AppBar exibe botão X (Icons.close)
+        expect(find.byIcon(Icons.close), findsOneWidget);
 
-        // Botão Próximo deve estar visível
-        final botaoProximo = find.text('Próximo');
+        // Botão Próximo deve estar visível no rodapé
+        final botaoProximo = find.byKey(const Key('btn_wizard_proximo'));
         expect(botaoProximo, findsOneWidget);
 
         // Clica em Próximo -> não avança imediatamente, deve exibir modal de confirmação
         await tester.tap(botaoProximo);
         await tester.pumpAndSettle();
 
-        expect(find.text('Confirmar Definir Atributos?'), findsOneWidget);
+        expect(find.text('Confirmar Escolher Raça?'), findsOneWidget);
         expect(
           find.text(
             'Ao avançar, suas escolhas nesta etapa serão consolidadas e você não poderá retornar a ela. Deseja continuar?',
@@ -103,18 +100,18 @@ void main() {
         await tester.tap(find.text('Revisar'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Confirmar Definir Atributos?'), findsNothing);
+        expect(find.text('Confirmar Escolher Raça?'), findsNothing);
         expect(personagemCubit.state.etapaAtual, equals(0));
 
         // Clica em Próximo novamente e confirma o avanço
-        await tester.tap(find.text('Próximo'));
+        await tester.tap(find.byKey(const Key('btn_wizard_proximo')));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Confirmar e Avançar'));
         await tester.pumpAndSettle();
 
-        // Avançou para a Etapa 1
+        // Avançou para a Etapa 1 (Escolher Classe)
         expect(personagemCubit.state.etapaAtual, equals(1));
-        expect(find.text('Escolher Raça'), findsOneWidget);
+        expect(find.text('Escolher Classe'), findsOneWidget);
 
         // A partir da Etapa 1, o AppBar exibe ícone de fechar (Icons.close) e NÃO arrow_back
         expect(find.byIcon(Icons.close), findsOneWidget);

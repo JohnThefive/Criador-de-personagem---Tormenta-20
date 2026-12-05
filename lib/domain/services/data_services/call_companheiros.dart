@@ -1,7 +1,6 @@
 import 'dart:collection';
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import '../../../core/database/compendium_database.dart';
 import '../../entities/habilidades_complexas/companheiro_animal.dart';
 
 class BancoDeCompanheiros {
@@ -15,29 +14,27 @@ class BancoDeCompanheiros {
     }
   }
 
-  static List<TipoCompanheiroAnimal> _parse(String raw) {
-    final Map<String, dynamic> jsonMap = jsonDecode(raw);
-    final List<dynamic> tipos = jsonMap['tipos'] ?? [];
-    return tipos
-        .map(
-          (item) => TipoCompanheiroAnimal.fromJson(
-            Map<String, dynamic>.from(item as Map),
-          ),
-        )
-        .toList();
-  }
-
   static Future<void> carregar() async {
     try {
-      final raw = await rootBundle.loadString(
-        'assets/data/classes_data/especifico_classe/druida/tipos_companheiro_animal.json',
-        cache: false,
+      final decoded = await CompendiumDatabase.loadSubsistemaJson(
+        'tipos_companheiro_animal',
       );
-      _dados = _parse(raw);
-      _reconstruirIndex();
+      if (decoded is Map) {
+        final tipos = decoded['tipos'] as List? ?? const [];
+        _dados = tipos
+            .map(
+              (item) => TipoCompanheiroAnimal.fromJson(
+                Map<String, dynamic>.from(item as Map),
+              ),
+            )
+            .toList();
+        _reconstruirIndex();
+      }
     } catch (e, stack) {
-      debugPrint('Erro ao carregar tipos_companheiro_animal.json: $e\n$stack');
-      assert(false, 'Erro ao carregar tipos_companheiro_animal.json: $e');
+      debugPrint(
+        'Erro ao carregar tipos_companheiro_animal do SQLite: $e\n$stack',
+      );
+      assert(false, 'Erro ao carregar tipos_companheiro_animal do SQLite: $e');
     }
   }
 

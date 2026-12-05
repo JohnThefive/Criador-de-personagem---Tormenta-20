@@ -55,10 +55,10 @@ class StatusCarga {
 }
 
 class RegrasCargaService {
-  /// Calcula o limite de espaços de carga do personagem no Tormenta 20:
-  /// Limite = 10 + (2 * modForca). Se modForca for negativo, subtrai 2 por ponto (mínimo 1).
+  /// Calcula o limite de espaços de carga do personagem no Tormenta 20 (JdA):
+  /// FOR >= 0: 10 + (2 * FOR); FOR < 0: 10 + FOR (subtrai 1 por ponto negativo, mínimo 1).
   static int calcularLimiteCarga(int modForca) {
-    final calc = 10 + (2 * modForca);
+    final calc = modForca >= 0 ? 10 + (2 * modForca) : 10 + modForca;
     return calc < 1 ? 1 : calc;
   }
 
@@ -157,33 +157,74 @@ class RegrasCargaService {
   }
 
   /// Retorna as armas iniciais elegíveis para o personagem no Nível 1:
-  /// - 1 arma Simples para qualquer classe.
+  /// - 1 arma Simples para qualquer classe (incluindo armas tratadas como simples por raça/poder:
+  ///   Anão Tradição de Heredrimm, Sereia Mestre do Tridente, Tradição de Lin-Wu Katana, Kliren Armas de Fogo).
   /// - Se tiver proficiência em armas marciais, também escolhe 1 arma Marcial.
   static OpcoesArmasIniciais obterArmasIniciaisDisponiveis(
     Personagem personagem,
   ) {
     final bool temMarcial = personagem.temProficienciaMarcial;
+    final simples = List<Arma>.from(BancoDeArmas.armasSimples());
+    final chavesVistas = simples.map((a) => a.key.toUpperCase()).toSet();
+
+    void adicionarSimplesExtra(String key) {
+      final a = BancoDeArmas.getByKey(key);
+      if (a != null && chavesVistas.add(a.key.toUpperCase())) {
+        simples.add(a);
+      }
+    }
+
+    final rId = personagem.raca?.id.toLowerCase() ?? '';
+    if (rId == 'anao' || rId == 'anão') {
+      for (final k in const [
+        'MACHADINHA',
+        'MACHADO_DE_BATALHA',
+        'MACHADO_DE_GUERRA',
+        'MACHADO_ANAO',
+        'MARTELO_DE_GUERRA',
+        'MARRETA',
+        'PICARETA',
+      ]) {
+        adicionarSimplesExtra(k);
+      }
+    } else if (rId == 'sereia_tritao') {
+      adicionarSimplesExtra('TRIDENTE');
+    }
+
+    if (personagem.chavesPoderesAtivos.contains('tradicao_de_lin_wu')) {
+      adicionarSimplesExtra('KATANA');
+    }
+
+    if (personagem.temProficienciaArmasDeFogo) {
+      for (final armaFogo in BancoDeArmas.armasPorProficiencia(
+        ProficienciaArma.fogo,
+      )) {
+        if (chavesVistas.add(armaFogo.key.toUpperCase())) {
+          simples.add(armaFogo);
+        }
+      }
+    }
 
     return OpcoesArmasIniciais(
       podeEscolherSimples: true,
       podeEscolherMarcial: temMarcial,
-      armasSimples: BancoDeArmas.armasSimples(),
+      armasSimples: simples,
       armasMarciais: temMarcial ? BancoDeArmas.armasMarciais() : const [],
     );
   }
 
   /// Retorna as armaduras e escudos iniciais elegíveis no Nível 1 (T20):
-  /// - Exceção: Arcanistas começam sem armadura inicial.
+  /// - Exceções: Arcanistas e Golens (Chassi) não recebem/vestem armadura inicial.
   /// - Outras classes: Armadura de Couro, Couro Batido ou Gibão de Peles (gratuitas).
   /// - Se tiver proficiência com armaduras pesadas: pode substituir por uma Brunea sem custo.
   /// - Se tiver proficiência com escudos: recebe adicionalmente um Escudo Leve sem custo.
   static OpcoesProtecoesIniciais obterProtecoesIniciaisDisponiveis(
     Personagem personagem,
   ) {
-    final bool arcanista = personagem.ehArcanista;
+    final bool semArmadura = personagem.ehArcanista || personagem.ehGolem;
 
     final List<Protecao> armaduras = [];
-    if (!arcanista) {
+    if (!semArmadura) {
       // Opções base de armaduras leves
       final couro = BancoDeArmaduras.getByKey('ARMADURA_COURO');
       final couroBatido = BancoDeArmaduras.getByKey('COURO_BATIDO');
@@ -208,7 +249,7 @@ class RegrasCargaService {
     }
 
     return OpcoesProtecoesIniciais(
-      podeEscolherArmadura: !arcanista,
+      podeEscolherArmadura: !semArmadura,
       podeEscolherEscudo: temEscudo,
       armadurasIniciais: armaduras,
       escudosIniciais: escudos,

@@ -4,6 +4,7 @@ import '../../../../domain/entities/personagem/resumo_level_up.dart';
 import '../../../../domain/services/powers_service/aprendizado_magia_service.dart';
 import '../../../controllers/ficha_controller/ficha_cubit.dart';
 import '../../wizard_personagem/selecao_poderes_screen.dart';
+import 'ficha_tokens.dart';
 import 'modal_catalogo_magias.dart';
 
 /// Modal interativo guiado de Level Up para Tormenta 20.
@@ -101,26 +102,27 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 680),
+        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 640),
+        clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: const Color(0xFF0F172A), // Fundo Dark Fantasy
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Colors.amber.shade700, width: 1.5),
+          color: FichaTokens.card(context),
+          borderRadius: BorderRadius.circular(24),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.6),
-              blurRadius: 20,
-              offset: const Offset(0, 10),
+              color: Colors.black.withValues(alpha: 0.28),
+              blurRadius: 24,
+              offset: const Offset(0, 12),
             ),
           ],
         ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            // Cabeçalho de Destaque
+            // Cabeçalho de celebração em gradiente rubi-dourado
             _buildCabecalho(context),
 
             // Conteúdo Rolável
-            Expanded(
+            Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -144,13 +146,13 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
                     ],
 
                     // Etapas de Ação Guiada
-                    const Text(
+                    Text(
                       'AÇÕES DA EVOLUÇÃO',
                       style: TextStyle(
-                        color: Colors.amber,
-                        fontSize: 12,
+                        color: FichaTokens.textSecondary(context),
+                        fontSize: 11.5,
                         fontWeight: FontWeight.w800,
-                        letterSpacing: 1.2,
+                        letterSpacing: 0.9,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -161,8 +163,7 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
                     const SizedBox(height: 8),
 
                     // 2. Escolha de Magia (se conjurador)
-                    if (ehConjurador)
-                      _buildCardAcaoMagia(magiasPendentes),
+                    if (ehConjurador) _buildCardAcaoMagia(magiasPendentes),
                   ],
                 ),
               ),
@@ -170,23 +171,23 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
 
             // Rodapé com Botão Concluir
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
               child: SizedBox(
                 width: double.infinity,
                 height: 48,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFD32F2F),
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFB71C1C),
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(14),
                     ),
                   ),
                   onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.check_circle_outline),
+                  icon: const Icon(Icons.check_circle_outline_rounded),
                   label: const Text(
                     'CONCLUIR EVOLUÇÃO',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
                   ),
                 ),
               ),
@@ -199,12 +200,12 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
 
   Widget _buildCabecalho(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E293B),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(19)),
-        border: Border(
-          bottom: BorderSide(color: Colors.amber.shade700.withValues(alpha: 0.3)),
+      padding: const EdgeInsets.fromLTRB(18, 18, 12, 16),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFF991B1B), Color(0xFFD97706)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
         ),
       ),
       child: Row(
@@ -213,10 +214,13 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: Colors.amber.shade900.withValues(alpha: 0.3),
-              border: Border.all(color: Colors.amber, width: 1.5),
+              color: Colors.white.withValues(alpha: 0.2),
             ),
-            child: const Icon(Icons.stars_rounded, color: Colors.amber, size: 28),
+            child: const Icon(
+              Icons.workspace_premium_rounded,
+              color: Colors.white,
+              size: 28,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -224,18 +228,19 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'SUBIU DE NÍVEL! 🎉',
+                  'SUBIU DE NÍVEL!',
                   style: TextStyle(
-                    color: Colors.amber,
+                    color: Colors.white,
                     fontWeight: FontWeight.w900,
-                    fontSize: 16,
-                    letterSpacing: 0.8,
+                    fontSize: 17,
+                    letterSpacing: 0.6,
                   ),
                 ),
+                const SizedBox(height: 2),
                 Text(
                   '${_resumo.nomeClasse} Nível ${_resumo.nivelIndividualClasse} • Nível Total ${_resumo.nivelTotalPersonagem}',
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.9),
                     fontWeight: FontWeight.w600,
                     fontSize: 13,
                   ),
@@ -245,7 +250,7 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
           ),
           IconButton(
             onPressed: () => Navigator.pop(context),
-            icon: const Icon(Icons.close, color: Colors.white70),
+            icon: const Icon(Icons.close_rounded, color: Colors.white),
           ),
         ],
       ),
@@ -255,28 +260,33 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
   Widget _buildCardsGanhosBasicos() {
     return Row(
       children: [
-        // PV
         Expanded(
           child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
             decoration: BoxDecoration(
-              color: const Color(0xFF1E293B),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Colors.red.shade900.withValues(alpha: 0.5)),
+              color: FichaTokens.brandSurface(context),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: FichaTokens.brandPrimary(context).withValues(alpha: 0.3),
+              ),
             ),
             child: FittedBox(
               fit: BoxFit.scaleDown,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(Icons.favorite, color: Color(0xFFEF4444), size: 18),
-                  const SizedBox(width: 5),
+                  Icon(
+                    Icons.favorite_rounded,
+                    color: FichaTokens.brandPrimary(context),
+                    size: 18,
+                  ),
+                  const SizedBox(width: 6),
                   Text(
                     '+${_resumo.deltaPV} PV Máx',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
+                    style: TextStyle(
+                      color: FichaTokens.textPrimary(context),
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
                     ),
                   ),
                 ],
@@ -285,28 +295,33 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
           ),
         ),
         const SizedBox(width: 8),
-        // PM
         Expanded(
           child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
             decoration: BoxDecoration(
-              color: const Color(0xFF1E293B),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Colors.blue.shade900.withValues(alpha: 0.5)),
+              color: FichaTokens.manaSurface(context),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: FichaTokens.mana(context).withValues(alpha: 0.3),
+              ),
             ),
             child: FittedBox(
               fit: BoxFit.scaleDown,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(Icons.water_drop, color: Color(0xFF3B82F6), size: 18),
-                  const SizedBox(width: 5),
+                  Icon(
+                    Icons.water_drop_rounded,
+                    color: FichaTokens.mana(context),
+                    size: 18,
+                  ),
+                  const SizedBox(width: 6),
                   Text(
                     '+${_resumo.deltaPM} PM Máx',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
+                    style: TextStyle(
+                      color: FichaTokens.textPrimary(context),
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
                     ),
                   ),
                 ],
@@ -318,24 +333,30 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
           const SizedBox(width: 8),
           Expanded(
             child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
               decoration: BoxDecoration(
-                color: Colors.amber.shade900.withValues(alpha: 0.3),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.amber),
+                color: FichaTokens.conditionSurface(context),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: FichaTokens.condition(context).withValues(alpha: 0.45),
+                ),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(Icons.workspace_premium, color: Colors.amber, size: 20),
+                  Icon(
+                    Icons.workspace_premium_rounded,
+                    color: FichaTokens.condition(context),
+                    size: 18,
+                  ),
                   const SizedBox(width: 4),
                   Flexible(
                     child: Text(
                       _resumo.patamar.label,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.amber,
-                        fontWeight: FontWeight.bold,
+                      style: TextStyle(
+                        color: FichaTokens.condition(context),
+                        fontWeight: FontWeight.w800,
                         fontSize: 12,
                       ),
                     ),
@@ -432,19 +453,19 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFF1E293B),
+        color: FichaTokens.surface(context),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF334155)),
+        border: Border.all(color: FichaTokens.border(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Habilidades de Classe Adquiridas:',
             style: TextStyle(
-              color: Colors.white70,
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
+              color: FichaTokens.textSecondary(context),
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 6),
@@ -453,16 +474,18 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
             runSpacing: 4,
             children: _resumo.caracteristicasNovas.map((hab) {
               return Chip(
-                backgroundColor: const Color(0xFF0F172A),
-                side: const BorderSide(color: Colors.amber, width: 0.8),
+                backgroundColor: FichaTokens.conditionSurface(context),
+                side: BorderSide(
+                  color: FichaTokens.condition(context).withValues(alpha: 0.45),
+                ),
                 visualDensity: VisualDensity.compact,
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 label: Text(
                   hab,
-                  style: const TextStyle(
-                    color: Colors.amber,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
+                  style: TextStyle(
+                    color: FichaTokens.condition(context),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               );
@@ -475,22 +498,22 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
 
   Widget _buildCardAcaoPoder(int poderesPendentes) {
     final temPendente = poderesPendentes > 0;
+    final cor = temPendente
+        ? FichaTokens.condition(context)
+        : FichaTokens.trained(context);
 
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFF1E293B),
+        color: FichaTokens.surface(context),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: temPendente ? Colors.amber.shade700 : Colors.green.shade800,
-          width: 1,
-        ),
+        border: Border.all(color: cor.withValues(alpha: 0.45)),
       ),
       child: Row(
         children: [
           Icon(
-            temPendente ? Icons.military_tech : Icons.check_circle,
-            color: temPendente ? Colors.amber : Colors.greenAccent,
+            temPendente ? Icons.military_tech_rounded : Icons.check_circle_rounded,
+            color: cor,
             size: 26,
           ),
           const SizedBox(width: 10),
@@ -498,12 +521,12 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'Poder de Classe / Geral',
                   style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
+                    color: FichaTokens.textPrimary(context),
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13.5,
                   ),
                 ),
                 Text(
@@ -511,28 +534,28 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
                       ? '$poderesPendentes ${poderesPendentes == 1 ? "vaga pendente" : "vagas pendentes"}'
                       : 'Poderes em dia',
                   style: TextStyle(
-                    color: temPendente ? Colors.amber.shade200 : Colors.greenAccent,
-                    fontSize: 11,
+                    color: cor,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
             ),
           ),
-          SizedBox(
-            height: 40,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: temPendente ? Colors.amber.shade700 : const Color(0xFF334155),
-                foregroundColor: temPendente ? Colors.black : Colors.white70,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: temPendente ? cor : FichaTokens.border(context),
+              foregroundColor: temPendente
+                  ? Colors.white
+                  : FichaTokens.textPrimary(context),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
               ),
-              onPressed: _abrirEscolhaPoder,
-              child: Text(
-                temPendente ? 'Escolher' : 'Gerenciar',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-              ),
+            ),
+            onPressed: _abrirEscolhaPoder,
+            child: Text(
+              temPendente ? 'Escolher' : 'Gerenciar',
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
             ),
           ),
         ],
@@ -542,22 +565,22 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
 
   Widget _buildCardAcaoMagia(int magiasPendentes) {
     final temPendente = magiasPendentes > 0;
+    final cor = temPendente
+        ? FichaTokens.mana(context)
+        : FichaTokens.trained(context);
 
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFF1E293B),
+        color: FichaTokens.surface(context),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: temPendente ? const Color(0xFF60A5FA) : Colors.green.shade800,
-          width: 1,
-        ),
+        border: Border.all(color: cor.withValues(alpha: 0.45)),
       ),
       child: Row(
         children: [
           Icon(
-            temPendente ? Icons.auto_stories : Icons.check_circle,
-            color: temPendente ? const Color(0xFF60A5FA) : Colors.greenAccent,
+            temPendente ? Icons.auto_stories_rounded : Icons.check_circle_rounded,
+            color: cor,
             size: 26,
           ),
           const SizedBox(width: 10),
@@ -565,12 +588,12 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'Grimório de Magias',
                   style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
+                    color: FichaTokens.textPrimary(context),
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13.5,
                   ),
                 ),
                 Text(
@@ -578,28 +601,28 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
                       ? '$magiasPendentes ${magiasPendentes == 1 ? "magia para aprender" : "magias para aprender"}'
                       : 'Grimório em dia',
                   style: TextStyle(
-                    color: temPendente ? const Color(0xFF93C5FD) : Colors.greenAccent,
-                    fontSize: 11,
+                    color: cor,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
             ),
           ),
-          SizedBox(
-            height: 40,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: temPendente ? const Color(0xFF2563EB) : const Color(0xFF334155),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: temPendente ? cor : FichaTokens.border(context),
+              foregroundColor: temPendente
+                  ? Colors.white
+                  : FichaTokens.textPrimary(context),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
               ),
-              onPressed: _abrirEscolhaMagia,
-              child: Text(
-                temPendente ? 'Aprender' : 'Catálogo',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-              ),
+            ),
+            onPressed: _abrirEscolhaMagia,
+            child: Text(
+              temPendente ? 'Aprender' : 'Catálogo',
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
             ),
           ),
         ],

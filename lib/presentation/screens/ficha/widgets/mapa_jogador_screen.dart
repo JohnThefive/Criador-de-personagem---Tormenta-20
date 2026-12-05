@@ -1682,13 +1682,15 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                           onPressed: !podeAtacar
                               ? null
                               : () async {
+                                  final hooks = context.read<FichaCubit>().iniciarRolagemComArma(arma);
                                   final atq = _roller.rolarD20(
-                                    modificador: prev.bonusAtaqueFinal,
+                                    modificador: prev.bonusAtaqueFinal + hooks.ataque,
                                     nomeModificador: arma.nome,
                                   );
                                   final critico = atq.d20 >= prev.margemAmeaca;
                                   final dano = _roller.rolarDano(
-                                    expressaoDano: prev.formulaDanoCompleta,
+                                    expressaoDano: arma.danoEfetivo,
+                                    bonusExtra: prev.bonusDanoAtributo + hooks.dano,
                                     ehCritico: critico,
                                     multiplicadorCritico:
                                         prev.multiplicadorCritico,
@@ -1700,7 +1702,9 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                                         d20: atq.d20,
                                         totalAtaque: atq.total,
                                         critico: critico,
-                                        expressaoDano: prev.formulaDanoCompleta,
+                                        expressaoDano: hooks.dano == 0
+                                            ? prev.formulaDanoCompleta
+                                            : '${prev.formulaDanoCompleta} ${hooks.dano >= 0 ? "+" : ""}${hooks.dano}',
                                         valorDano: dano.total,
                                         alvosIds: [alvoSelecionado.id],
                                         ehCorpoACorpo: arma.ehCorpoACorpo,

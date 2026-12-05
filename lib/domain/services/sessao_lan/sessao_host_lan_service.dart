@@ -426,6 +426,7 @@ class SessaoHostLanService implements SessaoHostService {
               pmAtual: dtoBruto.pmAtual,
               pmMax: dtoBruto.pmMax,
               defesa: dtoBruto.defesa,
+              deslocamentoMetros: dtoBruto.deslocamentoMetros?.clamp(0.0, 60.0),
               iniciativa: dtoBruto.iniciativa,
               condicoes: dtoBruto.condicoes == null
                   ? null

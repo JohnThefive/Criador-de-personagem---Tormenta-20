@@ -1,7 +1,6 @@
 import 'dart:collection';
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import '../../../core/database/compendium_database.dart';
 import '../../entities/habilidades_complexas/golpe_pessoal.dart';
 
 class BancoDeEfeitosGolpePessoal {
@@ -15,28 +14,24 @@ class BancoDeEfeitosGolpePessoal {
     }
   }
 
-  static List<EfeitoGolpePessoal> _parse(String raw) {
-    final List<dynamic> jsonList = jsonDecode(raw);
-    return jsonList
-        .map(
-          (item) => EfeitoGolpePessoal.fromJson(
-            Map<String, dynamic>.from(item as Map),
-          ),
-        )
-        .toList();
-  }
-
   static Future<void> carregar() async {
     try {
-      final raw = await rootBundle.loadString(
-        'assets/data/classes_data/especifico_classe/guerreiro/efeitos_golpe_pessoal.json',
-        cache: false,
+      final decoded = await CompendiumDatabase.loadSubsistemaJson(
+        'efeitos_golpe_pessoal',
       );
-      _dados = _parse(raw);
-      _reconstruirIndex();
+      if (decoded is List) {
+        _dados = decoded
+            .map(
+              (item) => EfeitoGolpePessoal.fromJson(
+                Map<String, dynamic>.from(item as Map),
+              ),
+            )
+            .toList();
+        _reconstruirIndex();
+      }
     } catch (e, stack) {
-      debugPrint('Erro ao carregar efeitos_golpe_pessoal.json: $e\n$stack');
-      assert(false, 'Erro ao carregar efeitos_golpe_pessoal.json: $e');
+      debugPrint('Erro ao carregar efeitos_golpe_pessoal do SQLite: $e\n$stack');
+      assert(false, 'Erro ao carregar efeitos_golpe_pessoal do SQLite: $e');
     }
   }
 

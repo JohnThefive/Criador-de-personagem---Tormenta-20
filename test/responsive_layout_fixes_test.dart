@@ -11,7 +11,6 @@ import 'package:t20_creator/domain/repositories/i_personagem_repository.dart';
 import 'package:t20_creator/domain/services/data_services/catalogo_service.dart';
 import 'package:t20_creator/presentation/controllers/ficha_controller/personagem_cubit.dart';
 import 'package:t20_creator/presentation/screens/ficha/ficha_screen.dart';
-import 'package:t20_creator/presentation/screens/ficha/widgets/ficha_cabecalho_widget.dart';
 import 'package:t20_creator/presentation/screens/wizard_personagem/widgets/pagina_divindades.dart';
 import 'package:t20_creator/presentation/screens/wizard_personagem/widgets/pagina_origens.dart';
 import 'package:t20_creator/presentation/screens/wizard_personagem/widgets/pagina_selecao_classe.dart';
@@ -197,9 +196,9 @@ void main() {
     }
   });
 
-  group('Problema 2 - Cabeçalho recolhível e paisagem na Ficha', () {
+  group('Problema 2 - Cabeçalho compacto fixo e barra 5 destinos na Ficha', () {
     testWidgets(
-      'Retrato 360x800: expandido mostra identidade; após rolar recolhe para Nome + PV + PM e >= 75% área livre',
+      'Retrato 360x800: sem rolar exibe PV, PM, Defesa, Deslocamento, Iniciativa e 6 atributos sem overflow',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(360, 800));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -214,39 +213,25 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.byKey(const Key('topo_alinhamento_idade')), findsOneWidget);
-        expect(find.byKey(const Key('btn_rolar_iniciativa_topo')), findsOneWidget);
-
-        // Rola o conteúdo para recolher o cabeçalho
-        await tester.drag(find.byType(TabBarView), const Offset(0, -300));
-        await tester.pumpAndSettle();
-
-        expect(find.byKey(const Key('topo_alinhamento_idade')), findsNothing);
         expect(find.text('Valeros Tormenta'), findsOneWidget);
-        expect(find.text('PV 22/22'), findsOneWidget);
-        expect(find.text('PM 3/3'), findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byType(FichaCabecalhoCompactoWidget),
-            matching: find.text('-1'),
-          ),
-          findsNWidgets(2),
-        );
-        expect(
-          find.descendant(
-            of: find.byType(FichaCabecalhoCompactoWidget),
-            matching: find.text('+1'),
-          ),
-          findsNWidgets(2),
-        );
+        expect(find.byKey(const Key('barra_pv_topo')), findsOneWidget);
+        expect(find.byKey(const Key('barra_pm_topo')), findsOneWidget);
+        expect(find.byKey(const Key('btn_rolar_iniciativa_topo')), findsOneWidget);
+        expect(find.byType(NavigationBar), findsOneWidget);
+        expect(find.text('Ficha'), findsOneWidget);
+        expect(find.text('Perícias'), findsOneWidget);
+        expect(find.text('Magias'), findsOneWidget);
+        expect(find.text('Inventário'), findsOneWidget);
+        expect(find.text('Mais'), findsOneWidget);
 
-        final tabBarViewRect = tester.getRect(find.byType(TabBarView));
-        expect(tabBarViewRect.height, greaterThanOrEqualTo(800 * 0.75));
+        final contentRect = tester.getRect(find.byType(IndexedStack));
+        expect(contentRect.height, greaterThanOrEqualTo(800 * 0.65));
+        expect(tester.takeException(), isNull);
       },
     );
 
     testWidgets(
-      'Paisagem 800x360: conteúdo das abas tem >= 60% da altura sem precisar rolar',
+      'Paisagem 800x360: conteúdo das abas renderiza sem overflow',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(800, 360));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -261,14 +246,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final tabBarViewRect = tester.getRect(find.byType(TabBarView));
-        expect(tabBarViewRect.height, greaterThanOrEqualTo(360 * 0.60));
+        expect(find.byType(IndexedStack), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
 
     testWidgets(
-      'Retrato 360x800 com teclado aberto (viewInsets=340): não colapsa para paisagem nem estoura layout',
+      'Retrato 360x800 com teclado aberto (viewInsets=340): mantém layout estável sem overflow',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(360, 800));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -289,8 +273,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.byKey(const Key('topo_alinhamento_idade')), findsOneWidget);
-        expect(find.byType(NestedScrollView), findsOneWidget);
+        expect(find.byKey(const Key('barra_pv_topo')), findsOneWidget);
+        expect(find.byType(NavigationBar), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

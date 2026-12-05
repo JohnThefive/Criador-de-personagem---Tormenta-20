@@ -73,7 +73,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('Etapa B — Aba Sessão na FichaScreen e AbaSessaoView', () {
-    testWidgets('FichaScreen exibe 7ª aba Sessão após Notas e sincroniza PV ao atualizar ficha', (tester) async {
+    testWidgets('FichaScreen abre a aba Sessão e sincroniza PV ao atualizar ficha', (tester) async {
       final transport = SessaoLoopbackTransport();
       addTearDown(transport.dispose);
 
@@ -97,13 +97,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Verifica ordem das abas: Notas seguida de Sessão
-      expect(find.text('Notas'), findsOneWidget);
-      expect(find.text('Sessão'), findsOneWidget);
-
-      await tester.ensureVisible(find.text('Sessão'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Sessão'));
+      await tester.ensureVisible(find.byKey(const Key('nav_aba_sessão')));
+      await tester.tap(find.byKey(const Key('nav_aba_sessão')));
       await tester.pumpAndSettle();
 
       expect(find.text('Entrar na Sessão do Mestre'), findsOneWidget);
@@ -140,18 +135,13 @@ void main() {
       expect(find.byKey(const Key('mini_mapa_aba_sessao')), findsOneWidget);
       expect(find.text('Abrir Mesa Tática (VTT)'), findsOneWidget);
 
-      // Jogador pode expandir o mini-mapa global e continuar vendo-o em outras abas (ex: Geral)
-      await tester.tap(find.byKey(const Key('toggle_mini_mapa_ficha')));
+      await tester.ensureVisible(find.byKey(const Key('nav_aba_ficha')));
+      await tester.tap(find.byKey(const Key('nav_aba_ficha')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('mini_mapa_global_ficha')), findsOneWidget);
-
-      await tester.ensureVisible(find.text('Geral'));
-      await tester.tap(find.text('Geral'));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('mini_mapa_global_ficha')), findsOneWidget);
+      expect(find.textContaining('Conectado à mesa'), findsOneWidget);
 
       // Alteração de PV no FichaCubit dispara sincronização para o MestreCubit
-      final ctxView = tester.element(find.byType(TabBarView));
+      final ctxView = tester.element(find.byType(IndexedStack));
       final fichaCubit = ctxView.read<FichaCubit>();
       await fichaCubit.atualizarPersonagem(
         fichaCubit.personagem.copyWith(pvAtual: 29),
@@ -282,9 +272,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.text('Sessão'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Sessão'));
+      await tester.ensureVisible(find.byKey(const Key('nav_aba_sessão')));
+      await tester.tap(find.byKey(const Key('nav_aba_sessão')));
       await tester.pumpAndSettle();
 
       await tester.enterText(

@@ -723,7 +723,7 @@ void main() {
     });
 
     testWidgets(
-      'Cabeçalho exibe Alinhamento, Idade e Iniciativa rola em 1 toque',
+      'Cabeçalho compacto exibe PV/PM, Detalhes exibe Alinhamento/Idade e Iniciativa rola em 1 toque',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(480, 900));
 
@@ -734,11 +734,18 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Verifica Alinhamento e Idade no topo da tela
-        expect(find.byKey(const Key('topo_alinhamento_idade')), findsOneWidget);
-        expect(find.textContaining('Caótico e Bom • 22 anos'), findsOneWidget);
+        // Verifica PV/PM no cabeçalho compacto
+        expect(find.byKey(const Key('barra_pv_topo')), findsOneWidget);
+        expect(find.byKey(const Key('barra_pm_topo')), findsOneWidget);
 
-        // Dispara rolagem de Iniciativa em 1 toque no cabeçalho
+        // Abre sheet de Detalhes tocando no nome do personagem
+        await tester.tap(find.text('Kaelen'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Caótico e Bom • 22 anos'), findsOneWidget);
+        Navigator.pop(tester.element(find.text('Editar Identidade')));
+        await tester.pumpAndSettle();
+
+        // Dispara rolagem de Iniciativa em 1 toque
         final btnIniciativa = find.byKey(
           const Key('btn_rolar_iniciativa_topo'),
         );
@@ -747,7 +754,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // O diálogo deve abrir com a decomposição do cálculo e resultado final
-        expect(find.text('Iniciativa'), findsOneWidget);
+        expect(find.text('Iniciativa'), findsWidgets);
         expect(find.text('COMPOSIÇÃO DO CÁLCULO'), findsOneWidget);
         expect(find.byKey(const Key('rolagem_valor_dado')), findsOneWidget);
         expect(
@@ -762,7 +769,7 @@ void main() {
     );
 
     testWidgets(
-      'Aba de Perícias exibe Total ao lado do nome e rola em 1 toque',
+      'Aba de Perícias exibe Total grande, ⓘ de fórmula e rola em 1 toque',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(480, 900));
 
@@ -773,13 +780,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Clica na aba Perícias
+        // Clica na aba Perícias da NavigationBar
         await tester.tap(find.text('Perícias'));
         await tester.pumpAndSettle();
 
-        // Verifica texto de apoio sobre como é calculado o Total
+        // Verifica botão ⓘ de fórmula contextual
         expect(
-          find.text('Como é calculado o Total da Perícia'),
+          find.byKey(const Key('btn_info_formula_pericias')),
           findsOneWidget,
         );
 
@@ -797,7 +804,6 @@ void main() {
         await tester.tap(rowIniciativa);
         await tester.pumpAndSettle();
 
-        expect(find.text('Iniciativa'), findsNWidgets(2));
         expect(find.text('COMPOSIÇÃO DO CÁLCULO'), findsOneWidget);
         expect(
           find.byKey(const Key('rolagem_resultado_final')),
@@ -869,7 +875,7 @@ void main() {
         await tester.pumpAndSettle();
 
         final cubit = tester
-            .element(find.byType(TabBarView))
+            .element(find.byType(IndexedStack))
             .read<FichaCubit>();
 
         // Atualiza anotações e tibares (não devem desestabilizar ou quebrar o Painel ou Abas)

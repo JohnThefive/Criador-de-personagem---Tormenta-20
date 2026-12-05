@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluttericon/rpg_awesome_icons.dart';
@@ -177,24 +176,11 @@ void main() {
     );
 
     test(
-      'Arquivo assets/data/classes_data/banco_classe.json é válido e carrega as 6 classes do catálogo',
-      () {
-        final file = File('assets/data/classes_data/banco_classe.json');
-        expect(
-          file.existsSync(),
-          isTrue,
-          reason:
-              'O arquivo banco_classe.json deve existir em assets/data/classes_data/',
-        );
-
-        final content = file.readAsStringSync();
-        final List<dynamic> jsonList = jsonDecode(content);
-
-        expect(jsonList.length, equals(14));
-
-        final classes = jsonList
-            .map((e) => Classe.fromJson(e as Map<String, dynamic>))
-            .toList();
+      'Banco SQLite carrega as 14 classes oficiais do catálogo t20_eja',
+      () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        await BancoDeClasses.carregar();
+        final classes = BancoDeClasses.todas;
         expect(classes.length, equals(14));
 
         final idsEsperados = {

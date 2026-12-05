@@ -51,11 +51,14 @@ class PoderValidadorService {
 
     final List<ItemRequisito> requisitos = [];
 
+    final catLower = poder.categoria?.toLowerCase();
     final bool ehPoderGeralOuTormenta =
         poder.ehPoderTormenta ||
         poder.tipo?.toLowerCase() == 'poder_geral' ||
-        (poder.categoria != null &&
-            poder.categoria!.toLowerCase().startsWith('poder_'));
+        (catLower != null &&
+            catLower != 'poder_classe' &&
+            catLower != 'poder_concedido' &&
+            catLower.startsWith('poder_'));
 
     // RV07: Se o poder pertence exclusivamente a determinadas classes no catálogo,
     // impede que seja liberado utilizando o nível ou o slot de outra classe!

@@ -74,12 +74,15 @@ void main() {
       );
       expect(khalmyr.energiaCanalizada, equals(TipoEnergia.positiva));
 
-      final arsenal = BancoDeDivindades.getById('arsenal')!;
+      final aharadak = BancoDeDivindades.getById('aharadak')!;
       expect(
-        arsenal.canalizacaoPermitida,
+        aharadak.canalizacaoPermitida,
         equals(CanalizacaoOpcao.apenasNegativa),
       );
-      expect(arsenal.energiaCanalizada, equals(TipoEnergia.negativa));
+      expect(aharadak.energiaCanalizada, equals(TipoEnergia.negativa));
+
+      final arsenal = BancoDeDivindades.getById('arsenal')!;
+      expect(arsenal.canalizacaoPermitida, equals(CanalizacaoOpcao.qualquer));
 
       final wynna = BancoDeDivindades.getById('wynna')!;
       expect(wynna.canalizacaoPermitida, equals(CanalizacaoOpcao.qualquer));
@@ -442,13 +445,13 @@ void main() {
         final cubit = PersonagemCubit();
         final wynna = BancoDeDivindades.getById('wynna')!;
 
-        final guerreiroClasse = Classe(
-          idClasse: 'guerreiro',
-          nome: 'Guerreiro',
-          pvInicial: 20,
-          pvPorNivel: 5,
-          pmInicial: 3,
-          pmPorNivel: 3,
+        final arcanistaClasse = Classe(
+          idClasse: 'arcanista',
+          nome: 'Arcanista',
+          pvInicial: 8,
+          pvPorNivel: 2,
+          pmInicial: 6,
+          pmPorNivel: 6,
           descricaoclasse: '',
           proficiencias: const [],
           periciasFixas: const [],
@@ -459,8 +462,7 @@ void main() {
           caminhosDisponiveis: const [],
           habilidadesFixas: const {},
         );
-
-        cubit.selecionarClasse(guerreiroClasse);
+        cubit.selecionarClasse(arcanistaClasse);
         cubit.selecionarDivindade(wynna);
 
         // Para Guerreiro (devoto comum), ainda não escolheu poder nem canalização
@@ -507,10 +509,11 @@ void main() {
         expect(map['divindadeId'], equals('valkaria'));
         expect(map['canalizacaoEnergia'], equals('positiva'));
         expect(map['punicaoDivinaAtiva'], isTrue);
-        expect(
-          map['poderesConcedidosKeys'],
-          equals(['alpinista_social', 'armas_da_ambicao']),
-        );
+        final esperadas = [
+          valkaria.poderesConcedidos[0].key,
+          valkaria.poderesConcedidos[1].key,
+        ];
+        expect(map['poderesConcedidosKeys'], equals(esperadas));
 
         final pRestaurado = PersonagemStorageService.mapToPersonagem(map);
         expect(pRestaurado.id, equals('teste_123'));
@@ -521,7 +524,7 @@ void main() {
         expect(pRestaurado.poderesConcedidos.length, equals(2));
         expect(
           pRestaurado.poderesConcedidos.map((p) => p.key),
-          containsAll(['alpinista_social', 'armas_da_ambicao']),
+          containsAll(esperadas),
         );
       },
     );

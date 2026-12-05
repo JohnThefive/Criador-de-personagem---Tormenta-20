@@ -5,6 +5,7 @@ import '../../../../domain/services/data_services/call_magias.dart';
 import '../../../../domain/services/powers_service/aprendizado_magia_service.dart';
 import '../../../controllers/ficha_controller/ficha_cubit.dart';
 import '../../../widgets/app_safe_scaffold.dart';
+import 'ficha_tokens.dart';
 
 /// Modal para consulta e aprendizado de magias de Tormenta 20.
 /// Valida círculos liberados por classe/tradição e permite desbloquear magias extras.
@@ -82,12 +83,19 @@ class _ModalCatalogoMagiasState extends State<ModalCatalogoMagias> {
           children: [
             Row(
               children: [
-                const Icon(Icons.auto_stories, color: Color(0xFFD32F2F)),
+                Icon(
+                  Icons.auto_stories,
+                  color: FichaTokens.brandPrimary(context),
+                ),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Catálogo de Magias (T20)',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                    'Catálogo de Magias',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: FichaTokens.textPrimary(context),
+                    ),
                   ),
                 ),
                 IconButton(
@@ -97,9 +105,15 @@ class _ModalCatalogoMagiasState extends State<ModalCatalogoMagias> {
               ],
             ),
             const SizedBox(height: 2),
-            Text(
-              'Círculos por classe: Arcana ${circArcano > 0 ? "$circArcanoº" : "—"} • Divina ${circDivino > 0 ? "$circDivinoº" : "—"}',
-              style: const TextStyle(fontSize: 12, color: Colors.black54),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Círculos por classe: Arcana ${circArcano > 0 ? "$circArcanoº" : "—"} • Divina ${circDivino > 0 ? "$circDivinoº" : "—"}',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: FichaTokens.textSecondary(context),
+                ),
+              ),
             ),
             const SizedBox(height: 8),
             TextField(
@@ -111,42 +125,72 @@ class _ModalCatalogoMagiasState extends State<ModalCatalogoMagias> {
                 isDense: true,
               ),
             ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [0, 1, 2, 3, 4, 5].map((c) {
-                        final acimaDoLimite =
-                            c > 0 && c > widget.circuloMaximoDesbloqueado;
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ChoiceChip(
-                            selected: _circulo == c,
-                            label: Text(
-                              c == 0
-                                  ? 'Todos'
-                                  : (acimaDoLimite ? '$cº 🔒' : '$cº'),
-                            ),
-                            onSelected: (_) => setState(() => _circulo = c),
-                          ),
-                        );
-                      }).toList(),
-                    ),
+            const SizedBox(height: 8),
+            // Filtros de círculo ocupando 100% da largura sem obstrução
+            SizedBox(
+              width: double.infinity,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [0, 1, 2, 3, 4, 5].map((c) {
+                    final acimaDoLimite =
+                        c > 0 && c > widget.circuloMaximoDesbloqueado;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        selected: _circulo == c,
+                        label: Text(
+                          c == 0
+                              ? 'Todos'
+                              : (acimaDoLimite ? '$cº 🔒' : '$cº'),
+                        ),
+                        onSelected: (_) => setState(() => _circulo = c),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            // Opção separada e explicada para magias extras (Poder / Mestre)
+            Container(
+              decoration: BoxDecoration(
+                color: _liberarExtraOuRacial
+                    ? FichaTokens.manaSurface(context)
+                    : FichaTokens.surface(context),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: _liberarExtraOuRacial
+                      ? FichaTokens.mana(context).withValues(alpha: 0.45)
+                      : FichaTokens.border(context),
+                ),
+              ),
+              child: SwitchListTile.adaptive(
+                key: const Key('switch_magia_extra_poder'),
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 2,
+                ),
+                value: _liberarExtraOuRacial,
+                onChanged: (v) => setState(() => _liberarExtraOuRacial = v),
+                title: Text(
+                  'Liberar magia extra (Poder ou Mestre)',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: FichaTokens.textPrimary(context),
                   ),
                 ),
-                FilterChip(
-                  selected: _liberarExtraOuRacial,
-                  visualDensity: VisualDensity.compact,
-                  label: const Text(
-                    'Extra/Poder',
-                    style: TextStyle(fontSize: 11),
+                subtitle: Text(
+                  'Ative se um poder concedeu uma magia fora da classe, o criador não adicionou automaticamente ou o mestre liberou uma magia extra.',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: FichaTokens.textSecondary(context),
+                    height: 1.3,
                   ),
-                  onSelected: (v) => setState(() => _liberarExtraOuRacial = v),
                 ),
-              ],
+              ),
             ),
             const SizedBox(height: 8),
             Expanded(
@@ -178,7 +222,7 @@ class _ModalCatalogoMagiasState extends State<ModalCatalogoMagias> {
                     ),
                     subtitle: Text(
                       liberadaNaClasse
-                          ? '${m.circulo}º Círculo • ${m.tipo.toUpperCase()} • ${m.escola}'
+                          ? '${m.circulo}º Círculo • ${m.tipo.toUpperCase()} • ${FichaTokens.formatarEscolaMagia(m.escola)}'
                           : '${m.circulo}º Círculo • ${m.tipo.toUpperCase()} • 🔒 Requer nível na classe conjuradora',
                     ),
                     trailing: jaConhece
@@ -226,7 +270,7 @@ Future<Magia?> abrirModalCatalogoMagias({
   return showModalBottomSheet<Magia>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.white,
+    backgroundColor: FichaTokens.card(context),
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),

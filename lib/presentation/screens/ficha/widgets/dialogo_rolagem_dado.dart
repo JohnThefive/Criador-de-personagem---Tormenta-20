@@ -1,6 +1,536 @@
+import 'dart:math';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../controllers/ficha_controller/ficha_cubit.dart';
+
 import 'package:flutter/material.dart';
+import '../../../../domain/entities/equipamento/arma.dart';
 import '../../../../domain/entities/personagem/personagem.dart';
 import '../../../../domain/services/ficha_services/calculo_ficha_service.dart';
+import 'ficha_tokens.dart';
+
+/// Abre o diálogo interativo de Ataque + Dano em 2 etapas com autonomia do jogador:
+/// 1) Escolhe dados/modificador e rola o Ataque (padrão 1d20 + Luta/Pontaria);
+/// 2) Escolhe dados/modificador/crítico e rola o Dano da arma (ex: 1d8 + FOR).
+Future<void> mostrarDialogoAtaqueArma(
+  BuildContext context, {
+  required Personagem personagem,
+  required Arma arma,
+}) {
+  final cubit = context.read<FichaCubit?>();
+  return showDialog<void>(
+    context: context,
+    builder: (_) => _DialogoAtaqueArma(cubit: cubit, personagem: personagem, arma: arma),
+  );
+}
+
+class _DialogoAtaqueArma extends StatefulWidget {
+  final FichaCubit? cubit;
+  final Personagem personagem;
+  final Arma arma;
+
+  const _DialogoAtaqueArma({required this.cubit, required this.personagem, required this.arma});
+
+  @override
+  State<_DialogoAtaqueArma> createState() => _DialogoAtaqueArmaState();
+}
+
+class _DialogoAtaqueArmaState extends State<_DialogoAtaqueArma> {
+  static final _rng = Random();
+  static const _dadosDisponiveis = [4, 6, 8, 10, 12, 20];
+  static final _regexDano = RegExp(r'^(\d+)d(\d+)([+-]\d+)?$');
+
+  int _etapa = 0; // 0 = Ataque, 1 = Dano
+
+  // Configuração da etapa de Ataque
+  int _qtdAtaque = 1;
+  int _dadoAtaque = 20;
+  int _modExtraAtaque = 0;
+  List<int>? _ultimosDadosAtaque;
+
+  // Configuração da etapa de Dano
+  late int _qtdDanoBase;
+  late int _qtdDano;
+  late int _dadoDano;
+  late int _modFixoDano;
+  int _modExtraDano = 0;
+  bool _criticoAtivo = false;
+  List<int>? _ultimosDadosDano;
+
+  late final String _periciaAtaqueKey;
+  late final ComposicaoPericia _compAtaque;
+
+  @override
+  void initState() {
+    super.initState();
+    final usaDes =
+        widget.arma.proposito == PropositoArma.disparo ||
+        widget.arma.empunhadura == EmpunhaduraArma.leve;
+    _periciaAtaqueKey = usaDes ? 'PONTARIA' : 'LUTA';
+    _compAtaque = CalculoFichaService.detalharPericia(
+      widget.personagem,
+      _periciaAtaqueKey,
+    );
+
+    final limpo = widget.arma.dano.replaceAll(' ', '').toLowerCase();
+    final match = _regexDano.firstMatch(limpo);
+    _qtdDanoBase = int.tryParse(match?.group(1) ?? '') ?? 1;
+    _dadoDano = int.tryParse(match?.group(2) ?? '') ?? 8;
+    final bonusTexto = int.tryParse(match?.group(3) ?? '') ?? 0;
+    final bonusForca = widget.arma.proposito == PropositoArma.disparo
+        ? 0
+        : widget.personagem.getValorFinal('FOR');
+    _qtdDano = _qtdDanoBase;
+    _modFixoDano = bonusForca + bonusTexto;
+  }
+
+  ({int ataque, int dano}) _hooks = (ataque: 0, dano: 0);
+
+  void _rolarAtaque() {
+    _hooks = widget.cubit?.iniciarRolagemComArma(widget.arma) ?? (ataque: 0, dano: 0);
+    _ultimosDadosDano = null;
+    final rolados = List.generate(_qtdAtaque, (_) => _rng.nextInt(_dadoAtaque) + 1);
+    final ameacouCritico =
+        _dadoAtaque == 20 &&
+        rolados.any((v) => v >= widget.arma.margemAmeaca);
+    setState(() {
+      _ultimosDadosAtaque = rolados;
+      if (ameacouCritico) {
+        _criticoAtivo = true;
+        _qtdDano = _qtdDanoBase * widget.arma.multiplicadorCritico;
+      }
+    });
+  }
+
+  void _rolarDano() {
+    final rolados = List.generate(_qtdDano, (_) => _rng.nextInt(_dadoDano) + 1);
+    setState(() {
+      _ultimosDadosDano = rolados;
+    });
+  }
+
+  void _alternarCritico(bool ativo) {
+    setState(() {
+      _criticoAtivo = ativo;
+      _qtdDano = ativo
+          ? _qtdDanoBase * widget.arma.multiplicadorCritico
+          : _qtdDanoBase;
+      _ultimosDadosDano = null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ehAtaque = _etapa == 0;
+    final qtd = ehAtaque ? _qtdAtaque : _qtdDano;
+    final dado = ehAtaque ? _dadoAtaque : _dadoDano;
+    final modBase = ehAtaque ? _compAtaque.total + _hooks.ataque : _modFixoDano + _hooks.dano;
+    final modExtra = ehAtaque ? _modExtraAtaque : _modExtraDano;
+    final modTotal = modBase + modExtra;
+    final rolados = ehAtaque ? _ultimosDadosAtaque : _ultimosDadosDano;
+    final somaDados = rolados?.fold<int>(0, (a, b) => a + b);
+    final totalFinal = somaDados != null ? somaDados + modTotal : null;
+    final ameacouCritico =
+        ehAtaque &&
+        dado == 20 &&
+        rolados != null &&
+        rolados.any((v) => v >= widget.arma.margemAmeaca);
+    final falhaCritica =
+        ehAtaque && dado == 20 && rolados != null && rolados.every((v) => v == 1);
+
+    final corTema = ehAtaque
+        ? FichaTokens.brandPrimary(context)
+        : const Color(0xFFB45309);
+
+    return Dialog(
+      backgroundColor: FichaTokens.card(context),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: corTema.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      ehAtaque
+                          ? Icons.gps_fixed_rounded
+                          : Icons.local_fire_department_rounded,
+                      color: corTema,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.arma.nome,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: FichaTokens.textPrimary(context),
+                          ),
+                        ),
+                        Text(
+                          '${widget.arma.dano} (${widget.arma.criticoFormatado}) • ${widget.arma.tipoDano.label}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: FichaTokens.textSecondary(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Fechar',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Seletor de Etapa: 1. Ataque (d20) | 2. Dano
+              SegmentedButton<int>(
+                showSelectedIcon: false,
+                segments: [
+                  const ButtonSegment<int>(
+                    value: 0,
+                    label: Text('1. Ataque'),
+                    icon: Icon(Icons.gps_fixed_rounded, size: 16),
+                  ),
+                  ButtonSegment<int>(
+                    value: 1,
+                    label: Text('2. Dano (${widget.arma.dano})'),
+                    icon: const Icon(Icons.flash_on_rounded, size: 16),
+                  ),
+                ],
+                selected: {_etapa},
+                onSelectionChanged: (s) => setState(() => _etapa = s.first),
+              ),
+              const SizedBox(height: 12),
+
+              // Controles de autonomia: Quantidade + Tipo de Dado + Modificador
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: FichaTokens.surface(context),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: FichaTokens.border(context)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Quantidade de dados',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: FichaTokens.textSecondary(context),
+                            ),
+                          ),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _BotaoAjusteSituacional(
+                              rotulo: '−',
+                              onTap: () => setState(() {
+                                if (ehAtaque) {
+                                  _qtdAtaque = (_qtdAtaque - 1).clamp(1, 20);
+                                } else {
+                                  _qtdDano = (_qtdDano - 1).clamp(1, 20);
+                                }
+                              }),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              child: Text(
+                                '${qtd}d$dado',
+                                key: const Key('ataque_formula_dado'),
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  color: FichaTokens.textPrimary(context),
+                                ),
+                              ),
+                            ),
+                            _BotaoAjusteSituacional(
+                              rotulo: '+',
+                              onTap: () => setState(() {
+                                if (ehAtaque) {
+                                  _qtdAtaque = (_qtdAtaque + 1).clamp(1, 20);
+                                } else {
+                                  _qtdDano = (_qtdDano + 1).clamp(1, 20);
+                                }
+                              }),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: _dadosDisponiveis.map((faces) {
+                        return ChoiceChip(
+                          visualDensity: VisualDensity.compact,
+                          selected: dado == faces,
+                          label: Text('d$faces'),
+                          onSelected: (_) => setState(() {
+                            if (ehAtaque) {
+                              _dadoAtaque = faces;
+                              _ultimosDadosAtaque = null;
+                            } else {
+                              _dadoDano = faces;
+                              _ultimosDadosDano = null;
+                            }
+                          }),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            ehAtaque
+                                ? '${_compAtaque.pericia.label} (${modBase >= 0 ? "+$modBase" : "$modBase"}) + Extra'
+                                : 'Bônus base (${modBase >= 0 ? "+$modBase" : "$modBase"}) + Extra',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: FichaTokens.textSecondary(context),
+                            ),
+                          ),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _BotaoAjusteSituacional(
+                              rotulo: '-1',
+                              onTap: () => setState(() {
+                                if (ehAtaque) {
+                                  _modExtraAtaque = (_modExtraAtaque - 1).clamp(
+                                    -30,
+                                    50,
+                                  );
+                                } else {
+                                  _modExtraDano = (_modExtraDano - 1).clamp(
+                                    -30,
+                                    50,
+                                  );
+                                }
+                              }),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                              child: Text(
+                                modTotal >= 0 ? '+$modTotal' : '$modTotal',
+                                key: const Key('ataque_mod_total'),
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w900,
+                                  color: corTema,
+                                ),
+                              ),
+                            ),
+                            _BotaoAjusteSituacional(
+                              rotulo: '+1',
+                              onTap: () => setState(() {
+                                if (ehAtaque) {
+                                  _modExtraAtaque = (_modExtraAtaque + 1).clamp(
+                                    -30,
+                                    50,
+                                  );
+                                } else {
+                                  _modExtraDano = (_modExtraDano + 1).clamp(
+                                    -30,
+                                    50,
+                                  );
+                                }
+                              }),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    if (!ehAtaque) ...[
+                      const SizedBox(height: 8),
+                      FilterChip(
+                        selected: _criticoAtivo,
+                        avatar: const Icon(Icons.star_rounded, size: 16),
+                        label: Text(
+                          'Crítico (×${widget.arma.multiplicadorCritico} nos dados)',
+                        ),
+                        onSelected: _alternarCritico,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // Área de resultado (só aparece depois que o jogador rolar!)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 14,
+                ),
+                decoration: BoxDecoration(
+                  color: rolados == null
+                      ? FichaTokens.surface(context)
+                      : corTema.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: rolados == null
+                        ? FichaTokens.border(context)
+                        : corTema.withValues(alpha: 0.5),
+                    width: 1.5,
+                  ),
+                ),
+                child: rolados == null
+                    ? Column(
+                        children: [
+                          Icon(
+                            Icons.casino_outlined,
+                            size: 28,
+                            color: FichaTokens.textSecondary(context),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Pronto para rolar ${qtd}d$dado ${modTotal >= 0 ? "+ $modTotal" : "- ${modTotal.abs()}"}',
+                            key: const Key('ataque_aguardando_rolagem'),
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: FichaTokens.textSecondary(context),
+                            ),
+                          ),
+                        ],
+                      )
+                    : Column(
+                        children: [
+                          Text(
+                            ehAtaque ? 'RESULTADO DO ATAQUE' : 'DANO TOTAL',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.6,
+                              color: corTema,
+                            ),
+                          ),
+                          Text(
+                            '$totalFinal',
+                            key: Key(
+                              ehAtaque
+                                  ? 'ataque_resultado_final'
+                                  : 'dano_resultado_final',
+                            ),
+                            style: TextStyle(
+                              fontSize: 38,
+                              fontWeight: FontWeight.w900,
+                              color: FichaTokens.textPrimary(context),
+                              height: 1.1,
+                            ),
+                          ),
+                          Text(
+                            'Dados: [${rolados.join(", ")}] ($somaDados) ${modTotal >= 0 ? "+ $modTotal" : "- ${modTotal.abs()}"}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: FichaTokens.textSecondary(context),
+                            ),
+                          ),
+                          if (ameacouCritico) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              'AMEAÇA DE CRÍTICO (${widget.arma.criticoFormatado})!',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFF047857),
+                              ),
+                            ),
+                          ],
+                          if (falhaCritica) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              '1 NATURAL! FALHA AUTOMÁTICA!',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w900,
+                                color: FichaTokens.brandPrimary(context),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+              ),
+              const SizedBox(height: 14),
+
+              // Botão principal de rolar iniciado pelo jogador
+              FilledButton.icon(
+                key: Key(ehAtaque ? 'btn_rolar_ataque' : 'btn_rolar_dano'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: corTema,
+                  minimumSize: const Size(double.infinity, 48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: ehAtaque ? _rolarAtaque : _rolarDano,
+                icon: const Icon(Icons.casino_rounded),
+                label: Text(
+                  ehAtaque
+                      ? (rolados == null ? 'Rolar Ataque' : 'Rolar Ataque de Novo')
+                      : (rolados == null ? 'Rolar Dano' : 'Rolar Dano de Novo'),
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+              if (ehAtaque && rolados != null) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const Key('btn_ir_para_dano'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 44),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: () => setState(() => _etapa = 1),
+                  icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                  label: Text('Acertou? Rolar Dano (${widget.arma.dano})'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Abre o diálogo de rolagem inteligente de perícia em 1 toque,
 /// já preenchido e rolado com todas as parcelas vindas do domínio.

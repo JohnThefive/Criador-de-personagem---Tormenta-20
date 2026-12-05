@@ -1,3 +1,32 @@
+import '../../../core/database/json_parse_helpers.dart';
+
+/// Camada de automação de um poder/habilidade compilada no SQLite.
+enum HookTier {
+  declarative,
+  customHandler,
+  manualOnly;
+
+  static HookTier fromRaw(Object? raw) {
+    switch (raw?.toString().trim().toLowerCase()) {
+      case 'declarative':
+        return HookTier.declarative;
+      case 'custom_handler':
+      case 'customhandler':
+        return HookTier.customHandler;
+      case 'manual_only':
+      case 'manualonly':
+      default:
+        return HookTier.manualOnly;
+    }
+  }
+
+  String get sqlValue => switch (this) {
+    HookTier.declarative => 'declarative',
+    HookTier.customHandler => 'custom_handler',
+    HookTier.manualOnly => 'manual_only',
+  };
+}
+
 class RegrasCustomizacaoPoder {
   final int custoPmMinimo;
   final String custoPmMaximo;
@@ -73,6 +102,10 @@ class Poder {
   final RegrasCustomizacaoPoder? regrasCustomizacao;
   final String? tipo;
   final String? subTipo;
+  final String? classId;
+  final String? originId;
+  final HookTier hookTier;
+  final List<Map<String, dynamic>> hooks;
 
   const Poder({
     required this.key,
@@ -93,6 +126,10 @@ class Poder {
     this.regrasCustomizacao,
     this.tipo,
     this.subTipo,
+    this.classId,
+    this.originId,
+    this.hookTier = HookTier.manualOnly,
+    this.hooks = const [],
   });
 
   bool get temCustomizacao =>
@@ -100,7 +137,19 @@ class Poder {
 
   bool get ehPoderTormenta =>
       categoria?.toLowerCase() == 'poder_tormenta' ||
+      tipo?.toLowerCase() == 'poder_tormenta' ||
       subTipo?.toLowerCase() == 'tormenta';
+
+  bool get ehPmActionManual =>
+      hooks.any((h) => h['hook']?.toString() == 'pm_action_manual');
+
+  int? get custoPmHook {
+    for (final h in hooks) {
+      final v = JsonParseHelpers.toInt(h['pmCost'] ?? h['pm_cost']);
+      if (v != null && v > 0) return v;
+    }
+    return null;
+  }
 
   static String _formatarIdentificador(String raw) {
     return raw
@@ -194,8 +243,8 @@ class Poder {
         switch (reqType) {
           case 'attr_value':
             final attr = item['attr']?.toString().toUpperCase() ?? '';
-            final val = (item['value'] as num?)?.toInt() ?? 10;
-            if (attr.isNotEmpty) {
+            final val = JsonParseHelpers.toInt(item['value']);
+            if (attr.isNotEmpty && val != null) {
               atribExig[attr] = val;
               final mod = val >= 10 ? ((val - 10) ~/ 2) : val;
               partesTexto.add('$attr +$mod');
@@ -205,9 +254,19 @@ class Poder {
           case 'lvl_de_personagem':
           case 'character_lvl':
           case 'character_level':
-            final val = (item['value'] as num?)?.toInt() ?? 1;
+          case 'class_lvl':
+          case 'class_level':
+            final val = JsonParseHelpers.toInt(item['value']) ?? 1;
             if (val > nivelMin) nivelMin = val;
-            partesTexto.add('$valº nível de personagem');
+            final ehPoderClasse =
+                (json['tipo'] ?? json['type'])?.toString() == 'poder_classe' ||
+                reqType == 'class_lvl' ||
+                reqType == 'class_level';
+            partesTexto.add(
+              ehPoderClasse
+                  ? '$valº nível de classe'
+                  : '$valº nível de personagem',
+            );
             break;
           case 'skill_training':
           case 'expertise':
@@ -237,7 +296,7 @@ class Poder {
             }
             break;
           case 'magic_circle':
-            final val = (item['value'] ?? item['circle'] as num?)?.toInt();
+            final val = JsonParseHelpers.toInt(item['value'] ?? item['circle']);
             if (val != null) {
               circuloMin = val;
               partesTexto.add('Lançar magias de $valº círculo');
@@ -278,7 +337,49 @@ class Poder {
           : null,
       tipo: json['tipo']?.toString() ?? json['type']?.toString(),
       subTipo: json['subTipo']?.toString() ?? json['sub_type']?.toString(),
+      classId: json['classId']?.toString() ?? json['class_id']?.toString(),
+      originId: json['originId']?.toString() ?? json['origin_id']?.toString(),
+      hookTier: HookTier.fromRaw(json['hookTier'] ?? json['hook_tier']),
+      hooks: JsonParseHelpers.decodeMapList(json['hooks']),
     );
+  }
+
+  /// Constrói [Poder] diretamente de uma linha da tabela `poderes` do SQLite.
+  factory Poder.fromSqliteRow(Map<String, Object?> row) {
+    final id = (row['id'] ?? '').toString();
+    final typeRaw = row['type']?.toString();
+    final prereqs = JsonParseHelpers.decodeMapList(row['prerequisites']);
+    final hooksList = JsonParseHelpers.decodeMapList(row['hooks']);
+    final tier = HookTier.fromRaw(row['hook_tier']);
+
+    // Adapta pré-requisitos do SQLite (já normalizados em JdA) para `requirements`
+    final adaptedReqs = prereqs.map((r) {
+      final copy = Map<String, dynamic>.from(r);
+      copy['sub_type'] ??= 'hard';
+      return copy;
+    }).toList();
+
+    final base = Poder.fromJson({
+      'key': id,
+      'nome': (row['name'] ?? '').toString(),
+      'descricao': (row['description'] ?? '').toString(),
+      'categoria': typeRaw,
+      'tipo': typeRaw,
+      'subTipo': typeRaw == 'poder_tormenta' ? 'tormenta' : null,
+      'classId': row['class_id']?.toString(),
+      'originId': row['origin_id']?.toString(),
+      'requirements': adaptedReqs,
+      if (id == 'golpe_pessoal') 'referenciaTabela': 'efeitos_golpe_pessoal',
+      if (id == 'golpe_pessoal')
+        'regrasCustomizacao': const {
+          'custoPmMinimo': 1,
+          'custoPmMaximo': 'nivel_do_personagem',
+          'permiteMultiplasInstancias': true,
+        },
+      'hook_tier': tier.sqlValue,
+      'hooks': hooksList,
+    });
+    return base;
   }
 
   Map<String, dynamic> toJson() => {
@@ -304,5 +405,9 @@ class Poder {
       'regrasCustomizacao': regrasCustomizacao!.toJson(),
     if (tipo != null) 'tipo': tipo,
     if (subTipo != null) 'subTipo': subTipo,
+    if (classId != null) 'classId': classId,
+    if (originId != null) 'originId': originId,
+    if (hookTier != HookTier.manualOnly) 'hookTier': hookTier.sqlValue,
+    if (hooks.isNotEmpty) 'hooks': hooks,
   };
 }

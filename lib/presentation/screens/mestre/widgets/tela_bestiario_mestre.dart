@@ -1240,6 +1240,7 @@ class _AtaqueDraft {
     bonusAtaque: int.tryParse(bonus.text.trim()) ?? 0,
     dano: dano.text.trim().isEmpty ? '1d6' : dano.text.trim(),
     danoExtra: original?.danoExtra,
+    parcelasExtras: original?.parcelasExtras ?? const [],
     margemAmeaca: original?.margemAmeaca ?? 20,
     multiplicadorCritico: original?.multiplicadorCritico ?? 2,
     tipoDano: original?.tipoDano ?? TipoDanoArma.impacto,

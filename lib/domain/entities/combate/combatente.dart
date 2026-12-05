@@ -151,6 +151,10 @@ sealed class Combatente {
   bool get estaInvisivel =>
       condicoesAtivas.contains(CondicaoCombatente.invisivel);
 
+  /// Deslocamento disponível no turno considerando Caído (1,5m no T20 JdA).
+  double get deslocamentoEfetivoTurnoMetros =>
+      estaCaido ? min(deslocamentoMetros, 1.5) : deslocamentoMetros;
+
   Combatente copyWith({
     TimeCombatente? time,
     EstadoVidaCombatente? estadoVida,
@@ -347,6 +351,48 @@ class CombatenteJogador extends Combatente {
   }) : super._();
 
   factory CombatenteJogador.doPersonagem(Personagem p) {
+    final condicoes = <CondicaoCombatente>[];
+    for (final ef in p.efeitosTemporarios) {
+      if (!ef.ativo) continue;
+      final chave = ef.nome
+          .trim()
+          .toLowerCase()
+          .replaceAll('í', 'i')
+          .replaceAll('á', 'a')
+          .replaceAll('é', 'e');
+      switch (chave) {
+        case 'caido':
+          if (!condicoes.contains(CondicaoCombatente.caido)) {
+            condicoes.add(CondicaoCombatente.caido);
+          }
+          break;
+        case 'cego':
+          if (!condicoes.contains(CondicaoCombatente.cego)) {
+            condicoes.add(CondicaoCombatente.cego);
+          }
+          break;
+        case 'desprevenido':
+          if (!condicoes.contains(CondicaoCombatente.desprevenido)) {
+            condicoes.add(CondicaoCombatente.desprevenido);
+          }
+          break;
+        case 'indefeso':
+          if (!condicoes.contains(CondicaoCombatente.indefeso)) {
+            condicoes.add(CondicaoCombatente.indefeso);
+          }
+          break;
+        case 'invisivel':
+          if (!condicoes.contains(CondicaoCombatente.invisivel)) {
+            condicoes.add(CondicaoCombatente.invisivel);
+          }
+          break;
+        case 'surpreendido':
+          if (!condicoes.contains(CondicaoCombatente.surpreendido)) {
+            condicoes.add(CondicaoCombatente.surpreendido);
+          }
+          break;
+      }
+    }
     return CombatenteJogador(
       ficha: p,
       time: TimeCombatente.heroi,
@@ -354,8 +400,9 @@ class CombatenteJogador extends Combatente {
           ? EstadoVidaCombatente.inconscienteSangrando
           : EstadoVidaCombatente.ativo,
       pvAtual: p.pvAtual,
-      pmAtual: p.pmAtual,
+      pmAtual: p.punicaoDivinaAtiva ? 0 : p.pmAtual,
       deslocamentoMetros: p.deslocamentoEfetivoMetros,
+      condicoesAtivas: condicoes,
     );
   }
 
@@ -618,7 +665,9 @@ class CombatenteMonstro extends Combatente {
 
     int total = rdMap['geral'] ?? 0;
     if (tipo != null) {
-      total += rdMap[tipo.name] ?? 0;
+      for (final e in rdMap.entries) {
+        if (_normalizarToken(e.key) == tipo.name) total = max(total, e.value);
+      }
     }
 
     final bool ehFisicoOuIndefinido =

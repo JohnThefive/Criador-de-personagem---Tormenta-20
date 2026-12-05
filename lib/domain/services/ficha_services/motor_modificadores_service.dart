@@ -3,6 +3,7 @@ import 'dart:math';
 import '../../entities/equipamento/item_geral.dart';
 import '../../entities/personagem/personagem.dart';
 import '../../entities/personagem/poder.dart';
+import '../powers_service/effect_engine.dart';
 
 /// Motor Declarativo de Modificadores do Tormenta 20 JdA.
 /// Centraliza o cálculo de bônus passivos e penalidades oriundos de:
@@ -99,6 +100,11 @@ class MotorModificadoresService {
       contagem++;
     }
 
+    // Afinidade com a Tormenta (Aharadak): o 1º poder da Tormenta não conta para perda de Carisma
+    if (contagem > 0 && possuiPoder(p, 'afinidade_com_a_tormenta')) {
+      contagem -= 1;
+    }
+
     return contagem;
   }
 
@@ -129,58 +135,16 @@ class MotorModificadoresService {
         : 0;
   }
 
-  /// Calcula o bônus passivo total concedido por Poderes (Tormenta e Gerais) e Itens
-  /// (Melhorias de Proteção, Vestuário, Ferramentas) em uma perícia específica.
+  /// Avalia todos os hooks ativos do personagem via [EffectEngine] (3 camadas).
+  static HookEvaluationResult avaliarHooks(Personagem p) =>
+      EffectEngine.avaliar(p);
+
+  /// Calcula o bônus passivo total concedido por Poderes (via [EffectEngine] — 3 camadas)
+  /// e Itens (Melhorias de Proteção, Vestuário, Ferramentas) em uma perícia específica.
   static int calcularBonusDeclarativoPericia(Personagem p, String periciaKey) {
     final keyUpper = periciaKey.trim().toUpperCase();
-    int bonus = 0;
-
-    // 1. Poderes da Tormenta passivos escaláveis
-    final totalTormenta = p.totalPoderesTormenta;
-    final outrosTormenta = max(0, totalTormenta - 1);
-    final bonusEscaladoTormenta = 1 + (outrosTormenta ~/ 2);
-
-    if (possuiPoder(p, 'antenas')) {
-      if (keyUpper == 'INICIATIVA' ||
-          keyUpper == 'PERCEPCAO' ||
-          keyUpper == 'VONTADE') {
-        bonus += bonusEscaladoTormenta;
-      }
-    }
-    if (possuiPoder(p, 'articulacoes_flexiveis')) {
-      if (keyUpper == 'ACROBACIA' ||
-          keyUpper == 'FURTIVIDADE' ||
-          keyUpper == 'REFLEXOS') {
-        bonus += bonusEscaladoTormenta;
-      }
-    }
-    if (possuiPoder(p, 'maos_membranosas')) {
-      if (keyUpper == 'ATLETISMO' || keyUpper == 'FORTITUDE') {
-        bonus += bonusEscaladoTormenta;
-      }
-    }
-    if (possuiPoder(p, 'olhos_vermelhos')) {
-      if (keyUpper == 'INTIMIDACAO') {
-        bonus += bonusEscaladoTormenta;
-      }
-    }
-
-    // 3. Poderes Gerais passivos (Combate e Destino)
-    if (possuiPoder(p, 'esquiva') && keyUpper == 'REFLEXOS') {
-      bonus += 2;
-    }
-    if (possuiPoder(p, 'vitalidade') && keyUpper == 'FORTITUDE') {
-      bonus += 2;
-    }
-    if (possuiPoder(p, 'vontade_de_ferro') && keyUpper == 'VONTADE') {
-      bonus += 2;
-    }
-    if (possuiPoder(p, 'atletico') && keyUpper == 'ATLETISMO') {
-      bonus += 2;
-    }
-    if (possuiPoder(p, 'investigador') && keyUpper == 'INVESTIGACAO') {
-      bonus += 2;
-    }
+    final hooksResult = EffectEngine.avaliar(p);
+    int bonus = hooksResult.somaPericia(keyUpper);
 
     // 4. Melhoria Selada em Armadura/Escudo (+1 em Fortitude, Reflexos e Vontade)
     if (keyUpper == 'FORTITUDE' ||
@@ -206,32 +170,10 @@ class MotorModificadoresService {
     return bonus;
   }
 
-  /// Calcula o bônus passivo de Defesa vindo de Poderes (Carapaça, Esquiva, Encouraçado,
-  /// Estilo de Arma e Escudo), Encantos de Arma (Defensora) e Itens Vestidos.
+  /// Calcula o bônus passivo de Defesa vindo de Poderes (via [EffectEngine]),
+  /// Encantos de Arma (Defensora) e Itens Vestidos.
   static int calcularBonusDeclarativoDefesa(Personagem p) {
-    int bonus = 0;
-
-    final totalTormenta = p.totalPoderesTormenta;
-    final outrosTormenta = max(0, totalTormenta - 1);
-
-    // Poder da Tormenta: Carapaça (+1 + 1 a cada 2 outros poderes da Tormenta)
-    if (possuiPoder(p, 'carapaca')) {
-      bonus += 1 + (outrosTormenta ~/ 2);
-    }
-
-    // Poderes de Combate
-    if (possuiPoder(p, 'esquiva')) {
-      bonus += 2;
-    }
-    if (possuiPoder(p, 'estilo_de_arma_e_escudo') && p.escudoEquipado != null) {
-      bonus += 2;
-    }
-    if (possuiPoder(p, 'encouracado') && p.usaArmaduraPesada) {
-      int bonusEncouracado = 2;
-      if (possuiPoder(p, 'inexpugnavel')) bonusEncouracado += 2;
-      if (possuiPoder(p, 'fanatico')) bonusEncouracado += 2;
-      bonus += bonusEncouracado;
-    }
+    int bonus = EffectEngine.avaliar(p).somaStat('defesa');
 
     // Armas com encanto Defensora (+2)
     for (final arma in p.armas) {
@@ -278,34 +220,21 @@ class MotorModificadoresService {
     return rd;
   }
 
-  /// Calcula o bônus passivo de Pontos de Vida (ex: Vitalidade: +1 PV por nível).
-  static int calcularBonusDeclarativoPV(Personagem p) {
-    int bonus = 0;
-    if (possuiPoder(p, 'vitalidade')) {
-      bonus += max(1, p.nivelPersonagem);
-    }
-    return bonus;
-  }
+  /// Calcula o bônus passivo de Pontos de Vida via [EffectEngine] (ex: Vitalidade: +1 PV por nível).
+  static int calcularBonusDeclarativoPV(Personagem p) =>
+      EffectEngine.avaliar(p).somaStat('pv');
 
-  /// Calcula o bônus passivo de Pontos de Mana (ex: Vontade de Ferro: +1 PM para cada 2 níveis).
-  static int calcularBonusDeclarativoPM(Personagem p) {
-    int bonus = 0;
-    if (possuiPoder(p, 'vontade_de_ferro')) {
-      bonus += max(1, p.nivelPersonagem) ~/ 2;
-    }
-    return bonus;
-  }
+  /// Calcula o bônus passivo de Pontos de Mana via [EffectEngine] (ex: Vontade de Ferro: +1 PM/2 níveis).
+  static int calcularBonusDeclarativoPM(Personagem p) =>
+      EffectEngine.avaliar(p).somaStat('pm');
 
-  /// Calcula o bônus no limite de espaços de carga (ex: Bolsões Insanos e Costas Largas).
+  /// Calcula o bônus no limite de espaços de carga via [EffectEngine] (Costas Largas) e Tormenta (Bolsões Insanos).
   static int calcularBonusDeclarativoLimiteCarga(Personagem p) {
-    int bonus = 0;
+    int bonus = EffectEngine.avaliar(p).somaStat('carga');
     if (possuiPoder(p, 'bolsoes_insanos')) {
       final totalTormenta = p.totalPoderesTormenta;
       final outrosTormenta = max(0, totalTormenta - 1);
       bonus += 2 + outrosTormenta;
-    }
-    if (possuiPoder(p, 'costas_largas')) {
-      bonus += 5;
     }
     return bonus;
   }

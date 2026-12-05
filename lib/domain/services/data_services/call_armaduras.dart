@@ -1,7 +1,7 @@
 import 'dart:collection';
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import '../../../core/database/compendium_database.dart';
+import '../../../core/database/json_parse_helpers.dart';
 import '../../entities/equipamento/protecao.dart';
 
 class BancoDeArmaduras {
@@ -11,25 +11,77 @@ class BancoDeArmaduras {
   static void _reconstruirIndex() {
     _indexPorChave.clear();
     for (final p in _dados) {
-      _indexPorChave[p.key.trim().toUpperCase()] = p;
+      final k = p.key.trim().toUpperCase();
+      _indexPorChave[k] = p;
+      if (k == 'ARMADURA_DE_COURO') {
+        _indexPorChave['ARMADURA_COURO'] = p;
+      }
     }
   }
 
   static Future<void> carregar() async {
     try {
-      final raw = await rootBundle.loadString(
-        'assets/data/equipment/banco_armaduras.json',
-        cache: false,
+      final armRows = await CompendiumDatabase.queryByBooks(
+        'armaduras',
+        orderBy: 'name ASC',
       );
-      final List<dynamic> jsonList = jsonDecode(raw);
+      final escRows = await CompendiumDatabase.queryByBooks(
+        'escudos',
+        orderBy: 'name ASC',
+      );
 
-      _dados = jsonList
-          .map((item) => Protecao.fromJson(item as Map<String, dynamic>))
-          .toList();
+      final lista = <Protecao>[];
+
+      for (final row in armRows) {
+        final id = (row['id'] ?? '').toString().trim();
+        final cat = (row['category'] ?? 'leve').toString().trim().toLowerCase();
+        lista.add(
+          Protecao(
+            key: id.toUpperCase(),
+            nome: (row['name'] ?? id).toString(),
+            descricao: (row['description'] ?? '').toString(),
+            precoEmTibares: JsonParseHelpers.toInt(row['price']) ?? 0,
+            bonusDefesa: JsonParseHelpers.toInt(row['defense_bonus']) ?? 0,
+            penalidadeArmadura:
+                JsonParseHelpers.toInt(row['armor_penalty']) ?? 0,
+            espacos: (JsonParseHelpers.toDouble(row['weight']) ?? 2.0)
+                .ceil()
+                .clamp(1, 10),
+            tipo: cat == 'pesada'
+                ? TipoProtecao.armaduraPesada
+                : TipoProtecao.armaduraLeve,
+          ),
+        );
+      }
+
+      for (final row in escRows) {
+        final id = (row['id'] ?? '').toString().trim();
+        final isPesado = id.toLowerCase().contains('pesado');
+        lista.add(
+          Protecao(
+            key: id.toUpperCase(),
+            nome: (row['name'] ?? id).toString(),
+            descricao: (row['description'] ?? '').toString(),
+            precoEmTibares: JsonParseHelpers.toInt(row['price']) ?? 0,
+            bonusDefesa: JsonParseHelpers.toInt(row['defense_bonus']) ?? 0,
+            penalidadeArmadura:
+                JsonParseHelpers.toInt(row['armor_penalty']) ?? 0,
+            espacos: (JsonParseHelpers.toDouble(row['weight']) ?? 1.0)
+                .ceil()
+                .clamp(1, 10),
+            tipo: isPesado
+                ? TipoProtecao.escudoPesado
+                : TipoProtecao.escudoLeve,
+            danoAtaque: isPesado ? '1d6' : '1d4',
+          ),
+        );
+      }
+
+      _dados = lista;
       _reconstruirIndex();
     } catch (e, stack) {
-      debugPrint('Erro ao carregar banco_armaduras.json: $e\n$stack');
-      assert(false, 'Erro ao carregar banco_armaduras.json: $e');
+      debugPrint('Erro ao carregar armaduras/escudos do SQLite: $e\n$stack');
+      assert(false, 'Erro ao carregar armaduras/escudos do SQLite: $e');
     }
   }
 
@@ -39,31 +91,19 @@ class BancoDeArmaduras {
     _reconstruirIndex();
   }
 
-  /// Retorna todas as proteções (armaduras e escudos) cadastradas
   static List<Protecao> get todas => UnmodifiableListView(_dados);
 
-  /// Retorna proteções filtradas por tipo específico
-  static List<Protecao> armadurasPorTipo(TipoProtecao tipo) {
-    return _dados.where((p) => p.tipo == tipo).toList();
-  }
+  static List<Protecao> armadurasPorTipo(TipoProtecao tipo) =>
+      _dados.where((p) => p.tipo == tipo).toList();
 
-  /// Retorna apenas armaduras leves
-  static List<Protecao> armadurasLeves() {
-    return armadurasPorTipo(TipoProtecao.armaduraLeve);
-  }
+  static List<Protecao> armadurasLeves() =>
+      armadurasPorTipo(TipoProtecao.armaduraLeve);
 
-  /// Retorna apenas armaduras pesadas
-  static List<Protecao> armadurasPesadas() {
-    return armadurasPorTipo(TipoProtecao.armaduraPesada);
-  }
+  static List<Protecao> armadurasPesadas() =>
+      armadurasPorTipo(TipoProtecao.armaduraPesada);
 
-  /// Retorna apenas escudos (leves e pesados)
-  static List<Protecao> escudos() {
-    return _dados.where((p) => p.ehEscudo).toList();
-  }
+  static List<Protecao> escudos() => _dados.where((p) => p.ehEscudo).toList();
 
-  /// Busca uma proteção pela chave em O(1) (ex: 'ARMADURA_COURO', 'BRUNEA', 'ESCUDO_LEVE')
-  static Protecao? getByKey(String key) {
-    return _indexPorChave[key.trim().toUpperCase()];
-  }
+  static Protecao? getByKey(String key) =>
+      _indexPorChave[key.trim().toUpperCase()];
 }

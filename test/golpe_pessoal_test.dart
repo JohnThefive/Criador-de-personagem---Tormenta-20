@@ -1,7 +1,4 @@
-import 'dart:convert';
-import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:t20_creator/domain/entities/personagem/classe.dart';
 import 'package:t20_creator/domain/entities/habilidades_complexas/golpe_pessoal.dart';
 import 'package:t20_creator/domain/entities/personagem/personagem.dart';
 import 'package:t20_creator/domain/entities/personagem/poder.dart';
@@ -10,31 +7,10 @@ import 'package:t20_creator/domain/services/data_services/call_classes.dart';
 import 'package:t20_creator/domain/services/ficha_services/personagem_storage_service.dart';
 
 void main() {
-  setUpAll(() {
-    // Carrega dados de teste se em ambiente VM
-    final arquivoEfeitos = File(
-      'assets/data/classes_data/especifico_classe/guerreiro/efeitos_golpe_pessoal.json',
-    );
-    if (arquivoEfeitos.existsSync()) {
-      final jsonList = jsonDecode(arquivoEfeitos.readAsStringSync()) as List;
-      BancoDeEfeitosGolpePessoal.carregarParaTestes(
-        jsonList
-            .map(
-              (e) => EfeitoGolpePessoal.fromJson(
-                Map<String, dynamic>.from(e as Map),
-              ),
-            )
-            .toList(),
-      );
-    }
-
-    final arquivoClasses = File('assets/data/classes_data/banco_classe.json');
-    if (arquivoClasses.existsSync()) {
-      final jsonList = jsonDecode(arquivoClasses.readAsStringSync()) as List;
-      BancoDeClasses.carregarParaTestes(
-        jsonList.map((e) => Classe.fromJson(e)).toList(),
-      );
-    }
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await BancoDeEfeitosGolpePessoal.carregar();
+    await BancoDeClasses.carregar();
   });
 
   group('BancoDeEfeitosGolpePessoal', () {

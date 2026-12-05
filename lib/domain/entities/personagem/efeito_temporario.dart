@@ -135,7 +135,6 @@ class CatalogoCondicoesT20 {
           nome: 'Caído',
           tipo: TipoEfeitoTemporario.condicao,
           descricao: '-5 em ataques corpo a corpo; -5 Defesa contra corpo a corpo (+5 contra distância). Deslocamento 1,5m.',
-          modDefesa: -5,
         ),
         EfeitoTemporario(
           id: 'cond_cego',

@@ -1,24 +1,20 @@
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import '../../../core/database/compendium_database.dart';
 
 class BancoDeRegrasEngenhocas {
   static Map<String, dynamic>? _dados;
 
-  static Map<String, dynamic> _parse(String raw) {
-    return jsonDecode(raw) as Map<String, dynamic>;
-  }
-
   static Future<void> carregar() async {
     try {
-      final raw = await rootBundle.loadString(
-        'assets/data/classes_data/especifico_classe/inventor/regras_engenhocas.json',
-        cache: false,
+      final decoded = await CompendiumDatabase.loadSubsistemaJson(
+        'regras_engenhocas',
       );
-      _dados = _parse(raw);
+      if (decoded is Map) {
+        _dados = Map<String, dynamic>.from(decoded);
+      }
     } catch (e, stack) {
-      debugPrint('Erro ao carregar regras_engenhocas.json: $e\n$stack');
-      assert(false, 'Erro ao carregar regras_engenhocas.json: $e');
+      debugPrint('Erro ao carregar regras_engenhocas do SQLite: $e\n$stack');
+      assert(false, 'Erro ao carregar regras_engenhocas do SQLite: $e');
     }
   }
 

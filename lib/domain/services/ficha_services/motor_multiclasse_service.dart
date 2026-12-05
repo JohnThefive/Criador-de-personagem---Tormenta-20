@@ -214,32 +214,41 @@ class MotorMulticlasseService {
   static int calcularPvTotal(Personagem p) {
     if (p.classes.isEmpty) return 0;
 
-    final int con = p.getValorFinal('CON');
+    // Dom da Esperança (Marah): soma Sabedoria nos PV em vez de Constituição
+    final bool usaSabNosPv =
+        MotorModificadoresService.possuiPoder(p, 'dom_da_esperanca');
+    final int atributoPv = p.getValorFinal(usaSabNosPv ? 'SAB' : 'CON');
     int totalPV = 0;
+    int bonusDraconico = 0;
 
     for (int i = 0; i < p.classes.length; i++) {
       final item = p.classes[i];
       final regras = item.classeDefinicao;
       final bool ehClasseInicial = (i == 0);
 
+      if (item.linhagemEscolhida is LinhagemDraconica) {
+        bonusDraconico = max(1, p.getValorFinal('CAR'));
+      }
+
       if (ehClasseInicial) {
-        int pvNivel1 = regras.pvInicial + con;
+        int pvNivel1 = regras.pvInicial + atributoPv;
         if (pvNivel1 < 1) pvNivel1 = 1;
         totalPV += pvNivel1;
 
         if (item.nivel > 1) {
-          final int ganhoSubsequente = max(1, regras.pvPorNivel + con);
+          final int ganhoSubsequente = max(1, regras.pvPorNivel + atributoPv);
           totalPV += ganhoSubsequente * (item.nivel - 1);
         }
       } else {
         // RN04 / RV05: Multiclasse concede exclusivamente PV de nível subsequente!
-        final int ganhoSubsequente = max(1, regras.pvPorNivel + con);
+        final int ganhoSubsequente = max(1, regras.pvPorNivel + atributoPv);
         totalPV += ganhoSubsequente * item.nivel;
       }
     }
 
     final total =
         totalPV +
+        bonusDraconico +
         p.bonusRacialPV +
         MotorModificadoresService.calcularBonusDeclarativoPV(p) +
         p.outrosBonusPV;

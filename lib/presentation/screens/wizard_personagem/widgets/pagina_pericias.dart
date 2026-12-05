@@ -44,6 +44,40 @@ class PaginaSelecaoPericias extends StatelessWidget {
 
     return CustomScrollView(
       slivers: [
+        if (classeDef.idClasse.toLowerCase() == 'ladino')
+          SliverToBoxAdapter(
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFBEB),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFFCD34D)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.notifications_active_outlined,
+                    color: Color(0xFFB45309),
+                    size: 20,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Especialista (Ladino): assim que finalizar a criação da ficha, um lembrete de uso único permitirá escolher ${modInt > 1 ? modInt : 1} perícia(s) treinada(s) para dobrar o bônus de treino por 1 PM.',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF78350F),
+                        height: 1.3,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
         // --- 1. PERÍCIAS FIXAS DA CLASSE ---
         const SliverToBoxAdapter(
           child: Padding(
@@ -78,6 +112,56 @@ class PaginaSelecaoPericias extends StatelessWidget {
             }, childCount: periciasFixas.length),
           ),
         ),
+
+        if (classeDef.periciasEscolhaExclusiva.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 18, 16, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Escolha Obrigatória da Classe',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                  const SizedBox(height: 6),
+                  ...classeDef.periciasEscolhaExclusiva.asMap().entries.map((
+                    entry,
+                  ) {
+                    final idx = entry.key;
+                    final opcoes = entry.value;
+                    final escolhida = state
+                        .personagem
+                        .classes[0]
+                        .periciasExclusivasEscolhidas['grupo_$idx'];
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: GridView.builder(
+                        padding: EdgeInsets.zero,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate: gridDelegate,
+                        itemCount: opcoes.length,
+                        itemBuilder: (context, opIdx) {
+                          final sigla = opcoes[opIdx];
+                          final per = BancoDePericias.getByKey(sigla);
+                          final sel = escolhida == sigla;
+                          return _PericiaCard(
+                            pericia: per,
+                            isSelected: sel,
+                            activeColor: Colors.red.shade700,
+                            onTap: () => context
+                                .read<PersonagemCubit>()
+                                .selecionarPericiaExclusiva(idx, sigla),
+                          );
+                        },
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
 
         // --- 2. ESCOLHAS DA CLASSE ---
         SliverToBoxAdapter(
@@ -126,7 +210,15 @@ class PaginaSelecaoPericias extends StatelessWidget {
               final pericia = periciasOpcoes[index];
               final key = pericia.key;
               final isSelected = state.selecoesPericiaClasse.contains(key);
-              final isBlocked = state.selecoesPericiaInteligencia.contains(key);
+              final jaTreinadaAntes =
+                  state.personagem.periciasTreinadas.any(
+                    (p) => p.toUpperCase() == key.toUpperCase(),
+                  ) ||
+                  state.personagem.classes[0].periciasExclusivasEscolhidas.values
+                      .any((p) => p.toUpperCase() == key.toUpperCase());
+              final isBlocked =
+                  state.selecoesPericiaInteligencia.contains(key) ||
+                  (!isSelected && jaTreinadaAntes);
 
               return _PericiaCard(
                 pericia: pericia,
@@ -193,7 +285,16 @@ class PaginaSelecaoPericias extends StatelessWidget {
                 final isSelected = state.selecoesPericiaInteligencia.contains(
                   key,
                 );
-                final isBlocked = state.selecoesPericiaClasse.contains(key);
+                final jaTreinadaAntes =
+                    state.personagem.periciasTreinadas.any(
+                      (p) => p.toUpperCase() == key.toUpperCase(),
+                    ) ||
+                    state.personagem.classes[0].periciasExclusivasEscolhidas
+                        .values
+                        .any((p) => p.toUpperCase() == key.toUpperCase());
+                final isBlocked =
+                    state.selecoesPericiaClasse.contains(key) ||
+                    (!isSelected && jaTreinadaAntes);
 
                 return _PericiaCard(
                   pericia: pericia,

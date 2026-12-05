@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluttericon/rpg_awesome_icons.dart';
@@ -82,22 +81,10 @@ void main() {
       expect(BancoDeRacas.getById('inexistente'), isNull);
     });
 
-    test('Arquivo assets/data/banco_racas.json é válido e contém as 18 raças', () {
-      final file = File('assets/data/banco_racas.json');
-      expect(
-        file.existsSync(),
-        isTrue,
-        reason: 'O arquivo banco_racas.json deve existir',
-      );
-
-      final content = file.readAsStringSync();
-      final List<dynamic> jsonList = jsonDecode(content);
-
-      expect(jsonList.length, equals(18));
-
-      final racas = jsonList
-          .map((e) => Raca.fromJson(e as Map<String, dynamic>))
-          .toList();
+    test('Banco SQLite carrega as 18 raças oficiais do catálogo t20_eja', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      await BancoDeRacas.carregar();
+      final racas = BancoDeRacas.todas;
       expect(racas.length, equals(18));
 
       for (final raca in racas) {

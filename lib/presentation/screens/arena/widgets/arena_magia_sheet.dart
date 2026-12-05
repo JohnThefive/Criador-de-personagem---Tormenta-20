@@ -10,6 +10,7 @@ import '../../../../domain/services/combate_services/dice_roll_service.dart';
 import '../../../../domain/services/data_services/call_magias.dart';
 import '../../../controllers/combate_controller/combate_cubit.dart';
 import '../../../widgets/app_safe_scaffold.dart';
+import '../../ficha/widgets/ficha_tokens.dart';
 
 /// Modal bottom sheet para gerenciamento e lançamento de magias no Modo Arena.
 ///
@@ -313,7 +314,7 @@ class _ArenaMagiaSheetState extends State<ArenaMagiaSheet> {
   void _copiarParaOLog(int custoPm) {
     final magia = _magiaSelecionada!;
     final log =
-        '📜 [Grimório] ${widget.heroi.nome} consultou/ativou ${magia.nome} (Círculo ${magia.circulo} • ${magia.escola} • Custo $custoPm PM): ${magia.descricao}';
+        '📜 [Grimório] ${widget.heroi.nome} consultou/ativou ${magia.nome} (Círculo ${magia.circulo} • ${FichaTokens.formatarEscolaMagia(magia.escola)} • Custo $custoPm PM): ${magia.descricao}';
     widget.cubit.aplicarAjusteVtt(
       combatenteId: widget.heroi.id,
       valor: 0,
@@ -460,7 +461,7 @@ class _ArenaMagiaSheetState extends State<ArenaMagiaSheet> {
                       ),
                     ),
                     subtitle: Text(
-                      'Custo: $custo PM • ${magia.escola} • Alcance: ${magia.alcance.tipo}',
+                      'Custo: $custo PM • ${FichaTokens.formatarEscolaMagia(magia.escola)} • Alcance: ${FichaTokens.formatarAlcanceMagia(magia.alcance.tipo)}',
                       style: const TextStyle(
                         color: Colors.white70,
                         fontSize: 11,
@@ -549,7 +550,7 @@ class _ArenaMagiaSheetState extends State<ArenaMagiaSheet> {
                     ),
                   ),
                   Text(
-                    '${magia.escola} • Base: $custoBase PM • Usando: $custo PM (CD $cdMagia)',
+                    '${FichaTokens.formatarEscolaMagia(magia.escola)} • Base: $custoBase PM • Usando: $custo PM (CD $cdMagia)',
                     style: const TextStyle(
                       color: Colors.amberAccent,
                       fontSize: 12,
@@ -568,10 +569,13 @@ class _ArenaMagiaSheetState extends State<ArenaMagiaSheet> {
           spacing: 6,
           runSpacing: 6,
           children: [
-            _buildBadge('Execução', magia.execucao.tipo),
+            _buildBadge(
+              'Execução',
+              FichaTokens.formatarExecucaoMagia(magia.execucao.tipo),
+            ),
             _buildBadge(
               'Alcance',
-              '${magia.alcance.tipo} (${alcanceMetros.toStringAsFixed(1)}m)',
+              '${FichaTokens.formatarAlcanceMagia(magia.alcance.tipo)} (${alcanceMetros.toStringAsFixed(1)}m)',
             ),
             _buildBadge(
               'Área / Efeito',

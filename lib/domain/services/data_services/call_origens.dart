@@ -1,9 +1,10 @@
 import 'dart:collection';
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import '../../../core/database/compendium_database.dart';
+import '../../../core/database/json_parse_helpers.dart';
 import '../../entities/personagem/origem.dart';
 import '../../entities/personagem/poder.dart';
+import 'call_pericias.dart';
 import 'call_poderes.dart';
 
 class BancoDeOrigens {
@@ -12,106 +13,189 @@ class BancoDeOrigens {
   static final Map<String, Origem> _indexPorNome = {};
   static Map<String, Poder> _catalogoHabilidadesUnicas = {};
 
+  static String _norm(String raw) {
+    const com = 'áàâãäéèêëíìîïóòôõöúùûüçñ';
+    const sem = 'aaaaaeeeeiiiiooooouuuucn';
+    var s = raw.trim().toLowerCase();
+    for (var i = 0; i < com.length; i++) {
+      s = s.replaceAll(com[i], sem[i]);
+    }
+    return s;
+  }
+
   static void _reconstruirIndex() {
     _indexPorId.clear();
     _indexPorNome.clear();
     for (final o in _dados) {
-      _indexPorId[o.id.trim().toLowerCase()] = o;
+      final idLower = o.id.trim().toLowerCase();
+      _indexPorId[idLower] = o;
       _indexPorNome[o.nome.trim().toLowerCase()] = o;
+      if (idLower == 'assistente_de_laboratorio') {
+        _indexPorId['assistente_de_alquimista'] = o;
+      }
+      if (idLower == 'amigo_dos_animais') {
+        _indexPorId['amigo_animais'] = o;
+      }
     }
   }
 
-  static Map<String, Poder> _parsearCatalogoHabilidades(String raw) {
-    final dynamic decoded = jsonDecode(raw);
-    final Map<String, Poder> mapa = {};
-    if (decoded is Map<String, dynamic>) {
-      decoded.forEach((key, val) {
-        if (val is Map<String, dynamic>) {
-          final item = Map<String, dynamic>.from(val);
-          item['key'] ??= key;
-          final poder = Poder.fromJson(item);
-          mapa[key.trim().toLowerCase()] = poder;
-          mapa[poder.key.trim().toLowerCase()] = poder;
-        }
-      });
+  static String _resolverPericiaKey(String nomeBruto) {
+    final alvo = _norm(nomeBruto);
+    for (final p in BancoDePericias.todas) {
+      if (_norm(p.label) == alvo || p.key.toLowerCase() == alvo) {
+        return p.key;
+      }
     }
-    return mapa;
-  }
-
-  static List<Origem> _parsearOrigens(
-    String raw,
-    Map<String, Poder> catalogoHabilidades,
-  ) {
-    final dynamic decoded = jsonDecode(raw);
-    final List<dynamic> jsonList = decoded is List
-        ? decoded
-        : (decoded['origens'] as List<dynamic>? ?? []);
-
-    final List<Poder> listaCombate = BancoDePoderesGerais.poderesCombate;
-
-    return jsonList
-        .whereType<Map<String, dynamic>>()
-        .map(
-          (item) => Origem.fromJson(
-            item,
-            catalogoHabilidadesUnicas: catalogoHabilidades,
-            buscarPoderGeral: BancoDePoderesGerais.getByKey,
-            poderesCombate: listaCombate,
-          ),
-        )
-        .toList();
-  }
-
-  static Future<String> _carregarAssetComFallback(List<String> caminhos) async {
-    for (final path in caminhos) {
-      try {
-        return await rootBundle.loadString(path, cache: false);
-      } catch (_) {}
+    final semParen = alvo.split('(').first.trim();
+    for (final p in BancoDePericias.todas) {
+      if (_norm(p.label) == semParen || p.key.toLowerCase() == semParen) {
+        return p.key;
+      }
     }
-    return '';
+    return alvo.replaceAll(RegExp(r'[^a-z0-9]+'), '_').toUpperCase();
   }
 
-  /// Carrega o catálogo de habilidades únicas, poderes gerais e origens via rootBundle
+  /// Carrega habilidades únicas de origem e origens diretamente do SQLite.
   static Future<void> carregar() async {
     await BancoDePoderesGerais.carregar();
-
-    try {
-      final rawHabilidades = await _carregarAssetComFallback([
-        'assets/data/origens/habilidades_origens.json',
-        'assets/data/origens/catalogo_habilidades_origem_basico.json',
-      ]);
-      if (rawHabilidades.isNotEmpty) {
-        _catalogoHabilidadesUnicas = _parsearCatalogoHabilidades(
-          rawHabilidades,
-        );
-      } else {
-        debugPrint('Aviso: Nenhum arquivo de habilidades de origem encontrado.');
-        assert(false, 'Nenhum arquivo de habilidades de origem encontrado.');
-      }
-    } catch (e, stack) {
-      debugPrint('Erro ao carregar habilidades de origem: $e\n$stack');
-      assert(false, 'Erro ao carregar habilidades de origem: $e');
+    if (BancoDePericias.todas.isEmpty) {
+      await BancoDePericias.carregarPericias();
     }
 
     try {
-      final rawOrigens = await _carregarAssetComFallback([
-        'assets/data/origens/origens.json',
-        'assets/data/banco_origens.json',
-      ]);
-      if (rawOrigens.isNotEmpty) {
-        _dados = _parsearOrigens(rawOrigens, _catalogoHabilidadesUnicas);
-        _reconstruirIndex();
-      } else {
-        debugPrint('Aviso: Nenhum arquivo de origens encontrado.');
-        assert(false, 'Nenhum arquivo de origens encontrado.');
+      final habRows = await CompendiumDatabase.queryByBooks(
+        'poderes',
+        extraWhere: "type = 'habilidade_unica_origem'",
+        orderBy: 'name ASC',
+      );
+      final mapaHabs = <String, Poder>{};
+      final mapaHabsPorNome = <String, Poder>{};
+      for (final row in habRows) {
+        final poder = Poder.fromSqliteRow(row);
+        mapaHabs[poder.key.trim().toLowerCase()] = poder;
+        mapaHabsPorNome[_norm(poder.nome)] = poder;
       }
+      _catalogoHabilidadesUnicas = mapaHabs;
+
+      final origRows = await CompendiumDatabase.queryByBooks(
+        'origens',
+        orderBy: 'name ASC',
+      );
+
+      final listaCombate = BancoDePoderesGerais.poderesCombate;
+      final listaTormenta = BancoDePoderesGerais.poderesTormenta;
+
+      _dados = origRows.map((row) {
+        final id = (row['id'] ?? '').toString().trim().toLowerCase();
+        final nome = (row['name'] ?? id).toString();
+        final desc = (row['description'] ?? '').toString();
+        final itemsRaw = JsonParseHelpers.decodeList(row['items']);
+        final itens = itemsRaw
+            .map((it) {
+              if (it is Map) return (it['text'] ?? '').toString().trim();
+              return it.toString().trim();
+            })
+            .where((s) => s.isNotEmpty)
+            .toList();
+
+        final benefits = JsonParseHelpers.decodeMap(row['benefits']);
+        final specialText = benefits['special']?.toString().trim();
+        final rawSkills = JsonParseHelpers.decodeStringList(benefits['skills']);
+        var periciasOpcoes = rawSkills
+            .map(_resolverPericiaKey)
+            .toSet()
+            .toList();
+
+        final uniqueId = (row['unique_power'] ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
+        final poderUnico =
+            mapaHabs[uniqueId] ??
+            const Poder(key: '', nome: '', descricao: '');
+
+        final rawPowers = JsonParseHelpers.decodeStringList(benefits['powers']);
+        var livreCombate = false;
+        var livreTormenta = false;
+        final geraisIds = <String>[];
+        final geraisResolvidos = <Poder>[];
+        final vistos = <String>{};
+
+        void addPoder(Poder p) {
+          final k = p.key.trim().toLowerCase();
+          if (k.isNotEmpty && vistos.add(k)) {
+            geraisResolvidos.add(p);
+          }
+        }
+
+        if (id == 'amnesico') {
+          // Amnésico: recebe Lembranças Graduais + 1 perícia e 1 poder geral à escolha (com o mestre)
+          periciasOpcoes = BancoDePericias.todas.map((p) => p.key).toList();
+          for (final p in BancoDePoderesGerais.todos) {
+            addPoder(p);
+          }
+        }
+
+        for (final pNome in rawPowers) {
+          final normP = _norm(pNome);
+          if (normP.contains('poder de combate')) {
+            livreCombate = true;
+            continue;
+          }
+          if (normP.contains('poder da tormenta')) {
+            livreTormenta = true;
+            continue;
+          }
+          if (poderUnico.key.isNotEmpty &&
+              (normP == _norm(poderUnico.nome) || normP == poderUnico.key)) {
+            continue;
+          }
+          final found =
+              BancoDePoderesGerais.getByKey(pNome) ?? mapaHabsPorNome[normP];
+          if (found != null) {
+            geraisIds.add(found.key);
+            addPoder(found);
+          }
+        }
+
+        if (livreCombate) {
+          for (final p in listaCombate) {
+            addPoder(p);
+          }
+        }
+        if (livreTormenta) {
+          for (final p in listaTormenta) {
+            addPoder(p);
+          }
+        }
+
+        return Origem(
+          id: id,
+          nome: nome,
+          descricao: desc,
+          itensIniciais: itens,
+          periciasOpcoes: periciasOpcoes,
+          poderesGeraisOpcoesIds: geraisIds,
+          poderUnicoId: poderUnico.key,
+          escolhaLivrePoderCombate: livreCombate,
+          escolhaLivrePoderTormenta: livreTormenta,
+          qtdBeneficiosEscolha: id == 'amnesico' ? 3 : 2,
+          beneficiosEspeciais:
+              (specialText != null && specialText.isNotEmpty)
+              ? specialText
+              : null,
+          poderesGeraisOpcoes: geraisResolvidos,
+          poderUnico: poderUnico,
+        );
+      }).toList();
+
+      _reconstruirIndex();
     } catch (e, stack) {
-      debugPrint('Erro ao carregar origens.json: $e\n$stack');
-      assert(false, 'Erro ao carregar origens.json: $e');
+      debugPrint('Erro ao carregar origens do SQLite: $e\n$stack');
+      assert(false, 'Erro ao carregar origens do SQLite: $e');
     }
   }
 
-  /// Método para injetar dados durante a execução de testes automatizados
   @visibleForTesting
   static void carregarParaTestes(
     List<Origem> origens, {
@@ -124,32 +208,16 @@ class BancoDeOrigens {
     _reconstruirIndex();
   }
 
-  /// Retorna todas as origens disponíveis (imutável, sem cópia)
   static List<Origem> get todas => UnmodifiableListView(_dados);
-
-  /// Retorna se os dados já foram carregados
   static bool get estaCarregado => _dados.isNotEmpty;
 
-  /// Busca uma origem pelo ID único em O(1) (ex: "acolito", "soldado")
-  static Origem? getById(String id) {
-    return _indexPorId[id.trim().toLowerCase()];
-  }
+  static Origem? getById(String id) => _indexPorId[id.trim().toLowerCase()];
+  static Origem? getByNome(String nome) =>
+      _indexPorNome[nome.trim().toLowerCase()];
 
-  /// Busca uma origem pelo nome em O(1) (ex: "Acólito", "Soldado")
-  static Origem? getByNome(String nome) {
-    return _indexPorNome[nome.trim().toLowerCase()];
-  }
-
-  /// Resolve os detalhes de uma habilidade única de origem pelo seu `poderUnicoId`
-  static Poder? getHabilidadeUnica(String poderUnicoId) {
-    final norm = poderUnicoId.trim().toLowerCase();
+  static Poder? getHabilidadeUnica(String key) {
+    final norm = key.trim().toLowerCase();
     return _catalogoHabilidadesUnicas[norm] ??
-        _catalogoHabilidadesUnicas[norm.replaceAll('-', '_')] ??
-        _catalogoHabilidadesUnicas[norm.replaceAll('_', '-')];
-  }
-
-  /// Procura um poder geral definido em `poderesGeraisOpcoesIds` através da chave
-  static Poder? buscarPoderGeral(String key) {
-    return BancoDePoderesGerais.getByKey(key);
+        _catalogoHabilidadesUnicas[norm.replaceAll('-', '_')];
   }
 }

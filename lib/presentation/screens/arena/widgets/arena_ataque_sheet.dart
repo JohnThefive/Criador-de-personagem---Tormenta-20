@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../../domain/entities/combate/combatente.dart';
+import '../../../../domain/entities/combate/tipo_dano.dart';
 import '../../../../domain/entities/combate/efeito_ativo_combate.dart';
 import '../../../../domain/entities/equipamento/arma.dart';
 import '../../../../domain/services/combate_services/arena_stats_collector.dart';
@@ -116,15 +117,18 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
       ? widget.heroi.modLuta
       : widget.heroi.modPontaria;
 
+  ({int ataque, int dano}) _hooks = (ataque: 0, dano: 0);
+
   int get _modificadorTotalAtaque =>
-      _modBaseAtaque +
+      _modBaseAtaque + _hooks.ataque +
       (_flanco ? 2 : 0) +
       _bonusBuffsAtaque +
       _bonusManualAtaque;
 
-  int get _modificadorTotalDano => _bonusBuffsDano + _bonusManualDano;
+  int get _modificadorTotalDano => _hooks.dano + _bonusBuffsDano + _bonusManualDano;
 
   void _executarRolagemAtaque() {
+    _hooks = widget.cubit.consumirHooksAtaque(widget.heroi.id, widget.arma);
     HapticFeedback.mediumImpact();
     setState(() {
       _rolandoAtaque = true;
@@ -195,6 +199,7 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
     widget.cubit.aplicarDanoManual(
       alvo: _alvo,
       dano: danoFinal,
+      tipoDano: TipoDano.fromString(widget.arma.tipoDano.name),
       descricaoAcao: acaoDescricao,
       consomeAcaoPadrao: true,
     );

@@ -1,3 +1,4 @@
+import '../../../domain/entities/combate/tipo_dano.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -1088,6 +1089,7 @@ class MestreCubit extends Cubit<MestreState> {
         pmAtual: dto.pmAtual,
         pmMax: dto.pmMax,
         defesa: dto.defesa,
+        deslocamentoMetros: dto.deslocamentoMetros ?? e.deslocamentoMetros,
       );
     }).toList();
 
@@ -1109,6 +1111,7 @@ class MestreCubit extends Cubit<MestreState> {
         pmAtual: dto.pmAtual.clamp(0, dto.pmMax),
         pmMax: dto.pmMax,
         defesa: dto.defesa,
+        deslocamentoMetros: dto.deslocamentoMetros ?? t.deslocamentoMetros,
         iniciativa: dto.iniciativa ?? t.iniciativa,
         condicoes: dto.condicoes ?? t.condicoes,
       );
@@ -1713,10 +1716,11 @@ class MestreCubit extends Cubit<MestreState> {
               ),
     };
 
+    final deslocamentoEfetivo = _deslocamentoEfetivoToken(token);
     final resultado = MovimentoEngine.calcularAlcancaveis(
       mapa: mapa.comoGridMapa,
       inicio: token.posicao,
-      deslocamentoMaximoMetros: token.deslocamentoMetros,
+      deslocamentoMaximoMetros: deslocamentoEfetivo,
       posicoesCombatentes: posicoes,
       combatentesPorId: combatentes,
       combatenteAtivoId: token.id,
@@ -2161,8 +2165,17 @@ class MestreCubit extends Cubit<MestreState> {
           }
         }
 
-        final defesaAlvo = _defesaEfetivaToken(alvo);
-        final acertou = d20 == 20 || (d20 != 1 && totalAtaque >= defesaAlvo);
+        final defesaAlvo = _defesaEfetivaToken(
+          alvo,
+          ehCorpoACorpo: ehCorpoACorpo,
+        );
+        final penalidadeAtacanteCaido =
+            (token != null && ehCorpoACorpo && _tokenTemCondicao(token, const {'caido'}))
+                ? -5
+                : 0;
+        final totalAtaqueEfetivo = totalAtaque + penalidadeAtacanteCaido;
+        final acertou =
+            d20 == 20 || (d20 != 1 && totalAtaqueEfetivo >= defesaAlvo);
         final mapaPosAcao = aplicacaoAcao.novoMapa;
 
         if (!acertou) {
@@ -2408,10 +2421,11 @@ class MestreCubit extends Cubit<MestreState> {
         ),
     };
 
+    final deslocamentoEfetivo = _deslocamentoEfetivoToken(token);
     final resultado = MovimentoEngine.calcularAlcancaveis(
       mapa: mapa.comoGridMapa,
       inicio: token.posicao,
-      deslocamentoMaximoMetros: token.deslocamentoMetros,
+      deslocamentoMaximoMetros: deslocamentoEfetivo,
       posicoesCombatentes: posicoes,
       combatentesPorId: combatentes,
       combatenteAtivoId: token.id,
@@ -2469,13 +2483,68 @@ class MestreCubit extends Cubit<MestreState> {
     return mapa.copyWith(logCombateRecente: cortados);
   }
 
-  /// Defesa efetiva do token aplicando penalidade de Desprevenido/Surpreendido (-5, R74).
-  int _defesaEfetivaToken(TokenNoMapa alvo) {
-    final desprevenido = alvo.condicoes.any((c) {
-      final lower = c.toLowerCase();
-      return lower == 'desprevenido' || lower == 'surpreendido';
-    });
-    return alvo.defesa - (desprevenido ? 5 : 0);
+  static String _normalizarChaveCondicao(String condicao) {
+    return condicao
+        .trim()
+        .toLowerCase()
+        .replaceAll('á', 'a')
+        .replaceAll('à', 'a')
+        .replaceAll('â', 'a')
+        .replaceAll('ã', 'a')
+        .replaceAll('é', 'e')
+        .replaceAll('ê', 'e')
+        .replaceAll('í', 'i')
+        .replaceAll('ó', 'o')
+        .replaceAll('ô', 'o')
+        .replaceAll('õ', 'o')
+        .replaceAll('ú', 'u')
+        .replaceAll('ç', 'c');
+  }
+
+  bool _tokenTemCondicao(TokenNoMapa token, Set<String> chaves) {
+    return token.condicoes.any(
+      (c) => chaves.contains(_normalizarChaveCondicao(c)),
+    );
+  }
+
+  /// Deslocamento efetivo do token considerando condições T20 JdA (Caído = 1,5m; Imóvel/Paralisado/Agarrado = 0m).
+  double _deslocamentoEfetivoToken(TokenNoMapa token) {
+    if (_tokenTemCondicao(token, const {
+      'imovel',
+      'paralisado',
+      'agarrado',
+      'petrificado',
+    })) {
+      return 0.0;
+    }
+    if (_tokenTemCondicao(token, const {'caido'})) {
+      return min(token.deslocamentoMetros, 1.5);
+    }
+    return token.deslocamentoMetros;
+  }
+
+  /// Defesa efetiva do token aplicando condições T20 JdA (Desprevenido/Surpreendido/Cego -5,
+  /// Indefeso -10, Vulnerável -2, Caído -5 CaC / +5 Distância).
+  int _defesaEfetivaToken(TokenNoMapa alvo, {bool ehCorpoACorpo = true}) {
+    int defesa = alvo.defesa;
+    if (_tokenTemCondicao(alvo, const {'indefeso'})) {
+      defesa -= 10;
+    } else if (_tokenTemCondicao(alvo, const {
+      'desprevenido',
+      'surpreendido',
+    })) {
+      defesa -= 5;
+    }
+    if (_tokenTemCondicao(alvo, const {'cego'})) {
+      defesa -= 5;
+    }
+    if (_tokenTemCondicao(alvo, const {'vulneravel'})) {
+      defesa -= 2;
+    }
+    if (_tokenTemCondicao(alvo, const {'caido'})) {
+      defesa += ehCorpoACorpo ? -5 : 5;
+    }
+    return defesa;
   }
 
   /// Consome Ação Padrão ou de Movimento durante combate ativo (idêntico ao Arena).
@@ -2548,9 +2617,10 @@ class MestreCubit extends Cubit<MestreState> {
     if (monstro == null || monstro.rd.isEmpty) return (danoBruto, 0);
     int rd = 0;
     final tipoLower = tipoDano?.toLowerCase() ?? '';
+    final tipoRotulo = TipoDano.values.where((t) => t.name == tipoLower).firstOrNull?.label.toLowerCase();
     for (final e in monstro.rd.entries) {
       final k = e.key.toLowerCase();
-      if (k == 'geral' || k == 'todos' || (tipoLower.isNotEmpty && k.contains(tipoLower))) {
+      if (k == 'geral' || k == 'todos' || (tipoLower.isNotEmpty && (k == tipoLower || k == tipoRotulo))) {
         if (e.value > rd) rd = e.value;
       }
     }
@@ -2635,11 +2705,18 @@ class MestreCubit extends Cubit<MestreState> {
     }
 
     final roller = DiceRollService(random: random);
+    final penalidadeAtacanteCaido =
+        (ehCorpoACorpo && _tokenTemCondicao(atacante, const {'caido'}))
+            ? -5
+            : 0;
     final rollAtq = roller.rolarD20(
-      modificador: ataque.bonusAtaque,
+      modificador: ataque.bonusAtaque + penalidadeAtacanteCaido,
       nomeModificador: ataque.nome,
     );
-    final defesaAlvo = _defesaEfetivaToken(alvo);
+    final defesaAlvo = _defesaEfetivaToken(
+      alvo,
+      ehCorpoACorpo: ehCorpoACorpo,
+    );
     final acertou =
         rollAtq.d20 == 20 || (rollAtq.d20 != 1 && rollAtq.total >= defesaAlvo);
     final mapaPosAcao = aplicacaoAcao.novoMapa;
@@ -2658,13 +2735,19 @@ class MestreCubit extends Cubit<MestreState> {
     final critico = rollAtq.d20 >= ataque.margemAmeaca;
     final rollDano = roller.rolarDano(
       expressaoDano: ataque.dano,
+      dadoExtra: ataque.parcelasExtras.isEmpty ? ataque.danoExtra : null,
       ehCritico: critico,
       multiplicadorCritico: ataque.multiplicadorCritico,
     );
-    if (alvo.ehHeroi) {
-      _obterStatsHeroi(alvo.id).registrarDanoRecebido(rollDano.total);
+    var danoTotal = _aplicarDanoComRdToken(alvo, rollDano.total, tipoDano: ataque.tipoDanoBruto ?? ataque.tipoDano.name).$1;
+    for (final parcela in ataque.parcelasExtras) {
+      final extra = roller.rolarDano(expressaoDano: parcela.dano);
+      danoTotal += _aplicarDanoComRdToken(alvo, extra.total, tipoDano: parcela.tipo).$1;
     }
-    final novoPv = (alvo.pvAtual - rollDano.total).clamp(-100, alvo.pvMax * 2);
+    if (alvo.ehHeroi) {
+      _obterStatsHeroi(alvo.id).registrarDanoRecebido(danoTotal);
+    }
+    final novoPv = (alvo.pvAtual - danoTotal).clamp(-100, alvo.pvMax * 2);
     final novosTokens = mapaPosAcao.tokens
         .map((t) => t.id == alvo.id ? t.copyWith(pvAtual: novoPv) : t)
         .toList();
@@ -2672,7 +2755,7 @@ class MestreCubit extends Cubit<MestreState> {
 
     final rotuloCrit = critico ? ' CRÍTICO ×${ataque.multiplicadorCritico}!' : '';
     final msgAcerto =
-        '⚔️ ${atacante.nome} acertou$rotuloCrit ${alvo.nome} com ${ataque.nome} (Atq ${rollAtq.total} [d20=${rollAtq.d20}] vs DEF $defesaAlvo) • Dano ${rollDano.total} (PV $novoPv/${alvo.pvMax}).';
+        '⚔️ ${atacante.nome} acertou$rotuloCrit ${alvo.nome} com ${ataque.nome} (Atq ${rollAtq.total} [d20=${rollAtq.d20}] vs DEF $defesaAlvo) • Dano $danoTotal (PV $novoPv/${alvo.pvMax}).';
 
     _atualizarMapaAtual(
       _anexarLogCombateMapa(
@@ -3238,6 +3321,78 @@ class MestreCubit extends Cubit<MestreState> {
       return t;
     }).toList();
     _atualizarMapaAtual(mapa.copyWith(tokens: novosTokens));
+  }
+
+  /// Extrai o nível total do herói a partir do resumo de classe (ex.: "Guerreiro 3" → 3).
+  int _nivelHeroiElenco(String characterId) {
+    final entry = state.sessaoAtual?.elenco
+        .where((e) => e.characterId == characterId)
+        .firstOrNull;
+    if (entry == null) return 1;
+    final numeros = RegExp(r'\d+')
+        .allMatches(entry.classeResumo)
+        .map((m) => int.tryParse(m.group(0) ?? '') ?? 0)
+        .fold<int>(0, (acc, n) => acc + n);
+    return numeros > 0 ? numeros : 1;
+  }
+
+  /// Aplica Descanso do Grupo (T20 JdA: Ruim 0.5x, Normal 1x, Confortável 2x, Luxuoso 3x Nível ou 100%)
+  /// a todos os heróis no mapa ativo e sincroniza PV/PM no elenco e pela LAN.
+  int aplicarDescansoGrupo({
+    required double multiplicador,
+    required String rotulo,
+    bool recuperacaoTotal = false,
+  }) {
+    final mapa = state.mapaAtual;
+    if (mapa == null) return 0;
+
+    int heroisRecuperados = 0;
+    final atualizadosPorId = <String, ({int pv, int pm})>{};
+
+    final novosTokens = mapa.tokens.map((t) {
+      if (!t.ehHeroi) return t;
+      heroisRecuperados++;
+      final int novoPv;
+      final int novoPm;
+      if (recuperacaoTotal) {
+        novoPv = max(t.pvAtual, t.pvMax);
+        novoPm = max(t.pmAtual, t.pmMax);
+      } else {
+        final nivel = _nivelHeroiElenco(t.id);
+        final rec = max(1, (nivel * multiplicador).floor());
+        novoPv = t.pvAtual >= t.pvMax
+            ? t.pvAtual
+            : min(t.pvMax, t.pvAtual + rec);
+        novoPm = t.pmAtual >= t.pmMax
+            ? t.pmAtual
+            : min(t.pmMax, t.pmAtual + rec);
+      }
+      atualizadosPorId[t.id] = (pv: novoPv, pm: novoPm);
+      return t.copyWith(pvAtual: novoPv, pmAtual: novoPm);
+    }).toList();
+
+    if (heroisRecuperados == 0) return 0;
+
+    final ses = state.sessaoAtual;
+    if (ses != null) {
+      final novoElenco = ses.elenco.map((e) {
+        final upd = atualizadosPorId[e.characterId];
+        if (upd == null) return e;
+        return e.copyWith(pvAtual: upd.pv, pmAtual: upd.pm);
+      }).toList();
+      final campanhas = _substituirSessao(ses.copyWith(elenco: novoElenco));
+      if (campanhas != null) {
+        emit(state.copyWith(campanhas: campanhas));
+      }
+    }
+
+    final log =
+        '🏕️ Descanso do Grupo ($rotulo) aplicado a $heroisRecuperados herói(s).';
+    _atualizarMapaAtual(
+      _anexarLogCombateMapa(mapa.copyWith(tokens: novosTokens), log),
+    );
+    emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(log)));
+    return heroisRecuperados;
   }
 
   void adicionarCondicaoToken(String tokenId, String condicao) {

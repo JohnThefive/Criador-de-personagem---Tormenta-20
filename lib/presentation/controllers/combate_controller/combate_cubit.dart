@@ -7,6 +7,7 @@ import '../../../domain/entities/combate/grid_tatico.dart';
 import '../../../domain/entities/combate/monstro.dart';
 import '../../../domain/entities/combate/tipo_acao.dart';
 import '../../../domain/entities/combate/tipo_dano.dart';
+import '../../../domain/services/powers_service/effect_engine.dart';
 import '../../../domain/entities/habilidades/modelos_habilidade_duracao.dart';
 import '../../../domain/services/combate_services/combate_engine.dart';
 import '../../../domain/services/combate_services/movimento_engine.dart';
@@ -127,7 +128,7 @@ class CombateCubit extends Cubit<CombateState> {
         indiceTurnoAtual: 0,
         acoesPadraoRestantes: 1,
         acoesMovimentoRestantes: 1,
-        deslocamentoRestanteMetros: primeiro.deslocamentoMetros,
+        deslocamentoRestanteMetros: primeiro.deslocamentoEfetivoTurnoMetros,
         mirouNesteTurno: false,
         ataqueNaoLetalAtivo: false,
         modoMovimentoAtivo: false,
@@ -326,6 +327,16 @@ class CombateCubit extends Cubit<CombateState> {
   }
 
   /// 7. Executa o ataque, aplica dano (letal ou não) e verifica fim de combate
+  ({int ataque, int dano}) consumirHooksAtaque(String id, Arma arma) {
+    final c = state.filaIniciativa.where((c) => c.id == id).firstOrNull;
+    if (c is! CombatenteJogador) return (ataque: 0, dano: 0);
+    final r = EffectEngine.prepararAtaque(c.ficha, corpoACorpo: arma.ehCorpoACorpo);
+    if (r.ativos.length != c.ficha.togglesCombateAtivos.length) {
+      atualizarCombatente(c.copyWith(ficha: c.ficha.copyWith(togglesCombateAtivos: r.ativos)));
+    }
+    return (ataque: r.ataque, dano: r.dano);
+  }
+
   void executarAtaque({
     required Combatente defensor,
     required Arma arma,
@@ -375,6 +386,7 @@ class CombateCubit extends Cubit<CombateState> {
       return;
     }
 
+    final hooks = consumirHooksAtaque(atacante.id, arma);
     final resultado = _engine.executarAtaque(
       atacante: atacante,
       defensor: defensor,
@@ -382,8 +394,8 @@ class CombateCubit extends Cubit<CombateState> {
       alvoEngajadoEmCorpoACorpo: alvoEngajadoEmCorpoACorpo,
       mirou: state.mirouNesteTurno,
       ataqueNaoLetal: state.ataqueNaoLetalAtivo,
-      bonusAtaqueExtra: bonusAtaqueExtra,
-      bonusDanoExtra: bonusDanoExtra,
+      bonusAtaqueExtra: bonusAtaqueExtra + hooks.ataque,
+      bonusDanoExtra: bonusDanoExtra + hooks.dano,
     );
 
     // Aplica o dano no defensor usando as regras de ciclo de vida do T20
@@ -392,10 +404,9 @@ class CombateCubit extends Cubit<CombateState> {
     if (resultado.acerto && resultado.danoTotal > 0) {
       novaFila = novaFila.map((c) {
         if (c.id == defensor.id) {
-          final ferido = c.aplicarDano(
-            resultado.danoTotal,
+          final ferido = resultado.aplicarAo(
+            c,
             naoLetal: state.ataqueNaoLetalAtivo,
-            tipo: resultado.tipoDano,
           );
           if (ferido.estaMorto && !c.estaMorto) {
             defensorMorreu = true;
@@ -557,7 +568,7 @@ class CombateCubit extends Cubit<CombateState> {
         );
         return;
       }
-      final dobroDeslocamento = atacante.deslocamentoMetros * 2;
+      final dobroDeslocamento = atacante.deslocamentoEfetivoTurnoMetros * 2;
       if (distanciaMetros > dobroDeslocamento) {
         emit(
           state.copyWith(
@@ -620,7 +631,10 @@ class CombateCubit extends Cubit<CombateState> {
       novasPosicoes[atacante.id] = melhorDestino ?? posAtacante;
     }
 
+    final hooks = consumirHooksAtaque(atacante.id, arma);
     final resInvestida = _engine.executarInvestida(
+      bonusAtaqueExtra: hooks.ataque,
+      bonusDanoExtra: hooks.dano,
       atacante: atacante,
       defensor: defensor,
       arma: arma,
@@ -633,10 +647,7 @@ class CombateCubit extends Cubit<CombateState> {
     if (resInvestida.ataque.acerto && resInvestida.ataque.danoTotal > 0) {
       novaFila = novaFila.map((c) {
         if (c.id == defensor.id) {
-          final ferido = c.aplicarDano(
-            resInvestida.ataque.danoTotal,
-            tipo: resInvestida.ataque.tipoDano,
-          );
+          final ferido = resInvestida.ataque.aplicarAo(c);
           if (ferido.estaMorto && !c.estaMorto) defensorMorreu = true;
           return ferido;
         }
@@ -862,7 +873,7 @@ class CombateCubit extends Cubit<CombateState> {
         rodadaAtual: novaRodada,
         acoesPadraoRestantes: 1,
         acoesMovimentoRestantes: 1,
-        deslocamentoRestanteMetros: novoCombatente.deslocamentoMetros,
+        deslocamentoRestanteMetros: novoCombatente.deslocamentoEfetivoTurnoMetros,
         mirouNesteTurno: false,
         modoMovimentoAtivo: false,
         celulasAlcancaveis: const {},
@@ -1310,6 +1321,7 @@ class CombateCubit extends Cubit<CombateState> {
     required String descricaoAcao,
     bool consomeAcaoPadrao = true,
     bool ehCura = false,
+    TipoDano? tipoDano,
   }) {
     if (consomeAcaoPadrao) {
       gastarAcao(TipoAcao.padrao);
@@ -1317,7 +1329,7 @@ class CombateCubit extends Cubit<CombateState> {
 
     final novaFila = state.filaIniciativa.map((c) {
       if (c.id == alvo.id) {
-        return ehCura ? c.aplicarCura(dano) : c.aplicarDano(dano);
+        return ehCura ? c.aplicarCura(dano) : c.aplicarDano(dano, tipo: tipoDano);
       }
       return c;
     }).toList();
@@ -1433,7 +1445,7 @@ class CombateCubit extends Cubit<CombateState> {
           inicio: posBot,
           deslocamentoMaximoMetros: state.deslocamentoRestanteMetros > 0
               ? state.deslocamentoRestanteMetros
-              : bot.deslocamentoMetros,
+              : bot.deslocamentoEfetivoTurnoMetros,
           posicoesCombatentes: state.posicoesCombatentes,
           combatentesPorId: {for (var c in state.filaIniciativa) c.id: c},
           combatenteAtivoId: bot.id,

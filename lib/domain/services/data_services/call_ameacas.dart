@@ -1,15 +1,13 @@
 import 'dart:collection';
-import 'dart:convert';
-import 'dart:isolate';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
-import 'package:t20_creator/domain/entities/combate/monstro.dart';
+import '../../../core/database/compendium_database.dart';
+import '../../../core/database/json_parse_helpers.dart';
+import '../../entities/combate/monstro.dart';
+import '../../entities/equipamento/arma.dart';
 
-/// Banco de dados de ameaças de Tormenta 20 com suporte a índice leve (`index.json`),
-/// lazy-loading por região (`criaturas/<regiao>.json`) e mesclagem de ameaças customizadas.
+/// Banco de dados de ameaças de Tormenta 20 (t20_eja) carregado do SQLite,
+/// mantendo índice leve, lazy-loading por grupo/região e mesclagem de ameaças customizadas.
 class BancoDeAmeacas {
-  static const String _indexAssetPath = 'assets/data/ameacas/index.json';
-
   static final List<AmeacaResumo> _resumosBase = [];
   static final List<Monstro> _criaturasBase = [];
   static final Map<String, Monstro> _customizadasPorId = {};
@@ -20,14 +18,11 @@ class BancoDeAmeacas {
   static final Map<String, Future<void>> _carregandoRegioes = {};
   static final Set<String> _regioesDisponiveis = {};
 
-  /// Indica se o índice embutido (`index.json`) já foi carregado.
   static bool get indiceCarregado => _resumosBase.isNotEmpty;
 
-  /// Lista imutável das ameaças customizadas atualmente registradas pelo Mestre.
   static List<Monstro> get customizadas =>
       UnmodifiableListView(_customizadasPorId.values.toList(growable: false));
 
-  /// Lista imutável de todos os resumos (índice embutido + customizadas do Mestre).
   static List<AmeacaResumo> get resumos {
     if (_customizadasPorId.isEmpty) {
       return UnmodifiableListView(_resumosBase);
@@ -41,7 +36,6 @@ class BancoDeAmeacas {
     return UnmodifiableListView(combinados.values.toList(growable: false));
   }
 
-  /// Lista imutável das fichas completas já carregadas em memória (embutidas + customizadas).
   static List<Monstro> get carregadas {
     if (_customizadasPorId.isEmpty) {
       return UnmodifiableListView(_criaturasBase);
@@ -55,41 +49,160 @@ class BancoDeAmeacas {
     return UnmodifiableListView(combinadas.values.toList(growable: false));
   }
 
-  /// Lista imutável das regiões conhecidas (embutidas + customizadas).
   static List<String> get regioes {
     final todas = <String>{
       ..._regioesDisponiveis,
       for (final c in _customizadasPorId.values)
         if (c.regiao.trim().isNotEmpty) c.regiao.trim(),
-    }.toList()
-      ..sort();
+    }.toList()..sort();
     return UnmodifiableListView(todas);
   }
 
-  /// Verifica se uma região já teve seu JSON completo carregado.
   static bool regiaoCarregada(String regiao) =>
       _regioesCarregadas.contains(regiao.trim().toLowerCase());
 
-  static List<AmeacaResumo> _parsearResumos(String raw) {
-    final limpo = raw.trim();
-    if (limpo.isEmpty) return const [];
-    final decoded = json.decode(limpo);
-    if (decoded is! List) return const [];
-    return decoded
-        .whereType<Map<String, dynamic>>()
-        .map(AmeacaResumo.fromJson)
-        .toList();
+  static String _formatNd(Object? raw) {
+    final d = JsonParseHelpers.toDouble(raw);
+    if (d == null) return (raw ?? '1').toString();
+    if ((d - 0.25).abs() < 0.01) return '1/4';
+    if ((d - 0.5).abs() < 0.01) return '1/2';
+    if (d == d.roundToDouble()) return d.round().toString();
+    return d.toString();
   }
 
-  static List<Monstro> _parsearMonstros(String raw) {
-    final limpo = raw.trim();
-    if (limpo.isEmpty) return const [];
-    final decoded = json.decode(limpo);
-    if (decoded is! List) return const [];
-    return decoded
-        .whereType<Map<String, dynamic>>()
-        .map(Monstro.fromJson)
+  static String _capitalizar(String s) {
+    final t = s.trim();
+    if (t.isEmpty) return t;
+    return '${t[0].toUpperCase()}${t.substring(1)}';
+  }
+
+  static AmeacaResumo _resumoFromRow(Map<String, Object?> row) {
+    return AmeacaResumo(
+      id: (row['id'] ?? '').toString().trim(),
+      nome: (row['name'] ?? '').toString().trim(),
+      nd: _formatNd(row['nd']),
+      regiao: (row['grupo'] ?? 'geral').toString().trim(),
+      papel: PapelMonstro.padrao,
+      tipoCriatura: _capitalizar((row['tipo'] ?? 'Monstro').toString()),
+    );
+  }
+
+  static Monstro _monstroFromRow(Map<String, Object?> row) {
+    final id = (row['id'] ?? '').toString().trim();
+    final salv = JsonParseHelpers.decodeMap(row['salvaguardas']);
+    final deslMapRaw = JsonParseHelpers.decodeMap(row['deslocamento']);
+    final deslocamentos = <String, double>{};
+    deslMapRaw.forEach((k, v) {
+      final d = JsonParseHelpers.toDouble(v);
+      if (d != null) deslocamentos[k] = d;
+    });
+    final deslPrincipal =
+        deslocamentos['terrestre'] ??
+        (deslocamentos.isNotEmpty ? deslocamentos.values.first : 9.0);
+
+    final pericias = JsonParseHelpers.decodeIntMap(row['pericias']);
+
+    final ataquesRaw = JsonParseHelpers.decodeMapList(row['ataques']);
+    final ataques = <AtaqueMonstro>[];
+    for (final a in ataquesRaw) {
+      final danoList = JsonParseHelpers.decodeMapList(a['dano']);
+      final parcelas = danoList.map((parte) {
+        final dados = JsonParseHelpers.decodeMapList(parte['dados']);
+        final bonus = JsonParseHelpers.toInt(parte['bonus']) ?? 0;
+        final base = dados
+            .map((d) => '${d['quantidade'] ?? 1}d${d['faces'] ?? 6}')
+            .join('+');
+        final modificador = bonus == 0
+            ? ''
+            : (bonus > 0 ? '+$bonus' : '$bonus');
+        final dano = base.isEmpty ? '$bonus' : '$base$modificador';
+        return (dano: dano, tipo: (parte['tipo'] ?? 'corte').toString());
+      }).toList();
+      final danoExpr = parcelas.firstOrNull?.dano ?? '1d6';
+      final tipoDanoStr = parcelas.firstOrNull?.tipo ?? 'corte';
+      var margem = 20;
+      var mult = 2;
+      final critRaw = a['critico']?.toString() ?? '';
+      for (final part in critRaw.toLowerCase().split('/')) {
+        final p = part.trim();
+        if (p.startsWith('x')) {
+          mult = int.tryParse(p.substring(1)) ?? mult;
+        } else {
+          final v = int.tryParse(p);
+          if (v != null && v >= 10 && v <= 20) margem = v;
+        }
+      }
+      ataques.add(
+        AtaqueMonstro(
+          nome: (a['nome'] ?? 'Ataque').toString(),
+          bonusAtaque: JsonParseHelpers.toInt(a['bonus']) ?? 0,
+          dano: danoExpr,
+          parcelasExtras: parcelas.skip(1).toList(),
+          margemAmeaca: margem,
+          multiplicadorCritico: mult,
+          tipoDano: TipoDanoArma.fromString(tipoDanoStr),
+          tipoDanoBruto: tipoDanoStr,
+        ),
+      );
+    }
+
+    final podRaw = JsonParseHelpers.decodeMapList(row['poderes_especiais']);
+    final habilidades = podRaw
+        .map(
+          (p) => HabilidadeMonstro(
+            nome: (p['nome'] ?? 'Habilidade').toString(),
+            acao: (p['acao'] ?? 'passiva').toString(),
+            custoPm: JsonParseHelpers.toInt(p['custo_pm'] ?? p['custoPm']) ?? 0,
+            cdResistencia: JsonParseHelpers.toInt(p['cd']),
+            resistenciaTipo: p['salvaguarda']?.toString(),
+            descricao: (p['descricao'] ?? '').toString(),
+          ),
+        )
         .toList();
+
+    final rdVal = JsonParseHelpers.toInt(row['reducao_de_dano']);
+    final rdMap = {
+      ...JsonParseHelpers.decodeIntMap(row['resistencias']),
+      if (rdVal != null && rdVal > 0) 'geral': rdVal,
+    };
+
+    return Monstro(
+      id: id,
+      nome: (row['name'] ?? id).toString().trim(),
+      nd: _formatNd(row['nd']),
+      regiao: (row['grupo'] ?? 'geral').toString().trim(),
+      papel: PapelMonstro.padrao,
+      tipoCriatura: _capitalizar((row['tipo'] ?? 'Monstro').toString()),
+      subtipo: row['subtipo']?.toString(),
+      tamanho: _capitalizar((row['tamanho'] ?? 'Médio').toString()),
+      pvMax: JsonParseHelpers.toInt(row['pv']) ?? 10,
+      pmMax: JsonParseHelpers.toInt(row['pm']) ?? 0,
+      defesa: JsonParseHelpers.toInt(row['defesa']) ?? 10,
+      deslocamentoMetros: deslPrincipal,
+      deslocamentos: deslocamentos,
+      iniciativa: JsonParseHelpers.toInt(row['iniciativa']) ?? 0,
+      percepcao: JsonParseHelpers.toInt(row['percepcao']) ?? 0,
+      sentidos: JsonParseHelpers.decodeStringList(row['visao']),
+      fortitude: JsonParseHelpers.toInt(salv['fort']) ?? 0,
+      reflexos: JsonParseHelpers.toInt(salv['ref']) ?? 0,
+      vontade: JsonParseHelpers.toInt(salv['von']) ?? 0,
+      rd: rdMap,
+      imunidadesDano: JsonParseHelpers.decodeStringList(row['imunidades']),
+      vulnerabilidadesDano: JsonParseHelpers.decodeStringList(
+        row['vulnerabilidades'],
+      ),
+      modForca: JsonParseHelpers.toInt(row['for']) ?? 0,
+      modDestreza: JsonParseHelpers.toInt(row['des']) ?? 0,
+      modConstituicao: JsonParseHelpers.toInt(row['con']) ?? 0,
+      modInteligencia: JsonParseHelpers.toInt(row['int']),
+      modSabedoria: JsonParseHelpers.toInt(row['sab']),
+      modCarisma: JsonParseHelpers.toInt(row['car']),
+      pericias: pericias,
+      ataques: ataques,
+      habilidades: habilidades,
+      equipamento: JsonParseHelpers.decodeStringList(row['equipamento']),
+      tesouro: (row['tesouro'] ?? 'padrao').toString(),
+    );
   }
 
   static void _indexarResumo(AmeacaResumo resumo) {
@@ -114,23 +227,12 @@ class BancoDeAmeacas {
     for (final m in _criaturasBase) {
       _indexarMonstro(m);
     }
-    // Ameaças customizadas do Mestre têm precedência sobre entradas com mesmo ID.
     for (final c in _customizadasPorId.values) {
       _indexarMonstro(c);
       _indexarResumo(AmeacaResumo.fromMonstro(c));
     }
   }
 
-  static Future<String> _lerAssetTolerante(List<String> caminhos) async {
-    for (final caminho in caminhos) {
-      try {
-        return await rootBundle.loadString(caminho, cache: false);
-      } catch (_) {}
-    }
-    return '';
-  }
-
-  /// Carrega o índice leve de ameaças (`index.json`) para busca rápida e lazy-loading.
   static Future<void> carregar() async {
     _resumosBase.clear();
     _criaturasBase.clear();
@@ -139,25 +241,25 @@ class BancoDeAmeacas {
     _regioesDisponiveis.clear();
 
     try {
-      final raw = await _lerAssetTolerante([_indexAssetPath]);
-      final lista = raw.trim().isEmpty
-          ? const <AmeacaResumo>[]
-          : await Isolate.run(() => _parsearResumos(raw));
-      _resumosBase.addAll(lista);
-      for (final r in _resumosBase) {
-        if (r.regiao.trim().isNotEmpty) {
-          _regioesDisponiveis.add(r.regiao.trim());
+      final rows = await CompendiumDatabase.queryByBooks(
+        'ameacas',
+        orderBy: 'nd ASC, name ASC',
+      );
+      for (final row in rows) {
+        final resumo = _resumoFromRow(row);
+        _resumosBase.add(resumo);
+        if (resumo.regiao.isNotEmpty) {
+          _regioesDisponiveis.add(resumo.regiao);
         }
       }
     } catch (e, stack) {
-      debugPrint('Erro ao carregar $_indexAssetPath: $e\n$stack');
-      assert(false, 'Erro ao carregar $_indexAssetPath: $e');
+      debugPrint('Erro ao carregar ameaças do SQLite: $e\n$stack');
+      assert(false, 'Erro ao carregar ameaças do SQLite: $e');
     }
 
     _reconstruirIndices();
   }
 
-  /// Carrega sob demanda (lazy-loading) todas as fichas completas de uma [regiao].
   static Future<void> carregarRegiao(String regiao) {
     final key = regiao.trim().toLowerCase();
     if (key.isEmpty || _regioesCarregadas.contains(key)) {
@@ -165,32 +267,30 @@ class BancoDeAmeacas {
     }
     return _carregandoRegioes.putIfAbsent(key, () async {
       try {
-        final raw = await _lerAssetTolerante([
-          'assets/data/ameacas/criaturas/$key.json',
-          'assets/data/ameacas/$key.json',
-        ]);
-        final monstros = raw.trim().isEmpty
-            ? const <Monstro>[]
-            : await Isolate.run(() => _parsearMonstros(raw));
+        final rows = await CompendiumDatabase.queryByBooks(
+          'ameacas',
+          extraWhere: 'LOWER(grupo) = ?',
+          extraArgs: [key],
+          orderBy: 'nd ASC, name ASC',
+        );
         final idsExistentes = _criaturasBase.map((m) => m.id).toSet();
-        for (final m in monstros) {
-          if (!idsExistentes.contains(m.id)) {
+        for (final row in rows) {
+          final m = _monstroFromRow(row);
+          if (idsExistentes.add(m.id)) {
             _criaturasBase.add(m);
-            idsExistentes.add(m.id);
           }
         }
         _regioesCarregadas.add(key);
         _regioesDisponiveis.add(key);
         _reconstruirIndices();
       } catch (e, stack) {
-        debugPrint('Erro ao carregar região de ameaças "$key": $e\n$stack');
+        debugPrint('Erro ao carregar grupo de ameaças "$key": $e\n$stack');
       } finally {
         _carregandoRegioes.remove(key);
       }
     });
   }
 
-  /// Carrega em paralelo todas as regiões presentes no índice.
   static Future<void> carregarTodasRegioes() async {
     final pendentes = _regioesDisponiveis
         .where((r) => !_regioesCarregadas.contains(r.toLowerCase()))
@@ -199,14 +299,12 @@ class BancoDeAmeacas {
     await Future.wait(pendentes.map(carregarRegiao));
   }
 
-  /// Recupera em O(1) o resumo leve pelo [id].
   static AmeacaResumo? getResumoById(String id) {
     return _resumoIndexPorId[id] ??
         _resumoIndexPorId[id.toLowerCase()] ??
         _resumoIndexPorId[id.toUpperCase()];
   }
 
-  /// Verifica se o [id] pertence ao catálogo embutido padrão (não customizado).
   static bool pertenceAoCatalogoPadrao(String id) {
     final key = id.trim().toLowerCase();
     if (key.isEmpty || _customizadasPorId.containsKey(key)) return false;
@@ -214,14 +312,12 @@ class BancoDeAmeacas {
         _criaturasBase.any((m) => m.id.toLowerCase() == key);
   }
 
-  /// Recupera em O(1) uma criatura já carregada (ou customizada) pelo [id].
   static Monstro? getById(String id) {
     return _indexPorId[id] ??
         _indexPorId[id.toLowerCase()] ??
         _indexPorId[id.toUpperCase()];
   }
 
-  /// Recupera uma criatura pelo [id], carregando sua região sob demanda se necessário.
   static Future<Monstro?> getByIdAsync(String id) async {
     final jaCarregada = getById(id);
     if (jaCarregada != null) return jaCarregada;
@@ -233,7 +329,6 @@ class BancoDeAmeacas {
     return getById(id);
   }
 
-  /// Filtra as entradas do índice leve por região, ND, papel, tipo e busca textual.
   static List<AmeacaResumo> filtrarResumos({
     String? regiao,
     String? nd,
@@ -246,38 +341,37 @@ class BancoDeAmeacas {
     final tipoNorm = tipo?.trim().toLowerCase();
     final buscaNorm = busca?.trim().toLowerCase();
 
-    return resumos.where((r) {
-      if (regiaoNorm != null &&
-          regiaoNorm.isNotEmpty &&
-          r.regiao.toLowerCase() != regiaoNorm) {
-        return false;
-      }
-      if (ndNorm != null &&
-          ndNorm.isNotEmpty &&
-          AmeacaResumo.parseNdNumerico(r.nd) !=
-              AmeacaResumo.parseNdNumerico(ndNorm) &&
-          r.nd.toLowerCase() != ndNorm) {
-        return false;
-      }
-      if (papel != null && r.papel != papel) {
-        return false;
-      }
-      if (tipoNorm != null &&
-          tipoNorm.isNotEmpty &&
-          r.tipoCriatura.toLowerCase() != tipoNorm) {
-        return false;
-      }
-      if (buscaNorm != null &&
-          buscaNorm.isNotEmpty &&
-          !r.nome.toLowerCase().contains(buscaNorm) &&
-          !r.id.toLowerCase().contains(buscaNorm)) {
-        return false;
-      }
-      return true;
-    }).toList(growable: false);
+    return resumos
+        .where((r) {
+          if (regiaoNorm != null &&
+              regiaoNorm.isNotEmpty &&
+              r.regiao.toLowerCase() != regiaoNorm) {
+            return false;
+          }
+          if (ndNorm != null &&
+              ndNorm.isNotEmpty &&
+              AmeacaResumo.parseNdNumerico(r.nd) !=
+                  AmeacaResumo.parseNdNumerico(ndNorm) &&
+              r.nd.toLowerCase() != ndNorm) {
+            return false;
+          }
+          if (papel != null && r.papel != papel) return false;
+          if (tipoNorm != null &&
+              tipoNorm.isNotEmpty &&
+              r.tipoCriatura.toLowerCase() != tipoNorm) {
+            return false;
+          }
+          if (buscaNorm != null &&
+              buscaNorm.isNotEmpty &&
+              !r.nome.toLowerCase().contains(buscaNorm) &&
+              !r.id.toLowerCase().contains(buscaNorm)) {
+            return false;
+          }
+          return true;
+        })
+        .toList(growable: false);
   }
 
-  /// Filtra as fichas completas já carregadas por região, ND, papel, tipo e busca.
   static List<Monstro> filtrarCarregadas({
     String? regiao,
     String? nd,
@@ -290,38 +384,37 @@ class BancoDeAmeacas {
     final tipoNorm = tipo?.trim().toLowerCase();
     final buscaNorm = busca?.trim().toLowerCase();
 
-    return carregadas.where((m) {
-      if (regiaoNorm != null &&
-          regiaoNorm.isNotEmpty &&
-          m.regiao.toLowerCase() != regiaoNorm) {
-        return false;
-      }
-      if (ndNorm != null &&
-          ndNorm.isNotEmpty &&
-          AmeacaResumo.parseNdNumerico(m.nd) !=
-              AmeacaResumo.parseNdNumerico(ndNorm) &&
-          m.nd.toLowerCase() != ndNorm) {
-        return false;
-      }
-      if (papel != null && m.papel != papel) {
-        return false;
-      }
-      if (tipoNorm != null &&
-          tipoNorm.isNotEmpty &&
-          m.tipoCriatura.toLowerCase() != tipoNorm) {
-        return false;
-      }
-      if (buscaNorm != null &&
-          buscaNorm.isNotEmpty &&
-          !m.nome.toLowerCase().contains(buscaNorm) &&
-          !m.id.toLowerCase().contains(buscaNorm)) {
-        return false;
-      }
-      return true;
-    }).toList(growable: false);
+    return carregadas
+        .where((m) {
+          if (regiaoNorm != null &&
+              regiaoNorm.isNotEmpty &&
+              m.regiao.toLowerCase() != regiaoNorm) {
+            return false;
+          }
+          if (ndNorm != null &&
+              ndNorm.isNotEmpty &&
+              AmeacaResumo.parseNdNumerico(m.nd) !=
+                  AmeacaResumo.parseNdNumerico(ndNorm) &&
+              m.nd.toLowerCase() != ndNorm) {
+            return false;
+          }
+          if (papel != null && m.papel != papel) return false;
+          if (tipoNorm != null &&
+              tipoNorm.isNotEmpty &&
+              m.tipoCriatura.toLowerCase() != tipoNorm) {
+            return false;
+          }
+          if (buscaNorm != null &&
+              buscaNorm.isNotEmpty &&
+              !m.nome.toLowerCase().contains(buscaNorm) &&
+              !m.id.toLowerCase().contains(buscaNorm)) {
+            return false;
+          }
+          return true;
+        })
+        .toList(growable: false);
   }
 
-  /// Substitui a camada de ameaças customizadas do Mestre, mesclando aos índices ativos.
   static void mesclarCustomizadas(List<Monstro> customizadas) {
     _customizadasPorId.clear();
     for (final c in customizadas) {
@@ -331,14 +424,12 @@ class BancoDeAmeacas {
     _reconstruirIndices();
   }
 
-  /// Adiciona ou atualiza uma única ameaça customizada criada pelo Mestre.
   static void adicionarOuAtualizarCustomizada(Monstro monstro) {
     final marcada = monstro.customizado ? monstro : _marcarCustomizada(monstro);
     _customizadasPorId[marcada.id.toLowerCase()] = marcada;
     _reconstruirIndices();
   }
 
-  /// Remove uma ameaça customizada pelo [id] e restaura a original (se houver).
   static void removerCustomizada(String id) {
     _customizadasPorId.remove(id.toLowerCase());
     _reconstruirIndices();

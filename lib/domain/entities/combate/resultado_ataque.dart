@@ -1,4 +1,5 @@
 import 'tipo_dano.dart';
+import 'combatente.dart';
 
 class ResultadoAtaque {
   final String atacanteNome;
@@ -11,6 +12,21 @@ class ResultadoAtaque {
   final int defesaAlvo;
   final int danoTotal; // 0 se errou
   final TipoDano tipoDano;
+  final List<({int valor, TipoDano tipo})> parcelasExtras;
+
+  Combatente aplicarAo(Combatente alvo, {bool naoLetal = false}) {
+    final extra = parcelasExtras.fold<int>(0, (s, p) => s + p.valor);
+    var ferido = alvo.aplicarDano(
+      danoTotal - extra,
+      tipo: tipoDano,
+      naoLetal: naoLetal,
+    );
+    for (final p in parcelasExtras) {
+      ferido = ferido.aplicarDano(p.valor, tipo: p.tipo, naoLetal: naoLetal);
+    }
+    return ferido;
+  }
+
   final String detalheDano; // Ex: "Rolagem: [5, 4] + 3 (FOR) = 12 de Corte"
   final String logResumo;
 
@@ -25,6 +41,7 @@ class ResultadoAtaque {
     required this.defesaAlvo,
     required this.danoTotal,
     required this.tipoDano,
+    this.parcelasExtras = const [],
     required this.detalheDano,
     required this.logResumo,
   });

@@ -329,6 +329,8 @@ class CombateEngine {
     required Arma arma,
     required double distanciaMetros,
     bool terrenoDificil = false,
+    int bonusAtaqueExtra = 0,
+    int bonusDanoExtra = 0,
     int? d20Teste,
   }) {
     if (terrenoDificil) {
@@ -349,7 +351,8 @@ class CombateEngine {
       defensor: defensor,
       arma: arma,
       d20Teste: d20Teste,
-      bonusAtaqueExtra: 2,
+      bonusAtaqueExtra: 2 + bonusAtaqueExtra,
+      bonusDanoExtra: bonusDanoExtra,
     );
 
     return ResultadoInvestida(
@@ -385,7 +388,7 @@ class CombateEngine {
     final d4 = d4Morte ?? _rolarDado(4);
     final morreuInstantaneamente = ehNpcSecundario ? (d4 <= 3) : (d4 == 1);
 
-    Combatente defensorPosGolpe = defensor.aplicarDano(resAtaque.danoTotal);
+    Combatente defensorPosGolpe = resAtaque.aplicarAo(defensor);
     if (morreuInstantaneamente) {
       defensorPosGolpe =
           defensorPosGolpe.copyWith(estadoVida: EstadoVidaCombatente.morto);
@@ -501,7 +504,10 @@ class CombateEngine {
     int bonusAtaqueExtra = 0,
     int bonusDanoExtra = 0,
   }) {
-    final tipoDano = TipoDano.fromString(arma.tipoDano.name);
+    final ataqueMonstro = atacante is CombatenteMonstro
+        ? atacante.fichaMonstro.ataques.where((a) => a.toArma(atacante.id).key == arma.key).firstOrNull
+        : null;
+    final tipoDano = TipoDano.fromString(ataqueMonstro?.tipoDanoBruto ?? arma.tipoDano.name);
 
     // R74: Cobertura total = não pode ser atacado
     if (coberturaTotal) {
@@ -684,7 +690,7 @@ class CombateEngine {
 
     // Bônus de Força em corpo a corpo e arremesso (R65)
     int bonusAtributo = 0;
-    if (arma.somaForcaAoDano && !atacante.temForcaNula) {
+    if (ataqueMonstro == null && arma.somaForcaAoDano && !atacante.temForcaNula) {
       bonusAtributo = atacante.modForca;
     }
 
@@ -698,6 +704,16 @@ class CombateEngine {
           bonusDanoExtra,
     );
 
+    final extras = <({int valor, TipoDano tipo})>[];
+    for (final parte in ataqueMonstro?.parcelasExtras ?? const <({String dano, String tipo})>[]) {
+      final dados = _extrairDadosArma(parte.dano);
+      var valor = dados.bonusFixo;
+      for (var i = 0; i < dados.quantidade; i++) {
+        valor += _rolarDado(dados.faces);
+      }
+      extras.add((valor: max(0, valor), tipo: TipoDano.fromString(parte.tipo)));
+    }
+    final descricaoExtras = extras.map((p) => ' + ${p.valor} de ${p.tipo.label}').join();
     final tipoRotulo = ataqueNaoLetal ? "Não Letal" : tipoDano.label;
 
     final String detalheDanoStr = ehCritico
@@ -717,9 +733,10 @@ class CombateEngine {
       valorDadoNatural: d20,
       totalAtaque: totalAtaque,
       defesaAlvo: defesaEfetiva,
-      danoTotal: danoFinal,
+      danoTotal: danoFinal + extras.fold<int>(0, (s, p) => s + p.valor),
+      parcelasExtras: extras,
       tipoDano: tipoDano,
-      detalheDano: detalheDanoStr,
+      detalheDano: detalheDanoStr + descricaoExtras,
       logResumo: resumoStr,
     );
   }

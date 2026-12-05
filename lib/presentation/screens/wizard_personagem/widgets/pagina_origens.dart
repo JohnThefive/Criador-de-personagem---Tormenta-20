@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../domain/entities/personagem/poder.dart';
 import '../../../../domain/services/data_services/call_origens.dart';
 import '../../../../domain/services/data_services/call_pericias.dart';
+import '../../../../domain/services/powers_service/poder_validador_service.dart';
 import '../../../controllers/ficha_controller/personagem_cubit.dart';
 import '../../../widgets/app_safe_scaffold.dart';
 import '../../../widgets/seletor_mestre_detalhe_responsivo.dart';
@@ -28,57 +29,93 @@ class _PaginaSelecaoOrigemState extends State<PaginaSelecaoOrigem> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.state.ehGolem) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Card(
+            elevation: 1,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: Colors.amber.shade400),
+            ),
+            child: const Padding(
+              padding: EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.smart_toy_outlined, size: 44, color: Colors.amber),
+                  SizedBox(height: 12),
+                  Text(
+                    'Propósito de Criação (Golem)',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                  ),
+                  SizedBox(height: 8),
+                  Text(
+                    'Golens não escolhem Origem — em vez disso, recebem 1 Poder Geral na etapa de Raça. Avance para a próxima etapa.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13, color: Colors.black54),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     final origemSelecionada = widget.state.origemSelecionada;
     final cubit = context.read<PersonagemCubit>();
     final metaBeneficios = widget.state.metaBeneficiosOrigem;
 
     return Column(
       children: [
-        // HUD Superior com contador de benefícios
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          color: Colors.grey[200],
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              Text(
-                origemSelecionada != null
-                    ? "Origem: ${origemSelecionada.nome}"
-                    : "Nenhuma origem selecionada",
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                  color: Colors.black87,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: widget.state.concluiuOrigem
-                      ? Colors.green[700]
-                      : Colors.orange[800],
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Text(
-                  "Benefícios: ${widget.state.totalBeneficiosOrigem} / $metaBeneficios",
+        // HUD Superior com contador de benefícios (apenas quando uma origem foi escolhida)
+        if (origemSelecionada != null) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            color: Colors.grey[200],
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                Text(
+                  "Origem: ${origemSelecionada.nome}",
                   style: const TextStyle(
-                    color: Colors.white,
                     fontWeight: FontWeight.bold,
-                    fontSize: 12,
+                    fontSize: 14,
+                    color: Colors.black87,
                   ),
                 ),
-              ),
-            ],
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: widget.state.concluiuOrigem
+                        ? Colors.green[700]
+                        : Colors.orange[800],
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Text(
+                    "Benefícios: ${widget.state.totalBeneficiosOrigem} / $metaBeneficios",
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        const Divider(height: 1),
+          const Divider(height: 1),
+        ],
 
         // Área principal responsiva (lista em tela cheia no celular; lado a lado >= 600 dp)
         Expanded(
@@ -96,26 +133,21 @@ class _PaginaSelecaoOrigemState extends State<PaginaSelecaoOrigem> {
                 }) {
                   return Column(
                     children: [
-                      Container(
-                        width: double.infinity,
-                        color: modoCompacto
-                            ? Colors.red[600]
-                            : Colors.transparent,
-                        padding: const EdgeInsets.all(10),
-                        child: Text(
-                          modoCompacto
-                              ? "Escolha uma Origem"
-                              : "Escolha uma Origem",
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: modoCompacto ? 14 : 12,
+                      if (!modoCompacto) ...[
+                        const Padding(
+                          padding: EdgeInsets.all(10),
+                          child: Text(
+                            "Origens",
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                            textAlign: TextAlign.center,
                           ),
-                          textAlign: TextAlign.center,
                         ),
-                      ),
-                      if (!modoCompacto)
                         const Divider(color: Colors.white54, height: 1),
+                      ],
                       Expanded(
                         child: ListView.builder(
                           padding: appListPaddingWithBottomInset(
@@ -428,9 +460,7 @@ class _PaginaSelecaoOrigemState extends State<PaginaSelecaoOrigem> {
                                 ),
                               ),
                               const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
+                              Column(
                                 children: origemSelecionada.periciasOpcoes.map((
                                   sigla,
                                 ) {
@@ -444,55 +474,132 @@ class _PaginaSelecaoOrigemState extends State<PaginaSelecaoOrigem> {
                                   final jaTreinadaNaClasse = widget.state
                                       .periciaJaTreinada(sigla);
 
-                                  return ChoiceChip(
-                                    label: Text.rich(
-                                      TextSpan(
-                                        children: [
-                                          TextSpan(
-                                            text: pericia.label,
-                                            style: TextStyle(
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: Material(
+                                      color: jaTreinadaNaClasse
+                                          ? Colors.grey[100]
+                                          : (isSelected
+                                                ? Colors.red[50]
+                                                : Colors.white),
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(12),
+                                        onTap: jaTreinadaNaClasse
+                                            ? null
+                                            : () => cubit.togglePericiaOrigem(
+                                                sigla,
+                                              ),
+                                        child: Container(
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.all(12),
+                                          decoration: BoxDecoration(
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
+                                            border: Border.all(
                                               color: jaTreinadaNaClasse
-                                                  ? Colors.grey[500]
+                                                  ? Colors.grey[300]!
                                                   : (isSelected
-                                                        ? Colors.red[900]
-                                                        : Colors.black87),
+                                                        ? Colors.red[800]!
+                                                        : Colors.grey[350]!),
+                                              width: isSelected ? 1.8 : 1,
                                             ),
                                           ),
-                                          if (jaTreinadaNaClasse)
-                                            TextSpan(
-                                              text: " (Já treinada)",
-                                              style: TextStyle(
-                                                fontSize: 10,
-                                                fontStyle: FontStyle.italic,
-                                                color: Colors.grey[500],
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: Text(
+                                                      pericia.label,
+                                                      style: TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        fontSize: 14,
+                                                        color:
+                                                            jaTreinadaNaClasse
+                                                            ? Colors.grey[500]
+                                                            : (isSelected
+                                                                  ? Colors
+                                                                        .red[900]
+                                                                  : Colors
+                                                                        .black87),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 7,
+                                                          vertical: 2,
+                                                        ),
+                                                    decoration: BoxDecoration(
+                                                      color: jaTreinadaNaClasse
+                                                          ? Colors.grey[300]
+                                                          : const Color(
+                                                              0xFF334155,
+                                                            ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            6,
+                                                          ),
+                                                    ),
+                                                    child: Text(
+                                                      pericia.atributoChave,
+                                                      style: TextStyle(
+                                                        fontSize: 10.5,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        color:
+                                                            jaTreinadaNaClasse
+                                                            ? Colors.grey[600]
+                                                            : Colors.white,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  if (jaTreinadaNaClasse)
+                                                    Text(
+                                                      'Já treinada',
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        fontStyle:
+                                                            FontStyle.italic,
+                                                        color: Colors.grey[500],
+                                                      ),
+                                                    )
+                                                  else if (isSelected)
+                                                    Icon(
+                                                      Icons
+                                                          .check_circle_rounded,
+                                                      size: 18,
+                                                      color: Colors.red[800],
+                                                    ),
+                                                ],
                                               ),
-                                            ),
-                                        ],
-                                      ),
-                                      softWrap: true,
-                                    ),
-                                    selected: isSelected,
-                                    selectedColor: Colors.red[100],
-                                    backgroundColor: jaTreinadaNaClasse
-                                        ? Colors.grey[200]
-                                        : Colors.white,
-                                    disabledColor: Colors.grey[200],
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(16),
-                                      side: BorderSide(
-                                        color: jaTreinadaNaClasse
-                                            ? Colors.grey[300]!
-                                            : (isSelected
-                                                  ? Colors.red[800]!
-                                                  : Colors.grey[350]!),
-                                        width: isSelected ? 1.8 : 1,
+                                              if (pericia
+                                                  .descricao
+                                                  .isNotEmpty) ...[
+                                                const SizedBox(height: 4),
+                                                Text(
+                                                  pericia.descricao,
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    color: jaTreinadaNaClasse
+                                                        ? Colors.grey[500]
+                                                        : Colors.grey[700],
+                                                    height: 1.3,
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                    onSelected: jaTreinadaNaClasse
-                                        ? null
-                                        : (_) {
-                                            cubit.togglePericiaOrigem(sigla);
-                                          },
                                   );
                                 }).toList(),
                               ),
@@ -520,7 +627,9 @@ class _PaginaSelecaoOrigemState extends State<PaginaSelecaoOrigem> {
                                       ),
                                     ),
                                     if (origemSelecionada
-                                        .escolhaLivrePoderCombate)
+                                            .escolhaLivrePoderCombate ||
+                                        origemSelecionada
+                                            .escolhaLivrePoderTormenta)
                                       Container(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 8,
@@ -534,7 +643,10 @@ class _PaginaSelecaoOrigemState extends State<PaginaSelecaoOrigem> {
                                           ),
                                         ),
                                         child: Text(
-                                          "Todos os Poderes de Combate",
+                                          origemSelecionada
+                                                  .escolhaLivrePoderTormenta
+                                              ? "Todos os Poderes da Tormenta"
+                                              : "Todos os Poderes de Combate",
                                           style: TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.bold,
@@ -547,9 +659,10 @@ class _PaginaSelecaoOrigemState extends State<PaginaSelecaoOrigem> {
                               ),
                               const SizedBox(height: 8),
 
-                              // Barra de filtro rápida quando escolhaLivrePoderCombate for verdadeiro
-                              if (origemSelecionada
-                                  .escolhaLivrePoderCombate) ...[
+                              // Barra de filtro rápida quando escolha livre (Combate ou Tormenta)
+                              if (origemSelecionada.escolhaLivrePoderCombate ||
+                                  origemSelecionada
+                                      .escolhaLivrePoderTormenta) ...[
                                 TextField(
                                   controller: _buscaController,
                                   onChanged: (valor) {
@@ -558,8 +671,10 @@ class _PaginaSelecaoOrigemState extends State<PaginaSelecaoOrigem> {
                                     });
                                   },
                                   decoration: InputDecoration(
-                                    hintText:
-                                        "Filtrar poderes de combate por nome...",
+                                    hintText: origemSelecionada
+                                            .escolhaLivrePoderTormenta
+                                        ? "Filtrar poderes da Tormenta por nome..."
+                                        : "Filtrar poderes de combate por nome...",
                                     prefixIcon: const Icon(
                                       Icons.search,
                                       size: 20,
@@ -708,19 +823,48 @@ class _PaginaSelecaoOrigemState extends State<PaginaSelecaoOrigem> {
     final isSelected = widget.state.poderesEscolhidosOrigem.any(
       (p) => p.key == poder.key,
     );
+    final p = widget.state.personagem;
+    final validacao = p.classes.isNotEmpty
+        ? PoderValidadorService.validar(
+            personagem: p,
+            classeDoPersonagem: p.classes[0],
+            poder: poder,
+          )
+        : null;
+    final bloqueado =
+        !isSelected && validacao != null && !validacao.ehElegivel;
+
+    void aoClicar() {
+      if (bloqueado) {
+        final motivo = validacao.jaPossui
+            ? 'Você já possui este poder.'
+            : 'Pré-requisitos não cumpridos: ${validacao.pendencias.map((r) => r.descricao).join(", ")}';
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(
+          SnackBar(content: Text(motivo), duration: const Duration(seconds: 2)),
+        );
+        return;
+      }
+      cubit.togglePoderOrigem(poder);
+    }
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       child: InkWell(
-        onTap: () => cubit.togglePoderOrigem(poder),
+        onTap: aoClicar,
         borderRadius: BorderRadius.circular(10),
         child: Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: isSelected ? Colors.red[50] : Colors.white,
+            color: isSelected
+                ? Colors.red[50]
+                : (bloqueado ? Colors.grey[100] : Colors.white),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: isSelected ? Colors.red[700]! : Colors.grey[300]!,
+              color: isSelected
+                  ? Colors.red[700]!
+                  : (bloqueado ? Colors.grey[350]! : Colors.grey[300]!),
               width: isSelected ? 1.8 : 1,
             ),
           ),
@@ -730,7 +874,7 @@ class _PaginaSelecaoOrigemState extends State<PaginaSelecaoOrigem> {
               Checkbox(
                 value: isSelected,
                 activeColor: Colors.red[800],
-                onChanged: (_) => cubit.togglePoderOrigem(poder),
+                onChanged: bloqueado ? null : (_) => aoClicar(),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -744,9 +888,10 @@ class _PaginaSelecaoOrigemState extends State<PaginaSelecaoOrigem> {
                       children: [
                         Text(
                           poder.nome,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 15,
+                            color: bloqueado ? Colors.grey[600] : Colors.black87,
                           ),
                         ),
                         if (ehEspecificoDaOrigem)
@@ -786,6 +931,28 @@ class _PaginaSelecaoOrigemState extends State<PaginaSelecaoOrigem> {
                                 fontSize: 10,
                                 fontWeight: FontWeight.w600,
                                 color: Colors.orange[900],
+                              ),
+                            ),
+                          ),
+                        if (bloqueado)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.red[50],
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: Colors.red[200]!),
+                            ),
+                            child: Text(
+                              validacao.jaPossui
+                                  ? "Já possui"
+                                  : "Req: ${validacao.pendencias.map((r) => r.descricao).join(', ')}",
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.red[800],
                               ),
                             ),
                           ),

@@ -1,7 +1,7 @@
 import 'dart:collection';
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import '../../../core/database/compendium_database.dart';
+import '../../../core/database/json_parse_helpers.dart';
 import '../../entities/equipamento/arma.dart';
 
 class BancoDeArmas {
@@ -15,51 +15,107 @@ class BancoDeArmas {
     }
   }
 
+  static ProficienciaArma _parseProficiencia(String raw) {
+    final s = raw.trim().toLowerCase();
+    if (s.startsWith('marcia')) return ProficienciaArma.marcial;
+    if (s.startsWith('exotic') || s.startsWith('exótic')) {
+      return ProficienciaArma.exotica;
+    }
+    if (s.contains('fogo')) return ProficienciaArma.fogo;
+    return ProficienciaArma.simples;
+  }
+
+  static ({int margem, int mult}) _parseCritico(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return (margem: 20, mult: 2);
+    var margem = 20;
+    var mult = 2;
+    for (final part in raw.toLowerCase().split('/')) {
+      final p = part.trim();
+      if (p.startsWith('x')) {
+        mult = int.tryParse(p.substring(1)) ?? mult;
+      } else {
+        final v = int.tryParse(p);
+        if (v != null && v >= 10 && v <= 20) margem = v;
+      }
+    }
+    return (margem: margem, mult: mult);
+  }
+
   static Future<void> carregar() async {
     try {
-      final raw = await rootBundle.loadString(
-        'assets/data/equipment/banco_armas.json',
-        cache: false,
+      final rows = await CompendiumDatabase.queryByBooks(
+        'armas',
+        orderBy: 'name ASC',
       );
-      final List<dynamic> jsonList = jsonDecode(raw);
 
-      _dados = jsonList
-          .map((item) => Arma.fromJson(item as Map<String, dynamic>))
-          .toList();
+      _dados = rows.map((row) {
+        final id = (row['id'] ?? '').toString().trim();
+        final crit = _parseCritico(row['critical']?.toString());
+        final range = row['range']?.toString().trim();
+        final props = JsonParseHelpers.decodeList(row['properties']);
+        final propText = props.map((e) => e.toString().toLowerCase()).join(' ');
+
+        final PropositoArma proposito;
+        if (propText.contains('arremess')) {
+          proposito = PropositoArma.arremesso;
+        } else if (range != null &&
+            range.isNotEmpty &&
+            !range.toLowerCase().contains('corpo')) {
+          proposito = PropositoArma.disparo;
+        } else {
+          proposito = PropositoArma.corpoACorpo;
+        }
+
+        final weight = JsonParseHelpers.toDouble(row['weight']) ?? 1.0;
+        final EmpunhaduraArma empunhadura;
+        if (propText.contains('duas_maos') || propText.contains('duas mãos') || weight >= 2.0) {
+          empunhadura = EmpunhaduraArma.duasMaos;
+        } else if (propText.contains('agil') || propText.contains('leve') || weight <= 0.5) {
+          empunhadura = EmpunhaduraArma.leve;
+        } else {
+          empunhadura = EmpunhaduraArma.umaMao;
+        }
+
+        return Arma(
+          key: id.toUpperCase(),
+          nome: (row['name'] ?? id).toString(),
+          descricao: (row['description'] ?? '').toString(),
+          precoTibar: JsonParseHelpers.toInt(row['price']) ?? 0,
+          proficiencia: _parseProficiencia((row['category'] ?? 'simples').toString()),
+          proposito: proposito,
+          empunhadura: empunhadura,
+          dano: (row['damage'] ?? '1d4').toString(),
+          margemAmeaca: crit.margem,
+          multiplicadorCritico: crit.mult,
+          tipoDano: TipoDanoArma.fromString((row['damage_type'] ?? 'corte').toString()),
+          alcance: (range == null || range.isEmpty) ? 'Corpo a corpo' : range,
+          espacos: weight.ceil().clamp(1, 10),
+        );
+      }).toList();
+
       _reconstruirIndex();
     } catch (e, stack) {
-      debugPrint('Erro ao carregar banco_armas.json: $e\n$stack');
-      assert(false, 'Erro ao carregar banco_armas.json: $e');
+      debugPrint('Erro ao carregar armas do SQLite: $e\n$stack');
+      assert(false, 'Erro ao carregar armas do SQLite: $e');
     }
   }
 
-  /// Método para injetar armas durante a execução de testes automatizados
   @visibleForTesting
   static void carregarParaTestes(List<Arma> armas) {
     _dados = List.from(armas);
     _reconstruirIndex();
   }
 
-  /// Retorna todas as armas cadastradas
   static List<Arma> get todas => UnmodifiableListView(_dados);
 
-  /// Retorna as armas filtradas por proficiência (Simples, Marcial, Exótica, Fogo)
-  static List<Arma> armasPorProficiencia(ProficienciaArma prof) {
-    return _dados.where((a) => a.proficiencia == prof).toList();
-  }
+  static List<Arma> armasPorProficiencia(ProficienciaArma prof) =>
+      _dados.where((a) => a.proficiencia == prof).toList();
 
-  /// Atalho para armas simples
-  static List<Arma> armasSimples() {
-    return armasPorProficiencia(ProficienciaArma.simples);
-  }
+  static List<Arma> armasSimples() =>
+      armasPorProficiencia(ProficienciaArma.simples);
 
-  /// Atalho para armas marciais
-  static List<Arma> armasMarciais() {
-    return armasPorProficiencia(ProficienciaArma.marcial);
-  }
+  static List<Arma> armasMarciais() =>
+      armasPorProficiencia(ProficienciaArma.marcial);
 
-  /// Busca uma arma específica pela chave em O(1) (ex: 'ADAGA', 'ESPADA_LONGA')
-  static Arma? getByKey(String key) {
-    return _indexPorChave[key.trim().toUpperCase()];
-  }
+  static Arma? getByKey(String key) => _indexPorChave[key.trim().toUpperCase()];
 }

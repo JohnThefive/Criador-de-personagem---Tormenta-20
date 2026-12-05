@@ -23,6 +23,7 @@ class ValidadorDivindade {
   /// Lista oficial de IDs de divindades permitidas para Paladinos (T20 JDA)
   static const Set<String> deusesPermitidosPaladino = {
     'arsenal',
+    'azgher',
     'khalmyr',
     'lena',
     'lin-wu',
@@ -107,7 +108,7 @@ class ValidadorDivindade {
       final motivoIncompativel = switch ((idClasse, idDivindade)) {
         ('paladino', _) when !deusesPermitidosPaladino.contains(idDivindade) =>
           'Paladinos só podem cultuar deuses com tendência compatível: '
-              'Arsenal, Khalmyr, Lena, Lin-Wu, Marah, Tanna-Toh, Thyatis ou Valkaria.',
+              'Arsenal, Azgher, Khalmyr, Lena, Lin-Wu, Marah, Tanna-Toh, Thyatis ou Valkaria.',
         ('druida', _) when !deusesPermitidosDruida.contains(idDivindade) =>
           'Druidas só podem cultuar deuses da natureza ou do caos natural: '
               'Aharadak, Allihanna, Megalokk ou Oceano.',
@@ -125,8 +126,10 @@ class ValidadorDivindade {
 
       // Restrição específica cadastrada na própria Divindade (Devotos Permitidos)
       if (divindade.classesPermitidas.isNotEmpty) {
-        // No livro T20 JDA (p. 100), Clérigos podem ser devotos de qualquer divindade
-        if (idClasse != 'clerigo') {
+        // Clérigos podem cultuar qualquer deus; Paladino e Druida já seguem suas listas oficiais acima
+        if (idClasse != 'clerigo' &&
+            idClasse != 'paladino' &&
+            idClasse != 'druida') {
           final idRaca = personagem.raca != null
               ? _normalizarId(personagem.raca!.id)
               : null;
@@ -208,6 +211,12 @@ class ValidadorDivindade {
     if (s == 'golens') return 'golem';
     if (s == 'inventores') return 'inventor';
     if (s == 'cacadores') return 'cacador';
+    if (s == 'duyshidakk') return 'goblin';
+    if (s == 'sereia' || s == 'sereias' || s == 'tritao' || s == 'tritoes') {
+      return 'sereia-tritao';
+    }
+    if (s == 'suraggel-aggelus') return 'aggelus';
+    if (s == 'suraggel-sulfure') return 'sulfure';
 
     if (s != 'aggelus' && s.endsWith('s')) {
       s = s.substring(0, s.length - 1);

@@ -87,6 +87,11 @@ class Personagem {
   final List<String> periciasDeformidadeLefou;
   final Poder? poderTormentaDeformidade;
 
+  // Escolhas estruturadas de Hooks (Versátil, Memória Póstuma, Propósito de Criação, Tatuagem Mística, etc.)
+  final Map<String, dynamic> escolhasHooks;
+  // Toggles de combate ativos na ficha/arena (ex.: ataque_poderoso, combate_defensivo, furia)
+  final Set<String> togglesCombateAtivos;
+
   Poder? get poderConcedido =>
       poderesConcedidos.isNotEmpty ? poderesConcedidos.first : null;
 
@@ -167,6 +172,8 @@ class Personagem {
     this.outrosBonusCDMagia = 0,
     this.periciasDeformidadeLefou = const [],
     this.poderTormentaDeformidade,
+    this.escolhasHooks = const {},
+    this.togglesCombateAtivos = const {},
     // Campos de personalização (com fallback para id se vier nulo)
     String? id,
     this.idade = 20,
@@ -340,6 +347,8 @@ class Personagem {
     int? experienciaAtual,
     bool? permissaoMestreSubirNivel,
     bool? modoTabletopAtivo,
+    Map<String, dynamic>? escolhasHooks,
+    Set<String>? togglesCombateAtivos,
   }) {
     return Personagem(
       id: id ?? this.id,
@@ -409,6 +418,8 @@ class Personagem {
       poderTormentaDeformidade: anularPoderTormentaDeformidade
           ? null
           : (poderTormentaDeformidade ?? this.poderTormentaDeformidade),
+      escolhasHooks: escolhasHooks ?? this.escolhasHooks,
+      togglesCombateAtivos: togglesCombateAtivos ?? this.togglesCombateAtivos,
       idade: idade ?? this.idade,
       alinhamento: alinhamento ?? this.alinhamento,
       descricaoAparencia: descricaoAparencia ?? this.descricaoAparencia,
@@ -527,11 +538,9 @@ class Personagem {
     return copyWith(punicaoDivinaAtiva: false);
   }
 
-  /// Recuperação padrão de descanso (Nível + CON em PV, mínimo 1)
-  int get curaDescansoNormalPV => max(
-    1,
-    (nivelPersonagem > 0 ? nivelPersonagem : 1) + getValorFinal('CON'),
-  );
+  /// Recuperação padrão de descanso no T20 JdA (Nível em PV, mínimo 1)
+  int get curaDescansoNormalPV =>
+      max(1, nivelPersonagem > 0 ? nivelPersonagem : 1);
 
   /// Recuperação padrão de descanso (Nível em PM, mínimo 1)
   int get curaDescansoNormalPM =>
@@ -879,16 +888,30 @@ class Personagem {
       final sigla = _obterAtributoChaveConjuracao(c);
       if (sigla != null) return sigla;
     }
-    if (raca?.id.toLowerCase() == 'qareen') return 'CAR';
+    final rId = raca?.id.toLowerCase();
+    if (rId == 'qareen' ||
+        rId == 'aggelus' ||
+        rId == 'suraggel_aggelus' ||
+        rId == 'silfide' ||
+        rId == 'sereia_tritao') {
+      return 'CAR';
+    }
+    if (rId == 'dahllan') return 'SAB';
+    if (rId == 'sulfure' || rId == 'suraggel_sulfure') return 'INT';
     if (magiasConhecidas.isNotEmpty) return 'INT';
     return null;
   }
 
-  /// Sugestão de deslocamento base terrestre oriunda da raça (Elfo: 12m; Anão/Golem/Hynne: 6m; Padrão: 9m)
+  /// Sugestão de deslocamento base terrestre oriunda da raça (Elfo: 12m; Anão/Golem/Hynne/Sílfide: 6m; Padrão: 9m)
   double get deslocamentoRacialSugeridoMetros {
     final rId = raca?.id.toLowerCase() ?? '';
     if (rId == 'elfo') return 12.0;
-    if (rId == 'anao' || rId == 'anão' || rId == 'golem' || rId == 'hynne') {
+    if (rId == 'anao' ||
+        rId == 'anão' ||
+        rId == 'golem' ||
+        rId == 'hynne' ||
+        rId == 'silfide' ||
+        rId == 'sílfide') {
       return 6.0;
     }
     return 9.0;
@@ -907,11 +930,25 @@ class Personagem {
     return !imuneReducao && (usaArmaduraPesada || estaSobrecarregado);
   }
 
-  /// Deslocamento efetivo em metros (Anão e Golem nunca têm deslocamento reduzido por carga ou armadura)
+  /// Indica se a condição "Caído" está ativa nos efeitos temporários
+  bool get estaCaido => efeitosTemporarios.any(
+    (e) =>
+        e.ativo &&
+        (e.id == 'cond_caido' ||
+            e.nome.trim().toLowerCase() == 'caído' ||
+            e.nome.trim().toLowerCase() == 'caido'),
+  );
+
+  /// Modificadores condicionais de Defesa ativos (ex.: Caído: -5 CaC / +5 Distância)
+  String? get detalheDefesaCondicional =>
+      estaCaido ? '${defesaFinal - 5} CaC • ${defesaFinal + 5} Dist' : null;
+
+  /// Deslocamento efetivo em metros (Caído reduz para 1,5m; Anão/Golem imunes a carga/armadura)
   late final double deslocamentoEfetivoMetros =
       _calcularDeslocamentoEfetivoMetros();
 
   double _calcularDeslocamentoEfetivoMetros() {
+    if (estaCaido) return 1.5;
     double desc = deslocamentoBaseMetros;
     if (sofreReducaoDeslocamentoArmaduraOuCarga) {
       desc = (desc - 3.0).clamp(1.5, 99.0);
@@ -958,11 +995,29 @@ class Personagem {
       if (keyUpper == 'FORTITUDE') return 2;
     } else if (rId == 'hynne') {
       if (keyUpper == 'ENGANACAO') return 2;
-    } else if (rId == 'suraggel_aggelus') {
+    } else if (rId == 'aggelus' || rId == 'suraggel_aggelus') {
       if (keyUpper == 'DIPLOMACIA' || keyUpper == 'INTUICAO') return 2;
-    } else if (rId == 'suraggel_sulfure') {
+    } else if (rId == 'sulfure' || rId == 'suraggel_sulfure') {
       if (keyUpper == 'ENGANACAO' || keyUpper == 'FURTIVIDADE') return 2;
+    } else if (rId == 'trog') {
+      if (keyUpper == 'FURTIVIDADE' && armaduraEquipada == null) return 5;
+    } else if (rId == 'kliren') {
+      final oficioEscolhido =
+          (escolhasHooks['kliren_vanguardista_oficio']?.toString() ?? 'OFICIO')
+              .trim()
+              .toUpperCase();
+      if (keyUpper == oficioEscolhido) return 2;
     }
+    return 0;
+  }
+
+  /// Bônus de tamanho em Furtividade segundo T20 JdA p. 106 (Pequeno +2, Minúsculo +5, Grande -2)
+  int bonusTamanhoPericia(String periciaKey) {
+    if (periciaKey.trim().toUpperCase() != 'FURTIVIDADE') return 0;
+    final tam = tamanho.trim().toLowerCase();
+    if (tam == 'minúsculo' || tam == 'minusculo') return 5;
+    if (tam == 'pequeno') return 2;
+    if (tam == 'grande') return -2;
     return 0;
   }
 
@@ -1028,6 +1083,10 @@ class Personagem {
     int total =
         (armaduraEquipada?.penalidadeArmaduraEfetiva.abs() ?? 0) +
         (escudoEquipado?.penalidadeArmaduraEfetiva.abs() ?? 0);
+    // Golem (Chassi): penalidade de armadura nativa de -2
+    if (ehGolem) {
+      total += 2;
+    }
     if (estaSobrecarregado) {
       total += 2; // T20: sobrecarga adiciona -2 de penalidade de armadura
     }
@@ -1104,17 +1163,41 @@ class Personagem {
       (usaProtecaoSemProficiencia &&
           (pericia.atributoChave == 'FOR' || pericia.atributoChave == 'DES'));
 
+  /// Resolve o atributo-chave efetivo da perícia considerando substituições oficiais de T20:
+  /// - Hynne (Pequeno e Rechonchudo): DES em Atletismo (em vez de FOR)
+  /// - Compreender os Ermos (Allihanna): SAB em Adestramento (em vez de CAR)
+  /// - Fé Guerreira (Arsenal): SAB em Guerra (em vez de INT)
+  String atributoChaveEfetivoPericia(Pericia pericia) {
+    final keyUpper = pericia.key.toUpperCase();
+    final baseSigla = pericia.atributoChave;
+    final baseVal = getValorFinal(baseSigla);
+
+    if (keyUpper == 'ATLETISMO' && raca?.id.toLowerCase() == 'hynne') {
+      if (getValorFinal('DES') > baseVal) return 'DES';
+    }
+    if (keyUpper == 'ADESTRAMENTO' &&
+        chavesPoderesAtivos.contains('compreender_os_ermos')) {
+      if (getValorFinal('SAB') > baseVal) return 'SAB';
+    }
+    if (keyUpper == 'GUERRA' && chavesPoderesAtivos.contains('fe_guerreira')) {
+      if (getValorFinal('SAB') > baseVal) return 'SAB';
+    }
+    return baseSigla;
+  }
+
   // Cálculo final da perícia
   int getValorPericia(String periciaKey, {int? penalidadeArmaduraCustom}) {
     final pericia = BancoDePericias.getByKey(periciaKey);
     final penalidade = penalidadeArmaduraCustom ?? penalidadeArmaduraTotal;
     final penalidadeAplicada = periciaSofrePenalidade(pericia) ? penalidade : 0;
+    final attrEfetivo = atributoChaveEfetivoPericia(pericia);
 
     return (nivelPersonagem / 2).floor() +
-        getValorFinal(pericia.atributoChave) +
+        getValorFinal(attrEfetivo) +
         (ehPericiaTreinada(periciaKey) ? bonusTreinamento : 0) +
         obterOutrosBonusPericia(periciaKey) +
         bonusRacialPericia(periciaKey) +
+        bonusTamanhoPericia(periciaKey) +
         bonusDeclarativoPericia(periciaKey) +
         bonusEfeitosPericias -
         penalidadeAplicada;
@@ -1154,6 +1237,12 @@ class Personagem {
   bool get ehArcanista => classes.any(
     (c) => c.classeDefinicao.idClasse.toLowerCase() == 'arcanista',
   );
+
+  bool get ehGolem => raca?.id.toLowerCase() == 'golem';
+
+  bool get temProficienciaArmasDeFogo =>
+      raca?.id.toLowerCase() == 'kliren' ||
+      _temProficienciaExtraTexto('fogo');
 
   // --- PATRIMÔNIO EM TIBARES ---
   /// Equivalente total em T$ considerando TC (0,1 T$), T$ (1 T$) e TO (10 T$)

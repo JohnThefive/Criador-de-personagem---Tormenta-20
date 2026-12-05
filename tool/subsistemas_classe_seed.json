@@ -1,0 +1,732 @@
+{
+  "efeitos_golpe_pessoal": [
+    {
+      "key": "AMPLO",
+      "nome": "Amplo",
+      "modificadorPm": 3,
+      "tipo": "vantagem",
+      "cumulativo": false,
+      "descricao": "Atinge todas as criaturas em alcance curto com um único teste de ataque contra a Defesa de cada uma."
+    },
+    {
+      "key": "ATORDOANTE",
+      "nome": "Atordoante",
+      "modificadorPm": 2,
+      "tipo": "vantagem",
+      "cumulativo": false,
+      "descricao": "Criatura que sofre dano fica atordoada por 1 rodada (1/cena; Fortitude CD For anula)."
+    },
+    {
+      "key": "BRUTAL",
+      "nome": "Brutal",
+      "modificadorPm": 1,
+      "tipo": "vantagem",
+      "cumulativo": false,
+      "descricao": "Fornece um dado extra de dano do mesmo tipo da arma."
+    },
+    {
+      "key": "CONJURADOR",
+      "nome": "Conjurador",
+      "modificadorPm": 1,
+      "custoVariavel": "custo_da_magia",
+      "tipo": "vantagem",
+      "cumulativo": false,
+      "descricao": "Lança uma magia de 1º ou 2º círculo como ação livre ao acertar, centrada no alvo ou ponto de impacto."
+    },
+    {
+      "key": "DESTRUIDOR",
+      "nome": "Destruidor",
+      "modificadorPm": 2,
+      "tipo": "vantagem",
+      "cumulativo": false,
+      "descricao": "Aumenta o multiplicador de crítico em +1."
+    },
+    {
+      "key": "DISTANTE",
+      "nome": "Distante",
+      "modificadorPm": 1,
+      "tipo": "vantagem",
+      "cumulativo": false,
+      "descricao": "Aumenta o alcance em um passo (corpo a corpo para curto, curto para médio, médio para longo)."
+    },
+    {
+      "key": "ELEMENTAL",
+      "nome": "Elemental",
+      "modificadorPm": 2,
+      "tipo": "vantagem",
+      "cumulativo": true,
+      "opcoes": [
+        "ácido",
+        "eletricidade",
+        "fogo",
+        "frio"
+      ],
+      "descricao": "Causa +2d6 de dano de ácido, eletricidade, fogo ou frio. Pode ser escolhido várias vezes por +2 PM a cada +2d6."
+    },
+    {
+      "key": "IMPACTANTE",
+      "nome": "Impactante",
+      "modificadorPm": 1,
+      "tipo": "vantagem",
+      "cumulativo": false,
+      "descricao": "Empurra o alvo 1,5m para cada 10 pontos de dano causados (arredondado para baixo)."
+    },
+    {
+      "key": "LETAL",
+      "nome": "Letal",
+      "modificadorPm": 2,
+      "tipo": "vantagem",
+      "cumulativo": true,
+      "limiteEscolhas": 2,
+      "descricao": "Aumenta a margem de ameaça em +2. Pode ser escolhido duas vezes para +5 na margem de ameaça."
+    },
+    {
+      "key": "PENETRANTE",
+      "nome": "Penetrante",
+      "modificadorPm": 1,
+      "tipo": "vantagem",
+      "cumulativo": false,
+      "descricao": "Ignora 10 pontos de Redução de Dano (RD) do alvo."
+    },
+    {
+      "key": "PRECISO",
+      "nome": "Preciso",
+      "modificadorPm": 1,
+      "tipo": "vantagem",
+      "cumulativo": false,
+      "descricao": "Rola dois dados no teste de ataque e escolhe o melhor resultado."
+    },
+    {
+      "key": "QUALQUER_ARMA",
+      "nome": "Qualquer Arma",
+      "modificadorPm": 1,
+      "tipo": "vantagem",
+      "cumulativo": false,
+      "descricao": "Permite disparar o Golpe Pessoal com qualquer arma, ignorando a restrição de arma única."
+    },
+    {
+      "key": "RICOCHETEANTE",
+      "nome": "Ricocheteante",
+      "modificadorPm": 1,
+      "tipo": "vantagem",
+      "cumulativo": false,
+      "restricao": "arma_arremesso",
+      "descricao": "A arma retorna para a sua mão após o ataque. Exige arma de arremesso."
+    },
+    {
+      "key": "TELEGUIADO",
+      "nome": "Teleguiado",
+      "modificadorPm": 1,
+      "tipo": "vantagem",
+      "cumulativo": false,
+      "descricao": "Ignora penalidades por camuflagem ou cobertura leves."
+    },
+    {
+      "key": "LENTO",
+      "nome": "Lento",
+      "modificadorPm": -2,
+      "tipo": "desvantagem",
+      "cumulativo": false,
+      "descricao": "O ataque passa a exigir uma ação completa para ser executado."
+    },
+    {
+      "key": "PERTO_DA_MORTE",
+      "nome": "Perto da Morte",
+      "modificadorPm": -2,
+      "tipo": "desvantagem",
+      "cumulativo": false,
+      "descricao": "O ataque só pode ser ativado se você estiver com um quarto (25%) de seus PV ou menos."
+    },
+    {
+      "key": "SACRIFICIO",
+      "nome": "Sacrifício",
+      "modificadorPm": -2,
+      "tipo": "desvantagem",
+      "cumulativo": false,
+      "descricao": "Você perde 10 PV sempre que utilizar o Golpe Pessoal."
+    }
+  ],
+  "regras_engenhocas": {
+    "limiteEngenhocas": {
+      "atributoBase": "INT",
+      "modificadorPadrao": 0
+    },
+    "estatisticasItem": {
+      "tamanho": "Minúsculo",
+      "espacos": 1,
+      "defesa": 15,
+      "pv": "METADE_PV_FABRICANTE",
+      "rd": 5,
+      "modosUso": [
+        "empunhada",
+        "vestida"
+      ]
+    },
+    "progressaoCirculos": {
+      "1": {
+        "circuloMaximo": 1,
+        "custoPmBase": 1
+      },
+      "6": {
+        "circuloMaximo": 2,
+        "custoPmBase": 3
+      },
+      "10": {
+        "circuloMaximo": 3,
+        "custoPmBase": 6
+      },
+      "14": {
+        "circuloMaximo": 4,
+        "custoPmBase": 10
+      },
+      "18": {
+        "circuloMaximo": 5,
+        "custoPmBase": 15
+      }
+    },
+    "fabricacao": {
+      "pericia": "OFICIO_ENGENHOQUEIRO",
+      "tempo": "1 semana",
+      "formulaCustoT$": "100 * CUSTO_PM_MAGIA",
+      "formulaCd": "20 + CUSTO_PM_MAGIA"
+    },
+    "ativacao": {
+      "acao": "padrao_ou_execucao_magia",
+      "pericia": "OFICIO_ENGENHOQUEIRO",
+      "aplicaPenalidadeArmadura": true,
+      "atributoChave": "INT",
+      "formulaCdBase": "15 + CUSTO_PM_MAGIA",
+      "incrementoCdPorUsoNoDia": 5,
+      "aprimoramentos": {
+        "limitePm": "INT",
+        "incrementoCdPorPm": 1
+      },
+      "emCasoDeFalha": "enguica_ate_conserto_1_hora"
+    },
+    "propriedadesEspeciais": {
+      "eletromagneticoMundano": true,
+      "imuneADissipacao": true,
+      "funcionaEmAntimagia": true,
+      "ignoraTesteMisticismoArmadura": true,
+      "bloqueadoPorEfeitosAnticonjuracao": true
+    }
+  },
+  "formas_selvagens": [
+    {
+      "key": "FORMA_AGIL",
+      "nome": "Forma Ágil",
+      "descricaoGeral": "Foco em velocidade, margem de ameaça e múltiplos ataques.",
+      "niveis": {
+        "padrao": {
+          "custoPm": 3,
+          "nivelMinimo": 1,
+          "modificadores": {
+            "DES": 6
+          },
+          "deslocamento": "+0m",
+          "tamanho": "Médio",
+          "armasNaturais": [
+            {
+              "tipo": "duas_armas",
+              "dano": "1d6",
+              "critico": "19/x2"
+            }
+          ],
+          "penalidades": "–2 em todos os testes de ataque até a próxima rodada se atacar com ambas."
+        },
+        "aprimorada": {
+          "custoPm": 6,
+          "nivelMinimo": 6,
+          "modificadores": {
+            "DES": 10
+          },
+          "deslocamento": "+3m",
+          "tamanho": "Grande",
+          "modificadoresGerais": {
+            "FURTIVIDADE": -2,
+            "MANOBRA": 2
+          },
+          "armasNaturais": [
+            {
+              "tipo": "duas_armas",
+              "dano": "1d8",
+              "critico": "19/x2"
+            }
+          ],
+          "penalidades": "–2 em todos os testes de ataque até a próxima rodada se atacar com ambas."
+        },
+        "superior": {
+          "custoPm": 10,
+          "nivelMinimo": 12,
+          "modificadores": {
+            "DES": 20
+          },
+          "deslocamento": "+6m",
+          "tamanho": "Grande",
+          "modificadoresGerais": {
+            "FURTIVIDADE": -2,
+            "MANOBRA": 2
+          },
+          "armasNaturais": [
+            {
+              "tipo": "duas_armas",
+              "dano": "1d10",
+              "critico": "19/x2"
+            }
+          ],
+          "penalidades": "–2 em todos os testes de ataque até a próxima rodada se atacar com ambas."
+        }
+      }
+    },
+    {
+      "key": "FORMA_FEROZ",
+      "nome": "Forma Feroz",
+      "descricaoGeral": "Foco em dano bruto e poder de combate corpo a corpo.",
+      "niveis": {
+        "padrao": {
+          "custoPm": 3,
+          "nivelMinimo": 1,
+          "modificadores": {
+            "FOR": 6,
+            "DEFESA": 2
+          },
+          "tamanho": "Médio",
+          "armasNaturais": [
+            {
+              "tipo": "arma_natural",
+              "dano": "1d8",
+              "critico": "20/x2"
+            }
+          ]
+        },
+        "aprimorada": {
+          "custoPm": 6,
+          "nivelMinimo": 6,
+          "modificadores": {
+            "FOR": 10,
+            "DEFESA": 5
+          },
+          "tamanho": "Grande",
+          "modificadoresGerais": {
+            "FURTIVIDADE": -2,
+            "MANOBRA": 2
+          },
+          "armasNaturais": [
+            {
+              "tipo": "arma_natural",
+              "dano": "2d6",
+              "critico": "20/x2"
+            }
+          ]
+        },
+        "superior": {
+          "custoPm": 10,
+          "nivelMinimo": 12,
+          "modificadores": {
+            "FOR": 20,
+            "DEFESA": 10
+          },
+          "tamanho": "Enorme",
+          "modificadoresGerais": {
+            "FURTIVIDADE": -5,
+            "MANOBRA": 5
+          },
+          "armasNaturais": [
+            {
+              "tipo": "arma_natural",
+              "dano": "4d6",
+              "critico": "20/x2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "FORMA_RESISTENTE",
+      "nome": "Forma Resistente",
+      "descricaoGeral": "Foco em sobrevida, armadura e Redução de Dano.",
+      "niveis": {
+        "padrao": {
+          "custoPm": 3,
+          "nivelMinimo": 1,
+          "modificadores": {
+            "DEFESA": 5,
+            "RD": 5
+          },
+          "tamanho": "Médio",
+          "armasNaturais": [
+            {
+              "tipo": "arma_natural",
+              "dano": "1d6",
+              "critico": "20/x2"
+            }
+          ]
+        },
+        "aprimorada": {
+          "custoPm": 6,
+          "nivelMinimo": 6,
+          "modificadores": {
+            "FOR": 6,
+            "DEFESA": 10,
+            "RD": 10
+          },
+          "tamanho": "Grande",
+          "modificadoresGerais": {
+            "FURTIVIDADE": -2,
+            "MANOBRA": 2
+          },
+          "armasNaturais": [
+            {
+              "tipo": "arma_natural",
+              "dano": "1d8",
+              "critico": "20/x2"
+            }
+          ]
+        },
+        "superior": {
+          "custoPm": 10,
+          "nivelMinimo": 12,
+          "modificadores": {
+            "FOR": 10,
+            "DEFESA": 15,
+            "RD": 15
+          },
+          "tamanho": "Enorme",
+          "modificadoresGerais": {
+            "FURTIVIDADE": -5,
+            "MANOBRA": 5
+          },
+          "armasNaturais": [
+            {
+              "tipo": "arma_natural",
+              "dano": "2d6",
+              "critico": "20/x2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "FORMA_SORRATEIRA",
+      "nome": "Forma Sorrateira",
+      "descricaoGeral": "Foco em infiltração, furtividade e tamanhos reduzidos.",
+      "niveis": {
+        "padrao": {
+          "custoPm": 3,
+          "nivelMinimo": 1,
+          "modificadores": {
+            "DES": 6
+          },
+          "tamanho": "Pequeno",
+          "modificadoresGerais": {
+            "FURTIVIDADE": 2,
+            "MANOBRA": -2
+          },
+          "armasNaturais": [
+            {
+              "tipo": "arma_natural",
+              "dano": "1d4",
+              "critico": "20/x2"
+            }
+          ]
+        },
+        "aprimorada": {
+          "custoPm": 6,
+          "nivelMinimo": 6,
+          "modificadores": {
+            "DES": 10
+          },
+          "tamanho": "Minúsculo",
+          "modificadoresGerais": {
+            "FURTIVIDADE": 5,
+            "MANOBRA": -5
+          },
+          "armasNaturais": [
+            {
+              "tipo": "arma_natural",
+              "dano": "1d4",
+              "critico": "20/x2"
+            }
+          ]
+        },
+        "superior": {
+          "custoPm": 10,
+          "nivelMinimo": 12,
+          "modificadores": {
+            "DES": 20
+          },
+          "deslocamentoVoo": "18m",
+          "tamanho": "Minúsculo",
+          "modificadoresGerais": {
+            "FURTIVIDADE": 5,
+            "MANOBRA": -5
+          },
+          "armasNaturais": [
+            {
+              "tipo": "arma_natural",
+              "dano": "1d4",
+              "critico": "20/x2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "FORMA_VELOZ",
+      "nome": "Forma Veloz",
+      "descricaoGeral": "Foco em mobilidade extrema em terra, água ou ar.",
+      "niveis": {
+        "padrao": {
+          "custoPm": 3,
+          "nivelMinimo": 1,
+          "modificadores": {
+            "DES": 6
+          },
+          "opcoesDeslocamento": [
+            {
+              "tipo": "terrestre",
+              "valor": "15m"
+            },
+            {
+              "tipo": "escalada",
+              "valor": "9m"
+            },
+            {
+              "tipo": "natacao",
+              "valor": "9m"
+            }
+          ],
+          "armasNaturais": [
+            {
+              "tipo": "arma_natural",
+              "dano": "1d6",
+              "critico": "20/x2"
+            }
+          ]
+        },
+        "aprimorada": {
+          "custoPm": 6,
+          "nivelMinimo": 6,
+          "modificadores": {
+            "DES": 10
+          },
+          "opcoesDeslocamento": [
+            {
+              "tipo": "terrestre",
+              "valor": "18m"
+            },
+            {
+              "tipo": "escalada",
+              "valor": "12m"
+            },
+            {
+              "tipo": "natacao",
+              "valor": "12m"
+            }
+          ],
+          "armasNaturais": [
+            {
+              "tipo": "arma_natural",
+              "dano": "1d6",
+              "critico": "20/x2"
+            }
+          ]
+        },
+        "superior": {
+          "custoPm": 10,
+          "nivelMinimo": 12,
+          "modificadores": {
+            "DES": 20
+          },
+          "opcoesDeslocamento": [
+            {
+              "tipo": "natacao",
+              "valor": "18m"
+            },
+            {
+              "tipo": "voo",
+              "valor": "24m"
+            }
+          ],
+          "armasNaturais": [
+            {
+              "tipo": "arma_natural",
+              "dano": "1d6",
+              "critico": "20/x2"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "tipos_companheiro_animal": {
+    "progressaoNivelClasse": {
+      "iniciante": {
+        "nivelMinimo": 1
+      },
+      "veterano": {
+        "nivelMinimo": 6
+      },
+      "mestre": {
+        "nivelMinimo": 12
+      }
+    },
+    "tipos": [
+      {
+        "key": "AJUDANTE",
+        "nome": "Ajudante",
+        "descricao": "Animal ágil e esperto que auxilia em perícias.",
+        "exemplos": [
+          "Raposa",
+          "Corvo",
+          "Macaco",
+          "Serpente",
+          "Gato"
+        ],
+        "beneficiosPorTier": {
+          "iniciante": "+1 em três perícias (exceto ataque)",
+          "veterano": "+2 em três perícias (exceto ataque)",
+          "mestre": "+3 em três perícias (exceto ataque) e pode prestar ajuda como ação livre"
+        }
+      },
+      {
+        "key": "ASSASSINO",
+        "nome": "Assassino",
+        "descricao": "Predador treinado para abater alvos vulneráveis.",
+        "exemplos": [
+          "Onça",
+          "Lince"
+        ],
+        "beneficiosPorTier": {
+          "iniciante": "+1d6 no dano contra alvos desprevenidos ou flanqueados",
+          "veterano": "+2d6 no dano contra alvos desprevenidos ou flanqueados",
+          "mestre": "+3d6 no dano e aumenta margem de ameaça em +1 contra alvos nessas condições"
+        }
+      },
+      {
+        "key": "ATIRADOR",
+        "nome": "Atirador",
+        "descricao": "Ave ou criatura veloz que ataca alvos à distância.",
+        "exemplos": [
+          "Falcão",
+          "Águia"
+        ],
+        "beneficiosPorTier": {
+          "iniciante": "+1 em testes de ataque e rolagens de dano à distância",
+          "veterano": "+2 em testes de ataque e rolagens de dano à distância",
+          "mestre": "+2 em testes de ataque e dano à distância e alvos atingidos sofrem –2 na Defesa por uma rodada"
+        }
+      },
+      {
+        "key": "FORTAO",
+        "nome": "Fortão",
+        "descricao": "Fera encorpada que combate diretamente na linha de frente.",
+        "exemplos": [
+          "Lobo",
+          "Javali",
+          "Crocodilo"
+        ],
+        "beneficiosPorTier": {
+          "iniciante": "+1d8 no dano corpo a corpo",
+          "veterano": "+2d8 no dano corpo a corpo",
+          "mestre": "+3d8 no dano corpo a corpo e derruba alvos em acertos críticos"
+        }
+      },
+      {
+        "key": "GUARDIAO",
+        "nome": "Guardião",
+        "descricao": "Animal corpulento ou alerta que protege contra investidas.",
+        "exemplos": [
+          "Alce",
+          "Coruja",
+          "Urso",
+          "Tartaruga Gigante",
+          "Cão"
+        ],
+        "beneficiosPorTier": {
+          "iniciante": "+1 na Defesa",
+          "veterano": "+2 na Defesa e +2 em testes de resistência",
+          "mestre": "+3 na Defesa e concede camuflagem leve contra ataques à distância"
+        }
+      },
+      {
+        "key": "MONTARIA",
+        "nome": "Montaria",
+        "descricao": "Animal preparado para conduzir o druida velozmente no terreno.",
+        "exemplos": [
+          "Cavalo",
+          "Bisão",
+          "Cavalo-marinho gigante"
+        ],
+        "beneficiosPorTier": {
+          "iniciante": "Deslocamento torna-se 15m (ou +3m se já superior)",
+          "veterano": "Deslocamento torna-se 18m e pode realizar uma investida sem linha reta obrigatória",
+          "mestre": "Deslocamento torna-se 21m e concede uma ação de movimento extra por rodada"
+        }
+      },
+      {
+        "key": "PERSEGUIDOR",
+        "nome": "Perseguidor",
+        "descricao": "Animal farejador com sentidos apurados para caçadas.",
+        "exemplos": [
+          "Gambá",
+          "Sabujo"
+        ],
+        "beneficiosPorTier": {
+          "iniciante": "+2 em Percepção e Sobrevivência para rastrear; ignora camuflagem leve",
+          "veterano": "+4 em testes de rastreio e ignora totalmente camuflagem",
+          "mestre": "+5 em testes de rastreio e o druida não fica desprevenido contra emboscadas"
+        }
+      },
+      {
+        "key": "DESTRUIDOR",
+        "nome": "Destruidor",
+        "origem": "Companheiro Animal Mágico",
+        "descricao": "Canalizador de dano e destruição mágica.",
+        "beneficiosPorTier": {
+          "veterano": "+1d8 no dano de magias ofensivas",
+          "mestre": "+2d8 no dano de magias ofensivas e ignora 5 pontos de resistência elemental"
+        }
+      },
+      {
+        "key": "MEDICO",
+        "nome": "Médico",
+        "origem": "Companheiro Animal Mágico",
+        "descricao": "Canalizador de cura e restauração biológica.",
+        "beneficiosPorTier": {
+          "veterano": "+1 PV curado por dado de cura de magias",
+          "mestre": "+2 PV curados por dado de cura e pode remover uma condição com um toque"
+        }
+      }
+    ]
+  },
+  "regras_montaria_sagrada": {
+    "id": "montaria_sagrada",
+    "nome": "Montaria Sagrada",
+    "classeOrigem": "paladino",
+    "nivelDisponivel": 5,
+    "tipoParceiro": "MONTARIA",
+    "custoInvocacao": {
+      "acao": "MOVIMENTO",
+      "pm": 2,
+      "duracao": "FIM_DA_CENA"
+    },
+    "animaisPadrao": {
+      "MEDIO": "Cavalo de Guerra",
+      "PEQUENO": "Pônei"
+    },
+    "escalaParceiro": {
+      "5": "VETERANO",
+      "11": "MESTRE"
+    },
+    "propriedades": [
+      "Vinculo mental com o cavaleiro (dispensa testes de Adestramento).",
+      "Cumpre qualquer ordem incondicionalmente, mesmo arriscando a vida.",
+      "Se a montaria morrer, o paladino fica atordoado por 1 rodada.",
+      "Uma nova montaria pode ser invocada após um dia inteiro de prece e meditação."
+    ],
+    "varianteMundana": {
+      "descricao": "O animal e mundano em vez de invocado (sem custo de PM ou acao para invocar, mas restrito a terrenos e passagens acessiveis para o porte do animal)."
+    }
+  }
+}

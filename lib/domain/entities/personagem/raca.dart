@@ -22,6 +22,9 @@ class Raca {
   // Raças que possuem penalidades complexas
   final List<String> atributosBloqueados;
 
+  // Tamanho padrão da raça no T20 JdA ('Minúsculo', 'Pequeno', 'Médio')
+  final String tamanhoPadrao;
+
   const Raca({
     required this.id,
     required this.nome,
@@ -31,15 +34,29 @@ class Raca {
     this.habilidadesRaca = const {},
     this.ehFlexivel = false,
     this.atributosBloqueados = const [],
+    this.tamanhoPadrao = 'Médio',
   });
 
   /// Getter que resolve a chave de texto para o IconData vetorial correspondente
   IconData get iconeRaca => IconeRpgHelper.obterIcone(icone);
 
+  static String normalizarNome(String id, String nomeRaw) {
+    final lower = id.trim().toLowerCase();
+    final nomeLower = nomeRaw.trim().toLowerCase();
+    if (lower == 'aggelus' || nomeLower == 'aggelus') {
+      return 'Suraggel (Aggelus)';
+    }
+    if (lower == 'sulfure' || nomeLower == 'sulfure') {
+      return 'Suraggel (Sulfure)';
+    }
+    return nomeRaw;
+  }
+
   factory Raca.fromJson(Map<String, dynamic> json) {
+    final id = json['id'] as String? ?? '';
     return Raca(
-      id: json['id'] as String? ?? '',
-      nome: json['nome'] as String? ?? '',
+      id: id,
+      nome: normalizarNome(id, json['nome'] as String? ?? ''),
       descricaoRaca: json['descricaoRaca'] as String? ?? '',
       icone: json['icone'] as String? ?? 'player',
       modificadores:
@@ -58,6 +75,7 @@ class Raca {
               ?.map((e) => e.toString())
               .toList() ??
           [],
+      tamanhoPadrao: json['tamanhoPadrao'] as String? ?? 'Médio',
     );
   }
 
@@ -70,5 +88,6 @@ class Raca {
     'habilidadesRaca': habilidadesRaca,
     'ehFlexivel': ehFlexivel,
     'atributosBloqueados': atributosBloqueados,
+    'tamanhoPadrao': tamanhoPadrao,
   };
 }

@@ -4,6 +4,7 @@ import 'package:t20_creator/domain/entities/habilidades_complexas/linhagem_arcan
 import '../../../../domain/entities/personagem/classe.dart';
 import '../../../../domain/entities/personagem/proficiencias.dart';
 import '../../../../domain/services/data_services/call_classes.dart';
+import '../../../../domain/services/data_services/call_magias.dart';
 import '../../../../domain/services/data_services/call_poderes.dart';
 import '../../../../domain/services/powers_service/aprendizado_magia_service.dart';
 import '../../../controllers/ficha_controller/personagem_cubit.dart';
@@ -21,6 +22,26 @@ class PaginaSelecaoClasse extends StatefulWidget {
 }
 
 class _PaginaSelecaoClasseState extends State<PaginaSelecaoClasse> {
+  static String _atributoPrincipalClasse(Classe classe) {
+    return switch (classe.idClasse.toLowerCase()) {
+      'arcanista' => 'INT ou CAR',
+      'barbaro' || 'bárbaro' => 'FOR / CON',
+      'bardo' => 'CAR',
+      'bucaneiro' => 'DES / CAR',
+      'cacador' || 'caçador' => 'DES / SAB',
+      'cavaleiro' => 'FOR / CON',
+      'clerigo' || 'clérigo' => 'SAB',
+      'druida' => 'SAB',
+      'guerreiro' => 'FOR / DES',
+      'inventor' => 'INT',
+      'ladino' => 'DES / INT',
+      'lutador' => 'FOR / CON',
+      'nobre' => 'CAR',
+      'paladino' => 'FOR / CAR',
+      _ => 'FOR / DES',
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final classeSelecionada = widget.state.personagem.classes.isNotEmpty
@@ -49,22 +70,21 @@ class _PaginaSelecaoClasseState extends State<PaginaSelecaoClasse> {
           }) {
             return Column(
               children: [
-                Container(
-                  width: double.infinity,
-                  color: modoCompacto ? Colors.red[600] : Colors.transparent,
-                  padding: const EdgeInsets.all(10),
-                  child: Text(
-                    "Escolha Uma Classe",
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: modoCompacto ? 14 : 12,
+                if (!modoCompacto) ...[
+                  const Padding(
+                    padding: EdgeInsets.all(10),
+                    child: Text(
+                      "Classes",
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
+                      textAlign: TextAlign.center,
                     ),
-                    textAlign: TextAlign.center,
                   ),
-                ),
-                if (!modoCompacto)
                   const Divider(color: Colors.white54, height: 1),
+                ],
                 Expanded(
                   child: ListView.builder(
                     padding: appListPaddingWithBottomInset(
@@ -145,6 +165,15 @@ class _PaginaSelecaoClasseState extends State<PaginaSelecaoClasse> {
                                           style: TextStyle(
                                             fontSize: 12,
                                             color: Colors.grey[700],
+                                          ),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          "Atributo principal: ${_atributoPrincipalClasse(classe)}",
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.red[800],
                                           ),
                                         ),
                                       ],
@@ -431,7 +460,7 @@ class _PaginaSelecaoClasseState extends State<PaginaSelecaoClasse> {
                         _LinhagemCard(
                           nome: "Dracônica",
                           descricao:
-                              "Descende de dragões. Concede bônus de PV e poderes elementais.",
+                              "Descende de dragões. Soma Carisma nos PV iniciais, concede RD 5 elemental e +1 de dano por dado no elemento escolhido.",
                           isSelected:
                               widget
                                       .state
@@ -439,8 +468,35 @@ class _PaginaSelecaoClasseState extends State<PaginaSelecaoClasse> {
                                       .classes[0]
                                       .linhagemEscolhida
                                   is LinhagemDraconica,
-                          onTap: () => _mostrarModalDraconico(context),
+                          onTap: () {
+                            final atual = widget
+                                .state
+                                .personagem
+                                .classes[0]
+                                .linhagemEscolhida;
+                            final tipoAtual = atual is LinhagemDraconica
+                                ? atual.tipoDanoEscolhido
+                                : TipoDanoDraconico.fogo;
+                            context.read<PersonagemCubit>().selecionarLinhagem(
+                              LinhagemDraconica(tipoDanoEscolhido: tipoAtual),
+                            );
+                          },
                         ),
+                        if (widget
+                                .state
+                                .personagem
+                                .classes[0]
+                                .linhagemEscolhida
+                            is LinhagemDraconica)
+                          _buildSeletorElementoDraconico(
+                            context,
+                            widget
+                                    .state
+                                    .personagem
+                                    .classes[0]
+                                    .linhagemEscolhida
+                                as LinhagemDraconica,
+                          ),
                         _LinhagemCard(
                           nome: "Feérica",
                           descricao:
@@ -476,6 +532,35 @@ class _PaginaSelecaoClasseState extends State<PaginaSelecaoClasse> {
                               LinhagemRubra(),
                             );
                           },
+                        ),
+                        if (widget
+                                .state
+                                .personagem
+                                .classes[0]
+                                .linhagemEscolhida
+                            is LinhagemFeerica) ...[
+                          const SizedBox(height: 12),
+                          _buildSeletorMagiaLinhagemFeerica(context),
+                        ],
+                        if (widget
+                                .state
+                                .personagem
+                                .classes[0]
+                                .linhagemEscolhida
+                            is LinhagemRubra) ...[
+                          const SizedBox(height: 12),
+                          _buildSeletorPoderLinhagemRubra(context),
+                        ],
+                      ],
+
+                      if (classeSelecionada.idClasse.toLowerCase() == 'bardo' ||
+                          classeSelecionada.idClasse.toLowerCase() ==
+                              'druida') ...[
+                        const SizedBox(height: 16),
+                        const Divider(),
+                        _buildSeletorEscolasMagiaClasse(
+                          context,
+                          classeSelecionada.nome,
                         ),
                       ],
 
@@ -604,38 +689,403 @@ class _PaginaSelecaoClasseState extends State<PaginaSelecaoClasse> {
     );
   }
 
-  // Modal para seleção do tipo de dragão da linhagem dracônica
-  void _mostrarModalDraconico(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text("Tipo de Dragão"),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
+  Widget _buildSeletorMagiaLinhagemFeerica(BuildContext context) {
+    final cubit = context.read<PersonagemCubit>();
+    final escolhida =
+        widget.state.personagem.escolhasHooks['linhagem_feerica_magia']
+            ?.toString();
+    final opcoes = BancoDeMagias.todas
+        .where(
+          (m) =>
+              m.circulo == 1 &&
+              (m.escola.toLowerCase() == 'encantamento' ||
+                  m.escola.toLowerCase() == 'ilusao'),
+        )
+        .toList();
+
+    return Card(
+      color: Colors.purple.shade50,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: Colors.purple.shade200),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text("Escolha o tipo de dragão da sua ancestralidade:"),
-            const SizedBox(height: 12),
-            // Itera diretamente sobre o Enum que criamos
-            ...TipoDanoDraconico.values.map(
-              (tipo) => ListTile(
-                title: Text(
-                  tipo.name.toUpperCase(),
-                ), // Mostra ACIDO, FOGO, etc.
-                onTap: () {
-                  context.read<PersonagemCubit>().selecionarLinhagem(
-                    // Usa o nome correto do parâmetro e passa o valor do enum
-                    LinhagemDraconica(tipoDanoEscolhido: tipo),
-                  );
-                  Navigator.of(context).pop();
-                },
+            Text(
+              'Linhagem Feérica — +1 Magia de Encantamento ou Ilusão (${escolhida != null ? "1/1" : "0/1"})',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: Colors.purple.shade900,
               ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Você também se torna automaticamente treinado em Enganação.',
+              style: TextStyle(fontSize: 11.5, color: Colors.black54),
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              initialValue: opcoes.any((m) => m.id == escolhida)
+                  ? escolhida
+                  : null,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                isDense: true,
+                hintText: 'Selecione 1 magia (arcana ou divina)',
+              ),
+              items: opcoes
+                  .map(
+                    (m) => DropdownMenuItem(
+                      value: m.id,
+                      child: Text('${m.nome} (${m.escola})'),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (val) {
+                cubit.atualizarEscolhaHook('linhagem_feerica_magia', val);
+                if (val != null) {
+                  final nomeMagia = BancoDeMagias.getById(val).nome;
+                  cubit.selecionarLinhagem(
+                    LinhagemFeerica(magiaBonusEncantamentoOuIlusao: nomeMagia),
+                  );
+                }
+              },
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text("Cancelar"),
+      ),
+    );
+  }
+
+  Widget _buildSeletorPoderLinhagemRubra(BuildContext context) {
+    final cubit = context.read<PersonagemCubit>();
+    final escolhido =
+        widget.state.personagem.escolhasHooks['linhagem_rubra_poder']
+            ?.toString();
+    final poderesTormenta = BancoDePoderesGerais.poderesTormenta;
+
+    return Card(
+      color: Colors.red.shade50,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: Colors.red.shade300),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Linhagem Rubra — 1 Poder da Tormenta (${escolhido != null ? "1/1" : "0/1"})',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: Colors.red.shade900,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: poderesTormenta.map((pod) {
+                final sel = escolhido == pod.key;
+                return ChoiceChip(
+                  label: Text(pod.nome, style: const TextStyle(fontSize: 12)),
+                  selected: sel,
+                  selectedColor: Colors.red.shade100,
+                  onSelected: (_) => cubit.atualizarEscolhaHook(
+                    'linhagem_rubra_poder',
+                    sel ? null : pod.key,
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSeletorEscolasMagiaClasse(
+    BuildContext context,
+    String nomeClasse,
+  ) {
+    const escolas = [
+      (
+        id: 'abjuracao',
+        nome: 'Abjuração',
+        desc:
+            'Proteção, barreiras mágicas, anulação de magias e expulsão de criaturas invocadas.',
+      ),
+      (
+        id: 'adivinhacao',
+        nome: 'Adivinhação',
+        desc: 'Detecção, sentidos místicos e visões do passado ou futuro.',
+      ),
+      (
+        id: 'convocacao',
+        nome: 'Convocação',
+        desc: 'Transporta matéria e invoca aliados ou obstáculos pelo Éter.',
+      ),
+      (
+        id: 'encantamento',
+        nome: 'Encantamento',
+        desc: 'Afeta a mente para inspirar aliados ou controlar inimigos.',
+      ),
+      (
+        id: 'evocacao',
+        nome: 'Evocação',
+        desc: 'Manipula energia pura (fogo, frio, eletricidade, luz, cura e dano).',
+      ),
+      (
+        id: 'ilusao',
+        nome: 'Ilusão',
+        desc: 'Engana os sentidos com disfarces, cópias e efeitos mentais.',
+      ),
+      (
+        id: 'necromancia',
+        nome: 'Necromancia',
+        desc: 'Energia negativa, escuridão, drenagem vital e mortos-vivos.',
+      ),
+      (
+        id: 'transmutacao',
+        nome: 'Transmutação',
+        desc: 'Altera propriedades físicas, melhora atributos, armas e formas.',
+      ),
+    ];
+
+    final ehBardo = nomeClasse.toLowerCase().contains('bardo');
+    final sugeridasIds = ehBardo
+        ? const ['evocacao', 'adivinhacao', 'abjuracao', 'ilusao']
+        : const ['evocacao', 'adivinhacao', 'abjuracao', 'transmutacao'];
+
+    final cubit = context.read<PersonagemCubit>();
+    final atuais = List<String>.from(widget.state.escolasMagiaEscolhidas);
+
+    return Card(
+      color: Colors.deepPurple.shade50,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: Colors.deepPurple.shade200),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Escolas de Magia — $nomeClasse (${atuais.length}/3)',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.deepPurple.shade900,
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  key: const Key('btn_escolas_sugeridas'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    foregroundColor: Colors.green.shade800,
+                  ),
+                  onPressed: () {
+                    cubit.atualizarEscolhaHook(
+                      'escolas_magia_classe',
+                      sugeridasIds.take(3).toList(),
+                    );
+                  },
+                  icon: const Icon(Icons.thumb_up_outlined, size: 15),
+                  label: const Text(
+                    'Sugeridas',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+            const Text(
+              'Escolha 3 escolas de magia que você poderá lançar (marcadas com "Sugerida" são ótimas para iniciantes):',
+              style: TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+            const SizedBox(height: 8),
+            ...escolas.map((e) {
+              final sel = atuais.contains(e.id);
+              final sugerida = sugeridasIds.contains(e.id);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Material(
+                  color: sel ? Colors.deepPurple.shade100 : Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () {
+                      if (sel) {
+                        atuais.remove(e.id);
+                      } else if (atuais.length < 3) {
+                        atuais.add(e.id);
+                      }
+                      cubit.atualizarEscolhaHook('escolas_magia_classe', atuais);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: sel
+                              ? Colors.deepPurple.shade700
+                              : Colors.deepPurple.shade100,
+                          width: sel ? 1.5 : 1,
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            sel
+                                ? Icons.check_circle_rounded
+                                : Icons.radio_button_unchecked_rounded,
+                            size: 18,
+                            color: sel
+                                ? Colors.deepPurple.shade800
+                                : Colors.grey.shade500,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 6,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      e.nome,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: sel
+                                            ? Colors.deepPurple.shade900
+                                            : Colors.black87,
+                                      ),
+                                    ),
+                                    if (sugerida)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 1.5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.green.shade50,
+                                          borderRadius: BorderRadius.circular(6),
+                                          border: Border.all(
+                                            color: Colors.green.shade300,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'Sugerida',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                            color: Colors.green.shade800,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  e.desc,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: Colors.grey.shade700,
+                                    height: 1.25,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSeletorElementoDraconico(
+    BuildContext context,
+    LinhagemDraconica atual,
+  ) {
+    String rotulo(TipoDanoDraconico t) => switch (t) {
+      TipoDanoDraconico.acido => 'Ácido',
+      TipoDanoDraconico.eletricidade => 'Eletricidade',
+      TipoDanoDraconico.fogo => 'Fogo',
+      TipoDanoDraconico.frio => 'Frio',
+    };
+
+    return Container(
+      key: const Key('seletor_inline_dragao'),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.orange.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.orange.shade300),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Elemento da Ancestralidade Dracônica',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 13,
+              color: Colors.orange.shade900,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'O elemento escolhido concede RD 5 contra esse dano e +1 de dano por dado em todas as suas magias desse tipo (além de somar Carisma nos PV iniciais).',
+            style: TextStyle(
+              fontSize: 11.5,
+              color: Colors.brown.shade800,
+              height: 1.3,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: TipoDanoDraconico.values.map((tipo) {
+              final sel = atual.tipoDanoEscolhido == tipo;
+              return ChoiceChip(
+                selected: sel,
+                selectedColor: Colors.orange.shade200,
+                label: Text(
+                  rotulo(tipo),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: sel ? Colors.orange.shade900 : Colors.black87,
+                  ),
+                ),
+                onSelected: (_) {
+                  context.read<PersonagemCubit>().selecionarLinhagem(
+                    LinhagemDraconica(tipoDanoEscolhido: tipo),
+                  );
+                },
+              );
+            }).toList(),
           ),
         ],
       ),

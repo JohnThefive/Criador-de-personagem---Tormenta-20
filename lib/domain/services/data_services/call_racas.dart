@@ -1,7 +1,7 @@
 import 'dart:collection';
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import '../../../core/database/compendium_database.dart';
+import '../../../core/database/json_parse_helpers.dart';
 import '../../entities/personagem/raca.dart';
 
 class BancoDeRacas {
@@ -9,54 +9,154 @@ class BancoDeRacas {
   static final Map<String, Raca> _indexPorId = {};
   static final Map<String, Raca> _indexPorNome = {};
 
+  static const Map<String, String> _attrMap = {
+    'forca': 'FOR',
+    'for': 'FOR',
+    'destreza': 'DES',
+    'des': 'DES',
+    'constituicao': 'CON',
+    'con': 'CON',
+    'inteligencia': 'INT',
+    'int': 'INT',
+    'sabedoria': 'SAB',
+    'sab': 'SAB',
+    'carisma': 'CAR',
+    'car': 'CAR',
+  };
+
+  static const Map<String, String> _iconesPorRaca = {
+    'humano': 'racas/humano',
+    'anao': 'racas/anao',
+    'dahllan': 'racas/dahllan',
+    'elfo': 'racas/elfo',
+    'goblin': 'racas/goblin',
+    'lefou': 'racas/lefou',
+    'minotauro': 'racas/minotauro',
+    'qareen': 'racas/qareen',
+    'golem': 'racas/golem',
+    'hynne': 'racas/hynne',
+    'kliren': 'racas/kliren',
+    'medusa': 'racas/medusa',
+    'osteon': 'racas/osteon',
+    'sereia_tritao': 'racas/sereia_tritao',
+    'silfide': 'racas/silfide',
+    'aggelus': 'racas/suraggel_aggelus',
+    'sulfure': 'racas/suraggel_sulfure',
+    'trog': 'racas/trog',
+  };
+
+  static const Set<String> _racasFlexiveis = {
+    'humano',
+    'lefou',
+    'osteon',
+    'sereia_tritao',
+  };
+
+  static const Map<String, List<String>> _atributosBloqueadosPorRaca = {
+    'lefou': ['CAR'],
+    'osteon': ['CON'],
+  };
+
   static void _reconstruirIndex() {
     _indexPorId.clear();
     _indexPorNome.clear();
     for (final r in _dados) {
-      _indexPorId[r.id.trim().toLowerCase()] = r;
+      final idLower = r.id.trim().toLowerCase();
+      _indexPorId[idLower] = r;
       _indexPorNome[r.nome.trim().toLowerCase()] = r;
+      if (idLower == 'aggelus') _indexPorId['suraggel_aggelus'] = r;
+      if (idLower == 'sulfure') _indexPorId['suraggel_sulfure'] = r;
     }
   }
 
-  /// Carrega o catálogo de raças a partir do arquivo JSON nos assets
+  /// Carrega o catálogo de raças a partir da tabela `racas` + `poderes` do SQLite.
   static Future<void> carregar() async {
     try {
-      final raw = await rootBundle.loadString(
-        'assets/data/banco_racas.json',
-        cache: false,
+      final rows = await CompendiumDatabase.queryByBooks(
+        'racas',
+        orderBy: 'name ASC',
       );
-      final List<dynamic> jsonList = jsonDecode(raw);
+      final poderRows = await CompendiumDatabase.queryByBooks(
+        'poderes',
+        extraWhere: "type = 'habilidade_de_raca'",
+      );
 
-      _dados = jsonList
-          .map((item) => Raca.fromJson(item as Map<String, dynamic>))
-          .toList();
+      final habsPorId = <String, ({String nome, String desc})>{};
+      for (final p in poderRows) {
+        final pid = (p['id'] ?? '').toString().trim().toLowerCase();
+        if (pid.isEmpty) continue;
+        habsPorId[pid] = (
+          nome: (p['name'] ?? pid).toString(),
+          desc: (p['description'] ?? '').toString(),
+        );
+      }
+
+      _dados = rows.map((row) {
+        final id = (row['id'] ?? '').toString().trim().toLowerCase();
+        final rawBonuses = JsonParseHelpers.decodeIntMap(
+          row['attribute_bonuses'],
+        );
+        final mods = <String, int>{};
+        rawBonuses.forEach((k, v) {
+          final sigla = _attrMap[k.trim().toLowerCase()];
+          if (sigla != null) mods[sigla] = v;
+        });
+
+        final habIds = JsonParseHelpers.decodeStringList(
+          row['racial_abilities'],
+        );
+        final habsMap = <String, String>{};
+        for (final hid in habIds) {
+          final resolved = habsPorId[hid.trim().toLowerCase()];
+          if (resolved != null) {
+            habsMap[resolved.nome] = resolved.desc;
+          } else {
+            habsMap[hid] = '';
+          }
+        }
+
+        final ehFlexivel =
+            row['chosen_attribute_bonus'] != null ||
+            _racasFlexiveis.contains(id);
+
+        final sizeRaw = (row['size'] ?? 'médio').toString().trim().toLowerCase();
+        final tamanhoPadrao = switch (sizeRaw) {
+          'minúsculo' || 'minusculo' => 'Minúsculo',
+          'pequeno' => 'Pequeno',
+          'grande' => 'Grande',
+          _ => 'Médio',
+        };
+
+        return Raca(
+          id: id,
+          nome: Raca.normalizarNome(id, (row['name'] ?? id).toString()),
+          descricaoRaca: (row['description'] ?? '').toString(),
+          icone: _iconesPorRaca[id] ?? 'player',
+          modificadores: mods,
+          habilidadesRaca: habsMap,
+          ehFlexivel: ehFlexivel,
+          atributosBloqueados: _atributosBloqueadosPorRaca[id] ?? const [],
+          tamanhoPadrao: tamanhoPadrao,
+        );
+      }).toList();
+
       _reconstruirIndex();
     } catch (e, stack) {
-      debugPrint('Erro ao carregar banco_racas.json: $e\n$stack');
-      assert(false, 'Erro ao carregar banco_racas.json: $e');
+      debugPrint('Erro ao carregar racas do SQLite: $e\n$stack');
+      assert(false, 'Erro ao carregar racas do SQLite: $e');
     }
   }
 
-  /// Método para injetar dados durante a execução de testes automatizados
   @visibleForTesting
   static void carregarParaTestes(List<Raca> racas) {
     _dados = List.from(racas);
     _reconstruirIndex();
   }
 
-  /// Retorna todas as raças disponíveis (imutável, sem cópia)
   static List<Raca> get todas => UnmodifiableListView(_dados);
-
-  /// Retorna se os dados já foram carregados
   static bool get estaCarregado => _dados.isNotEmpty;
 
-  /// Busca uma raça pelo ID único em O(1) (ex: "anao", "humano", "lefou")
-  static Raca? getById(String id) {
-    return _indexPorId[id.trim().toLowerCase()];
-  }
-
-  /// Busca uma raça pelo nome em O(1) (ex: "Anão", "Humano", "Lefou")
-  static Raca? getByNome(String nome) {
-    return _indexPorNome[nome.trim().toLowerCase()];
-  }
+  static Raca? getById(String id) => _indexPorId[id.trim().toLowerCase()];
+  static Raca? getByNome(String nome) =>
+      _indexPorNome[nome.trim().toLowerCase()];
 }

@@ -490,6 +490,7 @@ class AtualizacaoPersonagemSessao extends Equatable {
   final int pmAtual;
   final int pmMax;
   final int defesa;
+  final double? deslocamentoMetros;
   final int? iniciativa;
   final List<String>? condicoes;
 
@@ -500,12 +501,17 @@ class AtualizacaoPersonagemSessao extends Equatable {
     required this.pmAtual,
     required this.pmMax,
     required this.defesa,
+    this.deslocamentoMetros,
     this.iniciativa,
     this.condicoes,
   });
 
   factory AtualizacaoPersonagemSessao.fromFichaState(FichaState state) {
     final p = state.personagem;
+    final condicoesAtivas = p.efeitosTemporarios
+        .where((e) => e.ativo)
+        .map((e) => e.nome)
+        .toList(growable: false);
     return AtualizacaoPersonagemSessao(
       characterId: p.id,
       pvAtual: p.pvAtual,
@@ -513,6 +519,8 @@ class AtualizacaoPersonagemSessao extends Equatable {
       pmAtual: p.pmAtual,
       pmMax: p.pmTotal,
       defesa: p.defesaFinal,
+      deslocamentoMetros: p.deslocamentoEfetivoMetros,
+      condicoes: condicoesAtivas,
     );
   }
 
@@ -523,6 +531,8 @@ class AtualizacaoPersonagemSessao extends Equatable {
         'pmAtual': pmAtual,
         'pmMax': pmMax,
         'defesa': defesa,
+        if (deslocamentoMetros != null)
+          'deslocamentoMetros': deslocamentoMetros,
         if (iniciativa != null) 'iniciativa': iniciativa,
         if (condicoes != null) 'condicoes': condicoes,
       };
@@ -535,6 +545,7 @@ class AtualizacaoPersonagemSessao extends Equatable {
       pmAtual: (json['pmAtual'] as num?)?.toInt() ?? 0,
       pmMax: (json['pmMax'] as num?)?.toInt() ?? 0,
       defesa: (json['defesa'] as num?)?.toInt() ?? 10,
+      deslocamentoMetros: (json['deslocamentoMetros'] as num?)?.toDouble(),
       iniciativa: (json['iniciativa'] as num?)?.toInt(),
       condicoes: (json['condicoes'] as List<dynamic>?)
           ?.map((e) => e.toString())
@@ -550,6 +561,7 @@ class AtualizacaoPersonagemSessao extends Equatable {
         pmAtual,
         pmMax,
         defesa,
+        deslocamentoMetros,
         iniciativa,
         condicoes,
       ];

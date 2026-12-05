@@ -11,6 +11,7 @@ import 'package:t20_creator/domain/entities/equipamento/protecao.dart';
 import 'package:t20_creator/domain/services/ficha_services/regras_carga_service.dart';
 import 'package:t20_creator/domain/services/ficha_services/personagem_storage_service.dart';
 import '../../../domain/repositories/i_personagem_repository.dart';
+import '../../../domain/entities/personagem/atributos.dart';
 import '../../../domain/entities/personagem/personagem.dart';
 import '../../../domain/services/ficha_services/regras_atributos.dart';
 import '../../../domain/entities/personagem/raca.dart';
@@ -18,6 +19,8 @@ import '../../../domain/entities/personagem/origem.dart';
 import '../../../domain/entities/personagem/poder.dart';
 import '../../../domain/entities/personagem/divindade.dart';
 import '../../../domain/validators/validador_divindade.dart';
+import '../../../domain/services/data_services/call_magias.dart';
+import '../../../domain/services/data_services/call_poderes.dart';
 import '../../../domain/services/powers_service/aprendizado_magia_service.dart';
 
 // Enum para saber qual método o usuário escolheu nesta etapa
@@ -99,19 +102,23 @@ class PersonagemState extends Equatable {
 
   int get metaBeneficiosOrigem {
     if (origemSelecionada == null) return 2;
+    final alvo = origemSelecionada!.qtdBeneficiosEscolha;
     final opcoesDisponiveis =
         origemSelecionada!.periciasOpcoes.length +
         origemSelecionada!.poderesGeraisOpcoes.length +
         (origemSelecionada!.poderUnico.key.isNotEmpty ? 1 : 0);
-    return opcoesDisponiveis < 2 ? opcoesDisponiveis : 2;
+    return opcoesDisponiveis < alvo ? opcoesDisponiveis : alvo;
   }
 
   int get totalBeneficiosOrigem =>
       periciasEscolhidasOrigem.length + poderesEscolhidosOrigem.length;
 
+  bool get ehGolem => personagem.raca?.id.toLowerCase() == 'golem';
+
   bool get concluiuOrigem =>
-      origemSelecionada != null &&
-      totalBeneficiosOrigem == metaBeneficiosOrigem;
+      ehGolem ||
+      (origemSelecionada != null &&
+          totalBeneficiosOrigem == metaBeneficiosOrigem);
 
   Set<String> get todasPericiasTreinadasAteOrigem {
     final fixas = personagem.classes.isNotEmpty
@@ -120,8 +127,23 @@ class PersonagemState extends Equatable {
     final exclusivas = personagem.classes.isNotEmpty
         ? personagem.classes[0].periciasExclusivasEscolhidas.values
         : const <String>[];
+    final hooks = personagem.escolhasHooks;
+    final periciasHooks = <String>[
+      for (final k in const [
+        'versatil_pericia_1',
+        'versatil_pericia_2',
+        'memoria_postuma_pericia',
+        'hibrido_pericia',
+      ])
+        if (hooks[k] is String && (hooks[k] as String).isNotEmpty)
+          (hooks[k] as String).trim().toUpperCase(),
+      if (personagem.classes.isNotEmpty &&
+          personagem.classes[0].linhagemEscolhida is LinhagemFeerica)
+        'ENGANACAO',
+    ];
     return {
       ...personagem.periciasTreinadas,
+      ...periciasHooks,
       ...selecoesPericiaClasse,
       ...selecoesPericiaInteligencia,
       ...fixas,
@@ -211,8 +233,7 @@ class PersonagemState extends Equatable {
     final armaduraAtual = armaduraInicial ?? personagem.armaduraEquipada;
     final escudoAtual = escudoInicial ?? personagem.escudoEquipado;
 
-    final modForca = personagem.getValorFinal('FOR');
-    final limite = RegrasCargaService.calcularLimiteCarga(modForca);
+    final limite = personagem.limiteCarga;
     final atual = RegrasCargaService.calcularEspacosOcupados(
       armas: armasAtuais,
       itensInventario: itensAtuais,
@@ -233,11 +254,184 @@ class PersonagemState extends Equatable {
     if (personagem.temProficienciaMarcial && armaMarcialInicial == null) {
       return false;
     }
-    // Arcanistas começam sem armadura por regra. Outras classes devem escolher 1 armadura.
-    if (!personagem.ehArcanista && armaduraInicial == null) {
+    // Arcanistas e Golens (Chassi) não vestem armadura inicial por regra. Outras classes escolhem 1 armadura.
+    if (!personagem.ehArcanista &&
+        !personagem.ehGolem &&
+        armaduraInicial == null) {
       return false;
     }
     return true;
+  }
+
+  bool _hookVazio(String chave) {
+    final v = personagem.escolhasHooks[chave];
+    return v is! String || v.trim().isEmpty;
+  }
+
+  bool get classeExigeEscolasMagia {
+    if (personagem.classes.isEmpty) return false;
+    final id = personagem.classes[0].classeDefinicao.idClasse.toLowerCase();
+    return id == 'bardo' || id == 'druida';
+  }
+
+  List<String> get escolasMagiaEscolhidas {
+    final raw = personagem.escolhasHooks['escolas_magia_classe'];
+    if (raw is List) return raw.map((e) => e.toString()).toList();
+    return const [];
+  }
+
+  /// Retorna a mensagem de pendência da [etapa] atual segundo as regras do T20 JdA,
+  /// ou `null` quando a etapa está completa e pronta para avançar.
+  String? validarEtapa(int etapa) {
+    switch (etapa) {
+      case 0:
+        final r = personagem.raca;
+        if (r == null) return 'Escolha uma raça para avançar.';
+        if (r.ehFlexivel && atributosVariaveisRaca.length < 3) {
+          return 'Escolha +1 em 3 atributos para ${r.nome} (${atributosVariaveisRaca.length}/3).';
+        }
+        final rid = r.id.toLowerCase();
+        switch (rid) {
+          case 'humano':
+            if (_hookVazio('versatil_pericia_1') ||
+                (_hookVazio('versatil_pericia_2') &&
+                    _hookVazio('versatil_poder'))) {
+              return 'Complete Versátil (Humano): 1 perícia + 2ª perícia ou 1 Poder Geral.';
+            }
+          case 'lefou':
+            final totalDef =
+                personagem.periciasDeformidadeLefou.length +
+                (personagem.poderTormentaDeformidade != null ? 1 : 0);
+            if (totalDef < 2) {
+              return 'Complete Deformidade (Lefou): escolha 2 perícias (+2) ou 1 perícia + 1 Poder da Tormenta ($totalDef/2).';
+            }
+          case 'osteon':
+            if (_hookVazio('memoria_postuma_pericia') &&
+                _hookVazio('memoria_postuma_poder') &&
+                _hookVazio('memoria_postuma_habilidade')) {
+              return 'Escolha o benefício de Memória Póstuma (Osteon): perícia, Poder Geral ou habilidade racial.';
+            }
+          case 'golem':
+            if (_hookVazio('golem_fonte_elemental') ||
+                _hookVazio('golem_proposito_poder')) {
+              return 'Complete Golem: escolha a Fonte Elemental e 1 Poder Geral (Propósito de Criação).';
+            }
+          case 'kliren':
+            if (_hookVazio('hibrido_pericia')) {
+              return 'Escolha 1 perícia treinada extra de Híbrido (Kliren).';
+            }
+          case 'qareen':
+            if (_hookVazio('qareen_elemento') ||
+                _hookVazio('qareen_tatuagem_magia')) {
+              return 'Complete Qareen: escolha o elemento (RD 10) e 1 magia de Tatuagem Mística.';
+            }
+          case 'silfide':
+            final mags = (personagem.escolhasHooks['silfide_magias'] as List?) ?? const [];
+            if (mags.length < 2) {
+              return 'Escolha 2 magias para Magia das Fadas (Sílfide) (${mags.length}/2).';
+            }
+          case 'sereia_tritao':
+            final mags = (personagem.escolhasHooks['sereia_magias'] as List?) ?? const [];
+            if (mags.length < 2) {
+              return 'Escolha 2 magias para Canção dos Mares (Sereia/Tritão) (${mags.length}/2).';
+            }
+        }
+        return null;
+      case 1:
+        if (personagem.classes.isEmpty) return 'Escolha uma classe para avançar.';
+        final c = personagem.classes[0];
+        if (c.classeDefinicao.caminhosNivel1.isNotEmpty) {
+          if (c.caminhoEscolhido == null) {
+            return 'Escolha o caminho de ${c.classeDefinicao.nome} antes de avançar.';
+          }
+          if (c.caminhoEscolhido!.nome == 'Feiticeiro') {
+            if (c.linhagemEscolhida == null) {
+              return 'Escolha a Linhagem Sobrenatural do Feiticeiro.';
+            }
+            if (c.linhagemEscolhida is LinhagemRubra &&
+                _hookVazio('linhagem_rubra_poder')) {
+              return 'Escolha 1 Poder da Tormenta para a Linhagem Rubra.';
+            }
+            if (c.linhagemEscolhida is LinhagemFeerica &&
+                _hookVazio('linhagem_feerica_magia')) {
+              return 'Escolha 1 magia de Encantamento ou Ilusão para a Linhagem Feérica.';
+            }
+          }
+        }
+        if (classeExigeEscolasMagia && escolasMagiaEscolhidas.length < 3) {
+          return 'Escolha 3 escolas de magia para ${c.classeDefinicao.nome} (${escolasMagiaEscolhidas.length}/3).';
+        }
+        return null;
+      case 2:
+        if (metodoAtributos == MetodoAtributos.compra) {
+          if (pontosRestantesCompra != 0) {
+            return 'Distribua todos os 10 pontos de atributos (restam $pontosRestantesCompra).';
+          }
+          return null;
+        }
+        if (metodoAtributos == MetodoAtributos.rolagem) {
+          if (alocacaoIndices.length < 6) {
+            return 'Aloque todos os 6 valores rolados nos atributos (${alocacaoIndices.length}/6).';
+          }
+          return null;
+        }
+        return 'Escolha o método de atributos (Compra de Pontos ou Rolagem).';
+      case 3:
+        if (ehGolem) return null;
+        if (origemSelecionada == null) return 'Escolha uma origem para avançar.';
+        if (!concluiuOrigem) {
+          return 'Escolha os benefícios da origem ($totalBeneficiosOrigem/$metaBeneficiosOrigem).';
+        }
+        return null;
+      case 4:
+        if (!etapaDivindadeConcluida) {
+          return 'Complete a etapa de Divindade e poderes concedidos.';
+        }
+        if (poderesConcedidosSelecionados.any(
+              (p) => p.key.toLowerCase() == 'conhecimento_enciclopedico',
+            ) &&
+            (_hookVazio('conhecimento_enciclopedico_1') ||
+                _hookVazio('conhecimento_enciclopedico_2'))) {
+          return 'Escolha as 2 perícias de Conhecimento Enciclopédico.';
+        }
+        if (poderesConcedidosSelecionados.any(
+              (p) => p.key.toLowerCase() == 'centelha_magica',
+            ) &&
+            _hookVazio('centelha_magica')) {
+          return 'Escolha 1 magia de 1º círculo para Centelha Mágica.';
+        }
+        return null;
+      case 5:
+        if (personagem.classes.isEmpty) return 'Escolha uma classe primeiro.';
+        final c = personagem.classes[0];
+        final def = c.classeDefinicao;
+        if (def.periciasEscolhaExclusiva.isNotEmpty &&
+            c.periciasExclusivasEscolhidas.length <
+                def.periciasEscolhaExclusiva.length) {
+          return 'Escolha a perícia obrigatória da classe (ex.: Luta ou Pontaria).';
+        }
+        if (selecoesPericiaClasse.length < def.qtdPericiasEscolha) {
+          return 'Escolha todas as perícias da classe (${selecoesPericiaClasse.length}/${def.qtdPericiasEscolha}).';
+        }
+        final modInt = personagem.getValorFinal('INT');
+        final limiteInt = modInt > 0 ? modInt : 0;
+        if (selecoesPericiaInteligencia.length != limiteInt) {
+          return 'Ajuste as perícias extras por Inteligência (${selecoesPericiaInteligencia.length}/$limiteInt).';
+        }
+        return null;
+      case 6:
+        if (!concluiuEquipamentoInicial) {
+          return 'Escolha suas armas e armadura iniciais antes de avançar.';
+        }
+        return null;
+      case 7:
+        if (!concluiuMagias) {
+          return 'Escolha todas as magias iniciais (${magiasSelecionadas.length}/${regrasConjuracao.qtdMagiasIniciais}).';
+        }
+        return null;
+      default:
+        return null;
+    }
   }
 
   // CopyWith para facilitar atualizações
@@ -364,12 +558,21 @@ class PersonagemCubit extends Cubit<PersonagemState> {
     ); // Zera tudo para o estado original
   }
 
+  static Map<String, Atributo> _atributosZerados() => {
+    'FOR': const Atributo(nome: 'Força', valor: 0),
+    'DES': const Atributo(nome: 'Destreza', valor: 0),
+    'CON': const Atributo(nome: 'Constituição', valor: 0),
+    'INT': const Atributo(nome: 'Inteligência', valor: 0),
+    'SAB': const Atributo(nome: 'Sabedoria', valor: 0),
+    'CAR': const Atributo(nome: 'Carisma', valor: 0),
+  };
+
   void escolherMetodoAtributos(MetodoAtributos metodo) {
-    // Ao escolher, resetamos os valores para garantir limpeza
+    // Reseta apenas os atributos base preservando Raça, Classe e escolhas anteriores
     emit(
       state.copyWith(
         metodoAtributos: metodo,
-        personagem: Personagem.inicial(), // Reseta atributos para 0
+        personagem: state.personagem.copyWith(atributos: _atributosZerados()),
         pontosRestantesCompra: 10,
         valoresRolados: [],
         alocacaoIndices: {},
@@ -377,29 +580,178 @@ class PersonagemCubit extends Cubit<PersonagemState> {
     );
   }
 
+  /// Atualiza uma escolha de hook racial/classe/divindade (ex.: Versátil, Memória Póstuma, Propósito de Criação).
+  void atualizarEscolhaHook(String chave, dynamic valor) {
+    final novosHooks = Map<String, dynamic>.from(state.personagem.escolhasHooks);
+    if (valor == null || (valor is String && valor.isEmpty)) {
+      novosHooks.remove(chave);
+    } else {
+      novosHooks[chave] = valor;
+    }
+    emit(
+      state.copyWith(
+        personagem: state.personagem.copyWith(escolhasHooks: novosHooks),
+      ),
+    );
+  }
+
+  /// Ordem canônica T20 JdA:
+  /// 0: Raça → 1: Classe → 2: Atributos → 3: Origem → 4: Divindade → 5: Perícias → 6: Equipamento → 7: Magias → 8: Finalização
   void avancarEtapa() {
-    if (state.etapaAtual == 3) {
-      consolidarPericias();
-    } else if (state.etapaAtual == 4) {
+    if (state.etapaAtual == 0) {
+      consolidarRaca();
+    } else if (state.etapaAtual == 1) {
+      consolidarClasse();
+    } else if (state.etapaAtual == 3) {
       consolidarOrigem();
-    } else if (state.etapaAtual == 5) {
+    } else if (state.etapaAtual == 4) {
       consolidarDivindade();
+    } else if (state.etapaAtual == 5) {
+      consolidarPericias();
     } else if (state.etapaAtual == 6) {
       consolidarEquipamentoInicial();
     } else if (state.etapaAtual == 7) {
       consolidarMagias();
     }
-    emit(state.copyWith(etapaAtual: state.etapaAtual + 1));
+    // Golem não possui Origem (etapa 3): pula direto da etapa 2 (Atributos) para a 4 (Divindade)
+    var proximaEtapa = state.etapaAtual + 1;
+    if (proximaEtapa == 3 && state.ehGolem) {
+      proximaEtapa = 4;
+    }
+    emit(state.copyWith(etapaAtual: proximaEtapa));
   }
 
   void voltarEtapa() {
-    // Se estiver na Raça (1) ou qualquer etapa posterior, volta uma etapa preservando o progresso
-    if (state.etapaAtual >= 1) {
-      emit(state.copyWith(etapaAtual: state.etapaAtual - 1));
-    }
-    // Se estiver nos Atributos (0) e quiser sair da seleção de método
-    else if (state.metodoAtributos != MetodoAtributos.nenhum) {
+    if (state.etapaAtual == 2 && state.metodoAtributos != MetodoAtributos.nenhum) {
       escolherMetodoAtributos(MetodoAtributos.nenhum);
+      return;
+    }
+    if (state.etapaAtual >= 1) {
+      var anterior = state.etapaAtual - 1;
+      if (anterior == 3 && state.ehGolem) {
+        anterior = 2;
+      }
+      emit(state.copyWith(etapaAtual: anterior));
+    }
+  }
+
+  /// Consolida poderes gerais, perícias e magias provenientes de habilidades raciais (Versátil, Memória Póstuma,
+  /// Propósito de Criação, Híbrido, Tatuagem Mística, Magia das Fadas, Canção dos Mares).
+  void consolidarRaca() {
+    final hooks = state.personagem.escolhasHooks;
+    final poderes = List<Poder>.from(state.personagem.poderesGerais);
+    final pericias = List<String>.from(state.personagem.periciasTreinadas);
+    final magias = List<String>.from(state.personagem.magiasConhecidas);
+
+    void addPoderPorId(dynamic rawId) {
+      if (rawId is! String || rawId.isEmpty) return;
+      final pod =
+          BancoDePoderesGerais.getByKey(rawId) ?? BancoDePoderes.getByKey(rawId);
+      if (pod != null &&
+          !poderes.any((p) => p.key.toLowerCase() == pod.key.toLowerCase())) {
+        poderes.add(pod);
+      }
+    }
+
+    void addPericia(dynamic rawKey) {
+      if (rawKey is! String || rawKey.isEmpty) return;
+      final k = rawKey.trim().toUpperCase();
+      if (!pericias.contains(k)) pericias.add(k);
+    }
+
+    void addMagia(dynamic rawId) {
+      if (rawId is! String || rawId.isEmpty) return;
+      if (!magias.contains(rawId)) magias.add(rawId);
+    }
+
+    addPoderPorId(hooks['versatil_poder']);
+    addPoderPorId(hooks['memoria_postuma_poder']);
+    addPoderPorId(hooks['golem_proposito_poder']);
+
+    addPericia(hooks['versatil_pericia_1']);
+    addPericia(hooks['versatil_pericia_2']);
+    addPericia(hooks['memoria_postuma_pericia']);
+    addPericia(hooks['hibrido_pericia']);
+
+    addMagia(hooks['qareen_tatuagem_magia']);
+    for (final k in const ['silfide_magias', 'sereia_magias']) {
+      final list = hooks[k];
+      if (list is List) {
+        for (final m in list) {
+          addMagia(m);
+        }
+      }
+    }
+
+    // Magias fixas raciais automáticas (T20 JdA)
+    final rId = state.personagem.raca?.id.toLowerCase() ?? '';
+    if (rId == 'aggelus' || rId == 'suraggel_aggelus') addMagia('luz');
+    if (rId == 'dahllan') addMagia('controlar_plantas');
+    if (rId == 'sulfure' || rId == 'suraggel_sulfure') addMagia('escuridao');
+
+    final profsExtras = List<String>.from(state.personagem.proficienciasExtras);
+    if (rId == 'kliren' &&
+        !profsExtras.any((p) => p.toLowerCase().contains('fogo'))) {
+      profsExtras.add('Armas de Fogo');
+    }
+
+    emit(
+      state.copyWith(
+        personagem: state.personagem.copyWith(
+          poderesGerais: poderes,
+          periciasTreinadas: pericias,
+          magiasConhecidas: magias,
+          proficienciasExtras: profsExtras,
+        ),
+      ),
+    );
+  }
+
+  /// Consolida escolhas de Nível 1 da classe (Linhagem Rubra, Linhagem Feérica).
+  void consolidarClasse() {
+    final hooks = state.personagem.escolhasHooks;
+    final poderes = List<Poder>.from(state.personagem.poderesGerais);
+    final pericias = List<String>.from(state.personagem.periciasTreinadas);
+    final magias = List<String>.from(state.personagem.magiasConhecidas);
+    var alterou = false;
+
+    final rubraId = hooks['linhagem_rubra_poder'];
+    if (rubraId is String && rubraId.isNotEmpty) {
+      final pod =
+          BancoDePoderesGerais.getByKey(rubraId) ??
+          BancoDePoderes.getByKey(rubraId);
+      if (pod != null &&
+          !poderes.any((p) => p.key.toLowerCase() == pod.key.toLowerCase())) {
+        poderes.add(pod);
+        alterou = true;
+      }
+    }
+
+    if (state.personagem.classes.isNotEmpty &&
+        state.personagem.classes[0].linhagemEscolhida is LinhagemFeerica) {
+      if (!pericias.contains('ENGANACAO')) {
+        pericias.add('ENGANACAO');
+        alterou = true;
+      }
+      final feericaMagia = hooks['linhagem_feerica_magia'];
+      if (feericaMagia is String &&
+          feericaMagia.isNotEmpty &&
+          !magias.contains(feericaMagia)) {
+        magias.add(feericaMagia);
+        alterou = true;
+      }
+    }
+
+    if (alterou) {
+      emit(
+        state.copyWith(
+          personagem: state.personagem.copyWith(
+            poderesGerais: poderes,
+            periciasTreinadas: pericias,
+            magiasConhecidas: magias,
+          ),
+        ),
+      );
     }
   }
 
@@ -418,11 +770,18 @@ class PersonagemCubit extends Cubit<PersonagemState> {
     if (state.pontosRestantesCompra - diferenca < 0) return;
 
     final novoPersonagem = _atualizarPersonagem(chave, novoValor);
+    final novoModInt = novoPersonagem.getValorFinal('INT');
+    final novoLimiteInt = novoModInt > 0 ? novoModInt : 0;
+    final periciasIntAparadas =
+        state.selecoesPericiaInteligencia.length > novoLimiteInt
+        ? state.selecoesPericiaInteligencia.sublist(0, novoLimiteInt)
+        : state.selecoesPericiaInteligencia;
 
     emit(
       state.copyWith(
         personagem: novoPersonagem,
         pontosRestantesCompra: state.pontosRestantesCompra - diferenca,
+        selecoesPericiaInteligencia: periciasIntAparadas,
       ),
     );
   }
@@ -434,7 +793,7 @@ class PersonagemCubit extends Cubit<PersonagemState> {
     emit(
       state.copyWith(
         valoresRolados: valores,
-        personagem: Personagem.inicial(), // Reseta ficha
+        personagem: state.personagem.copyWith(atributos: _atributosZerados()),
         alocacaoIndices: {}, // Reseta alocação
       ),
     );
@@ -448,10 +807,19 @@ class PersonagemCubit extends Cubit<PersonagemState> {
     novaAlocacao.removeWhere((key, value) => value == indexDoDado);
     novaAlocacao[atributoKey] = indexDoDado;
 
+    final novoPersonagem = _atualizarPersonagem(atributoKey, valorReal);
+    final novoModInt = novoPersonagem.getValorFinal('INT');
+    final novoLimiteInt = novoModInt > 0 ? novoModInt : 0;
+    final periciasIntAparadas =
+        state.selecoesPericiaInteligencia.length > novoLimiteInt
+        ? state.selecoesPericiaInteligencia.sublist(0, novoLimiteInt)
+        : state.selecoesPericiaInteligencia;
+
     emit(
       state.copyWith(
-        personagem: _atualizarPersonagem(atributoKey, valorReal),
+        personagem: novoPersonagem,
         alocacaoIndices: novaAlocacao,
+        selecoesPericiaInteligencia: periciasIntAparadas,
       ),
     );
   }
@@ -472,25 +840,57 @@ class PersonagemCubit extends Cubit<PersonagemState> {
 
   // logica de selecionar raca
   // Quando o usuário seleciona a raça e confirma os atributos flexíveis no modal:
+  static const Set<String> _chavesHooksRaciais = {
+    'versatil_pericia_1',
+    'versatil_pericia_2',
+    'versatil_poder',
+    'memoria_postuma_pericia',
+    'memoria_postuma_poder',
+    'memoria_postuma_habilidade',
+    'golem_fonte_elemental',
+    'golem_proposito_poder',
+    'hibrido_pericia',
+    'kliren_vanguardista_oficio',
+    'qareen_elemento',
+    'qareen_tatuagem_magia',
+    'silfide_magias',
+    'sereia_magias',
+  };
+
   void selecionarRaca(
     Raca novaRaca, {
     List<String> atributosVariaveis = const [],
   }) {
-    final ehLefou = novaRaca.id.toLowerCase() == 'lefou';
+    final rIdNovo = novaRaca.id.toLowerCase();
+    final rIdAnterior = state.personagem.raca?.id.toLowerCase();
+    final mudouDeRaca = rIdAnterior != null && rIdAnterior != rIdNovo;
+    final ehLefou = rIdNovo == 'lefou';
+    final ehGolem = rIdNovo == 'golem';
+
+    final hooksAtualizados = Map<String, dynamic>.from(
+      state.personagem.escolhasHooks,
+    );
+    if (mudouDeRaca) {
+      hooksAtualizados.removeWhere((k, _) => _chavesHooksRaciais.contains(k));
+    }
+
     final personagemAtualizado = state.personagem.copyWith(
       raca: novaRaca,
+      tamanho: novaRaca.tamanhoPadrao,
       atributosVariaveisRaca: atributosVariaveis,
+      escolhasHooks: hooksAtualizados,
       periciasDeformidadeLefou: ehLefou
           ? state.personagem.periciasDeformidadeLefou
           : const [],
       anularPoderTormentaDeformidade: !ehLefou,
+      anularArmadura: ehGolem,
     );
 
     emit(
       state.copyWith(
         personagem: personagemAtualizado,
-        atributosVariaveisRaca:
-            atributosVariaveis, // se ainda mantiver no state da UI
+        atributosVariaveisRaca: atributosVariaveis,
+        anularArmadura: ehGolem,
       ),
     );
   }
@@ -626,22 +1026,49 @@ class PersonagemCubit extends Cubit<PersonagemState> {
         );
       }
 
-      final periciasPreservadas = List<String>.from(
-        state.periciasEscolhidasOrigem,
-      );
+      // Preserva perícias e magias vindas de Raça, Origem e Divindade (remove apenas as da classe anterior)
+      final periciasPreviasDaClasse = <String>{
+        ...classeAnterior.periciasFixas.map((e) => e.toUpperCase()),
+        ...state.personagem.classes[0].periciasExclusivasEscolhidas.values.map(
+          (e) => e.toUpperCase(),
+        ),
+        ...state.selecoesPericiaClasse.map((e) => e.toUpperCase()),
+        ...state.selecoesPericiaInteligencia.map((e) => e.toUpperCase()),
+      };
+      final periciasPreservadas = state.personagem.periciasTreinadas
+          .where((k) => !periciasPreviasDaClasse.contains(k.toUpperCase()))
+          .toList();
+      final magiasPreservadas = state.personagem.magiasConhecidas
+          .where((id) => !state.magiasSelecionadas.contains(id))
+          .toList();
+
+      final hooksAtualizados = Map<String, dynamic>.from(
+        state.personagem.escolhasHooks,
+      )
+        ..remove('escolas_magia_classe')
+        ..remove('linhagem_rubra_poder')
+        ..remove('linhagem_feerica_magia');
 
       final novoPersonagem = state.personagem.copyWith(
         classe_do_personagem: [novaClasse],
         periciasTreinadas: periciasPreservadas,
-        magiasConhecidas: const [],
+        magiasConhecidas: magiasPreservadas,
         armas: novasArmas,
+        escolhasHooks: hooksAtualizados,
         anularArmadura: ehArcanista,
         anularEscudo: !temProfEscudo,
       );
 
+      final novaCotaDiv = ValidadorDivindade.ehDevotoFiel(novoPersonagem) ? 2 : 1;
+      final poderesDivAjustados =
+          state.poderesConcedidosSelecionados.length > novaCotaDiv
+          ? state.poderesConcedidosSelecionados.sublist(0, novaCotaDiv)
+          : state.poderesConcedidosSelecionados;
+
       emit(
         state.copyWith(
           personagem: novoPersonagem,
+          poderesConcedidosSelecionados: poderesDivAjustados,
           selecoesPericiaClasse: const [],
           selecoesPericiaInteligencia: const [],
           magiasSelecionadas: const [],
@@ -671,11 +1098,22 @@ class PersonagemCubit extends Cubit<PersonagemState> {
       anularLinhagem: mudouCaminho,
     );
 
+    final magiasPreservadas = mudouCaminho
+        ? state.personagem.magiasConhecidas
+              .where((id) => !state.magiasSelecionadas.contains(id))
+              .toList()
+        : state.personagem.magiasConhecidas;
+
+    final hooksAtualizados = mudouCaminho
+        ? (Map<String, dynamic>.from(state.personagem.escolhasHooks)
+            ..remove('linhagem_rubra_poder')
+            ..remove('linhagem_feerica_magia'))
+        : state.personagem.escolhasHooks;
+
     final novoPersonagem = state.personagem.copyWith(
       classe_do_personagem: [classeAtualizada],
-      magiasConhecidas: mudouCaminho
-          ? const []
-          : state.personagem.magiasConhecidas,
+      magiasConhecidas: magiasPreservadas,
+      escolhasHooks: hooksAtualizados,
     );
     emit(
       state.copyWith(
@@ -703,10 +1141,21 @@ class PersonagemCubit extends Cubit<PersonagemState> {
   void togglePericiaClasse(String siglaPericia) {
     if (state.personagem.classes.isEmpty) return;
 
-    final classe = state.personagem.classes[0].classeDefinicao;
+    final classeAtual = state.personagem.classes[0];
+    final classe = classeAtual.classeDefinicao;
+    final upper = siglaPericia.trim().toUpperCase();
 
-    // 1. Bloqueia se a perícia já for fixa da classe
-    if (classe.periciasFixas.contains(siglaPericia)) return;
+    // 1. Bloqueia se já for fixa, exclusiva, ou já treinada na Raça/Origem/Divindade
+    if (classe.periciasFixas.any((p) => p.toUpperCase() == upper)) return;
+    if (classeAtual.periciasExclusivasEscolhidas.values.any(
+      (p) => p.toUpperCase() == upper,
+    )) {
+      return;
+    }
+    if (state.personagem.periciasTreinadas.any((p) => p.toUpperCase() == upper) &&
+        !state.selecoesPericiaClasse.contains(siglaPericia)) {
+      return;
+    }
 
     // 2. Bloqueia se já escolheu essa perícia na lista de Inteligência
     if (state.selecoesPericiaInteligencia.contains(siglaPericia)) return;
@@ -728,10 +1177,21 @@ class PersonagemCubit extends Cubit<PersonagemState> {
   void togglePericiaInteligencia(String siglaPericia) {
     if (state.personagem.classes.isEmpty) return;
 
-    final classe = state.personagem.classes[0].classeDefinicao;
+    final classeAtual = state.personagem.classes[0];
+    final classe = classeAtual.classeDefinicao;
+    final upper = siglaPericia.trim().toUpperCase();
 
-    // 1. Bloqueia se a perícia já for fixa da classe
-    if (classe.periciasFixas.contains(siglaPericia)) return;
+    // 1. Bloqueia se já for fixa, exclusiva, ou já treinada na Raça/Origem/Divindade
+    if (classe.periciasFixas.any((p) => p.toUpperCase() == upper)) return;
+    if (classeAtual.periciasExclusivasEscolhidas.values.any(
+      (p) => p.toUpperCase() == upper,
+    )) {
+      return;
+    }
+    if (state.personagem.periciasTreinadas.any((p) => p.toUpperCase() == upper) &&
+        !state.selecoesPericiaInteligencia.contains(siglaPericia)) {
+      return;
+    }
 
     // 2. Bloqueia se já escolheu essa perícia na lista da Classe
     if (state.selecoesPericiaClasse.contains(siglaPericia)) return;
@@ -754,19 +1214,41 @@ class PersonagemCubit extends Cubit<PersonagemState> {
     emit(state.copyWith(selecoesPericiaInteligencia: listaAtual));
   }
 
-  // Quando o jogador clicar em "Próximo" na tela de perícias, chamamos isso
-  // para injetar todas as escolhas dentro da ficha definitiva do personagem.
+  /// Seleciona uma perícia obrigatória exclusiva da classe (ex.: Luta ou Pontaria do Guerreiro).
+  void selecionarPericiaExclusiva(int grupoIndex, String sigla) {
+    if (state.personagem.classes.isEmpty) return;
+    final classeAtual = state.personagem.classes[0];
+    final novasExclusivas = Map<String, String>.from(
+      classeAtual.periciasExclusivasEscolhidas,
+    );
+    novasExclusivas['grupo_$grupoIndex'] = sigla.trim().toUpperCase();
+    final classeAtualizada = classeAtual.copyWith(
+      periciasExclusivasEscolhidas: novasExclusivas,
+    );
+    emit(
+      state.copyWith(
+        personagem: state.personagem.copyWith(
+          classe_do_personagem: [classeAtualizada],
+        ),
+      ),
+    );
+  }
+
+  // Quando o jogador clicar em "Próximo" na tela de perícias, mescla sem sobrescrever
+  // perícias já ganhas na Raça, Origem ou Divindade.
   void consolidarPericias() {
     if (state.personagem.classes.isEmpty) return;
 
-    final classe = state.personagem.classes[0].classeDefinicao;
+    final classeAtual = state.personagem.classes[0];
+    final classe = classeAtual.classeDefinicao;
 
-    // Junta tudo: Fixas + Escolhas da Classe + Escolhas de INT
-    final todasPericias = <String>[
+    final todasPericias = <String>{
+      ...state.personagem.periciasTreinadas,
       ...classe.periciasFixas,
+      ...classeAtual.periciasExclusivasEscolhidas.values,
       ...state.selecoesPericiaClasse,
       ...state.selecoesPericiaInteligencia,
-    ];
+    }.toList();
 
     final novoPersonagem = state.personagem.copyWith(
       periciasTreinadas: todasPericias,
@@ -816,17 +1298,35 @@ class PersonagemCubit extends Cubit<PersonagemState> {
   }
 
   void consolidarOrigem() {
-    if (!state.concluiuOrigem) return;
+    if (state.ehGolem || !state.concluiuOrigem || state.origemSelecionada == null) {
+      return;
+    }
 
-    final novaListaPericias = List<String>.from(
-      state.personagem.periciasTreinadas,
-    )..addAll(state.periciasEscolhidasOrigem);
+    final novaListaPericias = <String>{
+      ...state.personagem.periciasTreinadas,
+      ...state.periciasEscolhidasOrigem,
+    }.toList();
+
+    // Preserva poderes gerais de Raça/Classe (Versátil, Memória Póstuma, Propósito de Criação, Linhagem Rubra)
+    final poderesMesclados = List<Poder>.from(state.personagem.poderesGerais);
+    for (final pod in state.poderesEscolhidosOrigem) {
+      if (!poderesMesclados.any(
+        (p) => p.key.toLowerCase() == pod.key.toLowerCase(),
+      )) {
+        poderesMesclados.add(pod);
+      }
+    }
+
+    final itensMesclados = <String>{
+      ...state.personagem.itensInventario,
+      ...state.origemSelecionada!.itensIniciais,
+    }.toList();
 
     final novoPersonagem = state.personagem.copyWith(
       origem: state.origemSelecionada,
-      periciasTreinadas: novaListaPericias.toSet().toList(),
-      poderesGerais: state.poderesEscolhidosOrigem,
-      itensInventario: state.origemSelecionada!.itensIniciais,
+      periciasTreinadas: novaListaPericias,
+      poderesGerais: poderesMesclados,
+      itensInventario: itensMesclados,
     );
     emit(state.copyWith(personagem: novoPersonagem));
   }
@@ -915,10 +1415,54 @@ class PersonagemCubit extends Cubit<PersonagemState> {
           state.canalizacaoSelecionada ??
           state.divindadeSelecionada!.energiaCanalizada;
 
+      final hooks = state.personagem.escolhasHooks;
+      final periciasMescladas = List<String>.from(
+        state.personagem.periciasTreinadas,
+      );
+      for (final k in const [
+        'conhecimento_enciclopedico_1',
+        'conhecimento_enciclopedico_2',
+      ]) {
+        final v = hooks[k]?.toString();
+        if (v != null && v.isNotEmpty && !periciasMescladas.contains(v.toUpperCase())) {
+          periciasMescladas.add(v.toUpperCase());
+        }
+      }
+      final magiasMescladas = List<String>.from(
+        state.personagem.magiasConhecidas,
+      );
+      final centelha = hooks['centelha_magica']?.toString();
+      if (centelha != null &&
+          centelha.isNotEmpty &&
+          !magiasMescladas.contains(centelha)) {
+        magiasMescladas.add(centelha);
+      }
+
+      // Magias fixas concedidas automaticamente por Poderes Concedidos (T20 JdA)
+      const magiasPorPoderConcedido = <String, String>{
+        'dedo_verde': 'controlar_plantas',
+        'dom_da_profecia': 'augurio',
+        'farsa_do_fingidor': 'criar_ilusao',
+        'manto_da_penumbra': 'escuridao',
+        'mestre_dos_mares': 'acalmar_animal',
+        'olhar_amedrontador': 'amedrontar',
+        'palavras_de_bondade': 'enfeiticar',
+        'transmissao_da_loucura': 'sussurros_insanos',
+        'voz_da_natureza': 'acalmar_animal',
+      };
+      for (final pod in state.poderesConcedidosSelecionados) {
+        final magiaAuto = magiasPorPoderConcedido[pod.key.trim().toLowerCase()];
+        if (magiaAuto != null && !magiasMescladas.contains(magiaAuto)) {
+          magiasMescladas.add(magiaAuto);
+        }
+      }
+
       final novoPersonagem = state.personagem.copyWith(
         divindade: state.divindadeSelecionada,
         poderesConcedidos: state.poderesConcedidosSelecionados,
         canalizacaoEnergia: energiaFinal,
+        periciasTreinadas: periciasMescladas,
+        magiasConhecidas: magiasMescladas,
       );
       emit(state.copyWith(personagem: novoPersonagem));
     }
@@ -934,9 +1478,23 @@ class PersonagemCubit extends Cubit<PersonagemState> {
     if (selecionadas.contains(magiaId)) {
       selecionadas.remove(magiaId);
     } else {
-      if (selecionadas.length < regras.qtdMagiasIniciais) {
-        selecionadas.add(magiaId);
+      if (selecionadas.length >= regras.qtdMagiasIniciais) return;
+
+      // Teurgista Místico: no máximo 1 magia de 1º círculo da tradição oposta
+      final tipoClasse = regras.tipoMagia?.toLowerCase();
+      if (tipoClasse == 'arcana' || tipoClasse == 'divina') {
+        final tipoOposto = tipoClasse == 'arcana' ? 'divina' : 'arcana';
+        final magia = BancoDeMagias.getById(magiaId);
+        if (magia.id != 'UNKNOWN' && magia.tipo.toLowerCase() == tipoOposto) {
+          final jaTemOposta = selecionadas.any((id) {
+            final m = BancoDeMagias.getById(id);
+            return m.id != 'UNKNOWN' && m.tipo.toLowerCase() == tipoOposto;
+          });
+          if (jaTemOposta) return;
+        }
       }
+
+      selecionadas.add(magiaId);
     }
     emit(state.copyWith(magiasSelecionadas: selecionadas));
   }
@@ -946,11 +1504,13 @@ class PersonagemCubit extends Cubit<PersonagemState> {
   }
 
   void consolidarMagias() {
+    final mescladas = <String>{
+      ...state.personagem.magiasConhecidas,
+      ...state.magiasSelecionadas,
+    }.toList();
     emit(
       state.copyWith(
-        personagem: state.personagem.copyWith(
-          magiasConhecidas: List<String>.from(state.magiasSelecionadas),
-        ),
+        personagem: state.personagem.copyWith(magiasConhecidas: mescladas),
       ),
     );
   }
@@ -1082,11 +1642,30 @@ class PersonagemCubit extends Cubit<PersonagemState> {
       armasIniciais.add(state.armaMarcialInicial!);
     }
 
-    // Kit de Aventureiro Inicial padrão de T20:
-    // Uma mochila, um saco de dormir e um traje de viajante.
+    // Kit de Aventureiro Inicial padrão de T20 + itens de classe/devoção de 1º nível
     final itensBase = List<String>.from(state.personagem.itensInventario);
-    const kitPadrao = ['Mochila', 'Saco de Dormir', 'Traje de Viajante'];
-    for (final item in kitPadrao) {
+    final itensIniciais = <String>[
+      'Mochila',
+      'Saco de Dormir',
+      'Traje de Viajante',
+      if (state.personagem.divindade != null)
+        'Símbolo Sagrado (${state.personagem.divindade!.nome}) (0 esp)',
+    ];
+    if (state.personagem.classes.isNotEmpty) {
+      final cl = state.personagem.classes[0];
+      final idCl = cl.classeDefinicao.idClasse.toLowerCase();
+      final cam = cl.caminhoEscolhido?.nome.toLowerCase() ?? '';
+      if (idCl == 'arcanista' && cam == 'mago') {
+        itensIniciais.add('Grimório');
+      } else if (idCl == 'arcanista' && cam == 'bruxo') {
+        itensIniciais.add('Foco Arcano');
+      } else if (idCl == 'inventor') {
+        itensIniciais.add('Protótipo (1 item superior ou 10 alquímicos até T\$ 500) (0 esp)');
+      } else if (idCl == 'nobre') {
+        itensIniciais.add('Espólio (item a definir até T\$ 2.000) (0 esp)');
+      }
+    }
+    for (final item in itensIniciais) {
       if (!itensBase.contains(item)) {
         itensBase.add(item);
       }
