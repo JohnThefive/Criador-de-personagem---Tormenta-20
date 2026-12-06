@@ -10,13 +10,52 @@ class BancoDePericias {
 
   static const Set<String> _exigemFerramenta = {'CURA', 'LADINAGEM', 'OFICIO'};
 
-  static const List<({String key, String label})> _oficiosEspecializados = [
-    (key: 'OFICIO_ALQUIMISTA', label: 'Ofício (Alquimista)'),
-    (key: 'OFICIO_ARMEIRO', label: 'Ofício (Armeiro)'),
-    (key: 'OFICIO_ARTESANATO', label: 'Ofício (Artesanato)'),
-    (key: 'OFICIO_COZINHEIRO', label: 'Ofício (Culinária)'),
-    (key: 'OFICIO_ENGENHOQUEIRO', label: 'Ofício (Engenhoqueiro)'),
-    (key: 'OFICIO_ESCRIBA', label: 'Ofício (Escriba)'),
+  static const List<
+    ({String key, String label, String descricao, String acoes})
+  >
+  _oficiosEspecializados = [
+    (
+      key: 'OFICIO_ALQUIMISTA',
+      label: 'Ofício (Alquimista)',
+      descricao:
+          'Permite fabricar preparados alquímicos, catalisadores, venenos e poções mágicas (com o poder Poções). Exige instrumentos de alquimista (sem eles, –5 no teste).',
+      acoes: 'Fabricar Alquímicos, Identificar Poções, Sustento.',
+    ),
+    (
+      key: 'OFICIO_ARMEIRO',
+      label: 'Ofício (Armeiro)',
+      descricao:
+          'Permite forjar, consertar e aprimorar armas, armaduras e escudos, inclusive itens superiores com melhorias. Exige instrumentos de armeiro (sem eles, –5 no teste).',
+      acoes: 'Fabricar Armas/Armaduras, Consertar, Sustento.',
+    ),
+    (
+      key: 'OFICIO_ARTESANATO',
+      label: 'Ofício (Artesanato)',
+      descricao:
+          'Permite criar e reparar equipamentos de aventura, ferramentas, itens esotéricos, instrumentos musicais e veículos. Exige instrumentos de artesão (sem eles, –5 no teste).',
+      acoes: 'Fabricar Equipamentos/Esotéricos, Reparar, Sustento.',
+    ),
+    (
+      key: 'OFICIO_COZINHEIRO',
+      label: 'Ofício (Culinária)',
+      descricao:
+          'Permite preparar pratos especiais que concedem benefícios temporários (como PV/PM temporários ou bônus em testes) ao grupo durante o descanso. Exige utensílios de cozinha (sem eles, –5 no teste).',
+      acoes: 'Preparar Pratos Especiais, Sustento.',
+    ),
+    (
+      key: 'OFICIO_ENGENHOQUEIRO',
+      label: 'Ofício (Engenhoqueiro)',
+      descricao:
+          'Permite fabricar, operar e reparar engenhocas — dispositivos mecânicos capazes de simular efeitos de magias sem gastar PM (usado pelo poder Engenhoqueiro). Exige ferramentas de engenhoqueiro (sem eles, –5 no teste).',
+      acoes: 'Fabricar Engenhocas, Ativar Engenhoca, Reparar.',
+    ),
+    (
+      key: 'OFICIO_ESCRIBA',
+      label: 'Ofício (Escriba)',
+      descricao:
+          'Permite redigir documentos oficiais, copiar textos e escrever pergaminhos mágicos (com o poder Escrever Pergaminho), além de auxiliar em registros e pesquisa. Exige pena, tinta e pergaminho (sem eles, –5 no teste).',
+      acoes: 'Escrever Pergaminhos, Copiar Documentos, Sustento.',
+    ),
   ];
 
   static List<Pericia> get todas => UnmodifiableListView(_todas);
@@ -78,11 +117,8 @@ class BancoDePericias {
             atributoChave: oficioBase?.atributoChave ?? 'INT',
             somenteTreinada: true,
             penalidadeArmadura: false,
-            descricao:
-                oficioBase?.descricao ??
-                'Você é treinado em uma profissão ou arte específica.',
-            acoesExecutadas:
-                oficioBase?.acoesExecutadas ?? 'Fabricar, Sustento.',
+            descricao: esp.descricao,
+            acoesExecutadas: esp.acoes,
             exigeFerramenta: true,
           ),
         );

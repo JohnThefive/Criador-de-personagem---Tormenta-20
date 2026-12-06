@@ -9,6 +9,7 @@ import '../../../controllers/ficha_controller/personagem_cubit.dart';
 import '../../../../helpers/deuses_jpeg.dart';
 import '../../../widgets/app_safe_scaffold.dart';
 import '../../../widgets/seletor_mestre_detalhe_responsivo.dart';
+import 'pagina_selecao_magias.dart';
 
 class PaginaSelecaoDivindade extends StatefulWidget {
   final PersonagemState state;
@@ -183,15 +184,6 @@ class _PaginaSelecaoDivindadeState extends State<PaginaSelecaoDivindade> {
                         child: InkWell(
                           onTap: () {
                             if (exigeDevocao) {
-                              ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    "Sua classe (${widget.state.personagem.classes[0].classeDefinicao.nome}) "
-                                    "exige a escolha obrigatória de uma divindade nas regras oficiais.",
-                                  ),
-                                  duration: const Duration(seconds: 3),
-                                ),
-                              );
                               return;
                             }
                             cubit.selecionarDivindade(null);
@@ -824,7 +816,7 @@ class _PaginaSelecaoDivindadeState extends State<PaginaSelecaoDivindade> {
           runSpacing: 6,
           children: [
             _buildSpecBadge(
-              icone: Icons.auto_awesome,
+              icone: Icons.wb_sunny_outlined,
               corIcone: Colors.indigo,
               texto: "Símbolo: ${divindade.simboloSagrado}",
             ),
@@ -930,120 +922,135 @@ class _PaginaSelecaoDivindadeState extends State<PaginaSelecaoDivindade> {
             style: TextStyle(fontSize: 12, color: Colors.grey[700]),
           ),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: InkWell(
-                  onTap: () =>
-                      cubit.selecionarCanalizacao(TipoEnergia.positiva),
-                  borderRadius: BorderRadius.circular(10),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 10,
-                      horizontal: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: canalizacaoAtual == TipoEnergia.positiva
-                          ? Colors.green[50]
-                          : Colors.grey[50],
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: InkWell(
+                    key: const Key('card_energia_positiva'),
+                    onTap: () =>
+                        cubit.selecionarCanalizacao(TipoEnergia.positiva),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 12,
+                        horizontal: 10,
+                      ),
+                      decoration: BoxDecoration(
                         color: canalizacaoAtual == TipoEnergia.positiva
-                            ? Colors.green[700]!
-                            : Colors.grey[300]!,
-                        width: canalizacaoAtual == TipoEnergia.positiva ? 2 : 1,
-                      ),
-                    ),
-                    child: Column(
-                      children: [
-                        Icon(
-                          Icons.favorite,
+                            ? Colors.amber[50]
+                            : Colors.grey[50],
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
                           color: canalizacaoAtual == TipoEnergia.positiva
-                              ? Colors.green[700]
-                              : Colors.grey[500],
-                          size: 20,
+                              ? Colors.amber[700]!
+                              : Colors.grey[300]!,
+                          width: canalizacaoAtual == TipoEnergia.positiva
+                              ? 2
+                              : 1,
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          "Energia Positiva",
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.wb_sunny_rounded,
                             color: canalizacaoAtual == TipoEnergia.positiva
-                                ? Colors.green[900]
-                                : Colors.black87,
+                                ? Colors.amber[800]
+                                : Colors.grey[500],
+                            size: 22,
                           ),
-                        ),
-                        Text(
-                          "Cura vivos / Fere mortos-vivos",
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: Colors.grey[600],
+                          const SizedBox(height: 6),
+                          Text(
+                            "Energia Positiva",
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: canalizacaoAtual == TipoEnergia.positiva
+                                  ? Colors.amber[900]
+                                  : Colors.black87,
+                            ),
                           ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: InkWell(
-                  onTap: () =>
-                      cubit.selecionarCanalizacao(TipoEnergia.negativa),
-                  borderRadius: BorderRadius.circular(10),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 10,
-                      horizontal: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: canalizacaoAtual == TipoEnergia.negativa
-                          ? Colors.purple[50]
-                          : Colors.grey[50],
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: canalizacaoAtual == TipoEnergia.negativa
-                            ? Colors.purple[700]!
-                            : Colors.grey[300]!,
-                        width: canalizacaoAtual == TipoEnergia.negativa ? 2 : 1,
+                          const SizedBox(height: 2),
+                          Text(
+                            "Cura vivos / Fere mortos-vivos",
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: Colors.grey[700],
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
                       ),
                     ),
-                    child: Column(
-                      children: [
-                        Icon(
-                          Icons.dark_mode,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: InkWell(
+                    key: const Key('card_energia_negativa'),
+                    onTap: () =>
+                        cubit.selecionarCanalizacao(TipoEnergia.negativa),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 12,
+                        horizontal: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: canalizacaoAtual == TipoEnergia.negativa
+                            ? Colors.deepPurple[50]
+                            : Colors.grey[50],
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
                           color: canalizacaoAtual == TipoEnergia.negativa
-                              ? Colors.purple[700]
-                              : Colors.grey[500],
-                          size: 20,
+                              ? Colors.deepPurple[700]!
+                              : Colors.grey[300]!,
+                          width: canalizacaoAtual == TipoEnergia.negativa
+                              ? 2
+                              : 1,
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          "Energia Negativa",
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.nightlight_round,
                             color: canalizacaoAtual == TipoEnergia.negativa
-                                ? Colors.purple[900]
-                                : Colors.black87,
+                                ? Colors.deepPurple[700]
+                                : Colors.grey[500],
+                            size: 22,
                           ),
-                        ),
-                        Text(
-                          "Dano em vivos / Cura mortos-vivos",
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: Colors.grey[600],
+                          const SizedBox(height: 6),
+                          Text(
+                            "Energia Negativa",
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: canalizacaoAtual == TipoEnergia.negativa
+                                  ? Colors.deepPurple[900]
+                                  : Colors.black87,
+                            ),
                           ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
+                          const SizedBox(height: 2),
+                          Text(
+                            "Dano em vivos / Cura mortos-vivos",
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: Colors.grey[700],
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 12),
         ],
@@ -1095,15 +1102,6 @@ class _PaginaSelecaoDivindadeState extends State<PaginaSelecaoDivindade> {
             child: InkWell(
               onTap: () {
                 if (!validacaoPoder.ehElegivel && modoEstrito) {
-                  ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        "Pré-requisitos não cumpridos: "
-                        "${validacaoPoder.pendencias.map((p) => p.descricao).join(', ')}",
-                      ),
-                      duration: const Duration(seconds: 2),
-                    ),
-                  );
                   return;
                 }
                 cubit.selecionarPoderConcedido(poder);
@@ -1304,9 +1302,12 @@ class _PaginaSelecaoDivindadeState extends State<PaginaSelecaoDivindade> {
   }
 
   Widget _buildSeletorCentelhaMagica(PersonagemCubit cubit) {
-    final escolhida =
+    final escolhidaId =
         widget.state.personagem.escolhasHooks['centelha_magica']?.toString();
     final magias1 = BancoDeMagias.todas.where((m) => m.circulo == 1).toList();
+    final magiaAtual = (escolhidaId != null && escolhidaId.isNotEmpty)
+        ? magias1.where((m) => m.id == escolhidaId).firstOrNull
+        : null;
 
     return Card(
       color: Colors.deepPurple.shade50,
@@ -1317,24 +1318,75 @@ class _PaginaSelecaoDivindadeState extends State<PaginaSelecaoDivindade> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Centelha Mágica — 1 Magia de 1º Círculo (${escolhida != null ? "1/1" : "0/1"})',
+              'Centelha Mágica — 1 Magia de 1º Círculo (${magiaAtual != null ? "1/1" : "0/1"})',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
             ),
             const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              initialValue: magias1.any((m) => m.id == escolhida) ? escolhida : null,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                isDense: true,
-                hintText: 'Selecione 1 magia de 1º círculo',
+            if (magiaAtual != null) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.deepPurple.shade200),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        magiaAtual.nome,
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: Colors.deepPurple.shade900,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Ver detalhes e aprimoramentos',
+                      icon: const Icon(
+                        Icons.info_outline_rounded,
+                        size: 20,
+                        color: Color(0xFF2563EB),
+                      ),
+                      onPressed: () =>
+                          mostrarModalDetalheMagia(context, magiaAtual),
+                    ),
+                  ],
+                ),
               ),
-              items: magias1
-                  .map(
-                    (m) => DropdownMenuItem(value: m.id, child: Text(m.nome)),
-                  )
-                  .toList(),
-              onChanged: (val) =>
-                  cubit.atualizarEscolhaHook('centelha_magica', val),
+              const SizedBox(height: 8),
+            ],
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  final sel = await mostrarModalSeletorMagiaDetalhado(
+                    context: context,
+                    titulo: 'Centelha Mágica — 1º Círculo',
+                    subtitulo:
+                        'Escolha 1 magia de 1º círculo. Toque no ⓘ para ver descrição e aprimoramentos.',
+                    opcoes: magias1,
+                    magiaSelecionadaId: magiaAtual?.id,
+                  );
+                  if (sel != null) {
+                    cubit.atualizarEscolhaHook('centelha_magica', sel.id);
+                  }
+                },
+                icon: const Icon(Icons.auto_awesome, size: 16),
+                label: Text(
+                  magiaAtual != null
+                      ? 'Trocar magia (${magiaAtual.nome})'
+                      : 'Escolher magia (com detalhes)',
+                ),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: Colors.deepPurple.shade900,
+                ),
+              ),
             ),
           ],
         ),

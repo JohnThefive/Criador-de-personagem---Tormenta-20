@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../domain/entities/combate/combatente.dart';
 import '../../../domain/entities/combate/grid_tatico.dart';
 import '../../../domain/entities/combate/monstro.dart';
+import '../../../domain/entities/equipamento/arma.dart';
 import '../../../domain/entities/habilidades/modelos_habilidade_duracao.dart';
 import '../../../domain/entities/mestre/catalogo_mestre_padrao.dart';
 import '../../../domain/entities/mestre/modelos_mestre.dart';
@@ -1468,14 +1469,13 @@ class MestreCubit extends Cubit<MestreState> {
     if (mapa == null || quantidade <= 0) return;
 
     final nomeBase = nome.trim().isEmpty ? 'Combatente' : nome.trim();
-    final basePos =
-        posicao ??
-        Posicao2D(
-          ehHeroi ? 2 : (mapa.largura - 2).clamp(0, mapa.largura - 1),
-          (mapa.tokens.length + 1).clamp(0, mapa.altura - 1),
-        );
-    final baseX = basePos.x.clamp(0, mapa.largura - 1);
-    final baseY = basePos.y.clamp(0, mapa.altura - 1);
+    final posicoesLivres = _sortearPosicoesLivres(
+      mapa,
+      quantidade: quantidade,
+      span: tamanhoQuadrados,
+      ehHeroi: ehHeroi,
+      preferida: posicao,
+    );
     final tipoFinal =
         tipo ??
         (ehHeroi ? TipoCombatenteMapa.heroi : TipoCombatenteMapa.inimigo);
@@ -1485,14 +1485,11 @@ class MestreCubit extends Cubit<MestreState> {
 
     final novosTokens = <TokenNoMapa>[];
     for (int i = 0; i < quantidade; i++) {
-      final linearX = baseX + i;
-      final px = linearX % mapa.largura;
-      final py = (baseY + linearX ~/ mapa.largura) % mapa.altura;
       novosTokens.add(
         TokenNoMapa(
           id: _nextId('tok'),
           nome: quantidade > 1 ? '$nomeBase #${i + 1}' : nomeBase,
-          posicao: Posicao2D(px, py),
+          posicao: posicoesLivres[i],
           ehHeroi: ehHeroi,
           tipo: tipoFinal,
           pvAtual: pvMax,
@@ -1512,6 +1509,90 @@ class MestreCubit extends Cubit<MestreState> {
     );
   }
 
+  /// Sorteia posições livres no mapa evitando sobreposição com tokens existentes,
+  /// obstáculos e empilhamento entre múltiplas instâncias adicionadas juntas.
+  List<Posicao2D> _sortearPosicoesLivres(
+    MapaBatalhaMestre mapa, {
+    required int quantidade,
+    required int span,
+    required bool ehHeroi,
+    Posicao2D? preferida,
+    Random? random,
+  }) {
+    final rng = random ?? Random();
+    final int spanClamped =
+        span.clamp(1, max<int>(1, min<int>(mapa.largura, mapa.altura))).toInt();
+    final int maxX = max<int>(0, mapa.largura - spanClamped);
+    final int maxY = max<int>(0, mapa.altura - spanClamped);
+    final ocupadas = <Posicao2D>{};
+    for (final t in mapa.tokens) {
+      final ts = t.tamanhoQuadrados.clamp(1, max(1, mapa.largura));
+      for (int dx = 0; dx < ts; dx++) {
+        for (int dy = 0; dy < ts; dy++) {
+          ocupadas.add(Posicao2D(t.posicao.x + dx, t.posicao.y + dy));
+        }
+      }
+    }
+
+    bool areaLivre(Posicao2D origem) {
+      if (origem.x < 0 || origem.y < 0 || origem.x > maxX || origem.y > maxY) {
+        return false;
+      }
+      for (int dx = 0; dx < spanClamped; dx++) {
+        for (int dy = 0; dy < spanClamped; dy++) {
+          final c = Posicao2D(origem.x + dx, origem.y + dy);
+          if (ocupadas.contains(c) ||
+              mapa.terrenos[c] == TipoTerreno.obstaculo) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    void marcar(Posicao2D origem) {
+      for (int dx = 0; dx < spanClamped; dx++) {
+        for (int dy = 0; dy < spanClamped; dy++) {
+          ocupadas.add(Posicao2D(origem.x + dx, origem.y + dy));
+        }
+      }
+    }
+
+    final int xMinPref = ehHeroi
+        ? 0
+        : min<int>(max<int>(3, mapa.largura ~/ 2), maxX);
+    final int xMaxPref = ehHeroi ? min<int>(2, maxX) : maxX;
+    final candidatosPref = <Posicao2D>[
+      for (int x = xMinPref; x <= xMaxPref; x++)
+        for (int y = 0; y <= maxY; y++) Posicao2D(x, y),
+    ]..shuffle(rng);
+    final candidatosTodos = <Posicao2D>[
+      for (int x = 0; x <= maxX; x++)
+        for (int y = 0; y <= maxY; y++) Posicao2D(x, y),
+    ]..shuffle(rng);
+
+    final escolhidos = <Posicao2D>[];
+    for (int i = 0; i < quantidade; i++) {
+      Posicao2D? pos;
+      if (i == 0 && preferida != null) {
+        final pref = Posicao2D(
+          preferida.x.clamp(0, maxX).toInt(),
+          preferida.y.clamp(0, maxY).toInt(),
+        );
+        if (areaLivre(pref)) pos = pref;
+      }
+      pos ??= candidatosPref.where(areaLivre).firstOrNull;
+      pos ??= candidatosTodos.where(areaLivre).firstOrNull;
+      pos ??= Posicao2D(
+        (preferida?.x ?? maxX).clamp(0, maxX).toInt(),
+        (preferida?.y ?? maxY).clamp(0, maxY).toInt(),
+      );
+      escolhidos.add(pos);
+      marcar(pos);
+    }
+    return escolhidos;
+  }
+
   /// Adiciona uma ou mais instâncias de uma ameaça do Bestiário vinculadas à sua ficha [Monstro].
   /// Quando [apenasMapaSessao] é `true`, insere exclusivamente no mapa conectado à sessão ativa
   /// (`state.mapaConectadoSessao`), retornando `false` caso a sessão não tenha mapa vinculado.
@@ -1528,28 +1609,24 @@ class MestreCubit extends Cubit<MestreState> {
     if (mapa == null || quantidade <= 0) return false;
 
     final combatenteBase = CombatenteMonstro.doMonstro(monstro);
-    final span = monstro.tamanhoQuadrados.clamp(1, mapa.largura);
-    final maxX = (mapa.largura - span).clamp(0, mapa.largura - 1);
-    final maxY = (mapa.altura - span).clamp(0, mapa.altura - 1);
-    final basePos =
-        posicao ??
-        Posicao2D(
-          (mapa.largura - span - 1).clamp(0, maxX),
-          (mapa.tokens.length + 1).clamp(0, maxY),
-        );
+    final posicoesLivres = _sortearPosicoesLivres(
+      mapa,
+      quantidade: quantidade,
+      span: monstro.tamanhoQuadrados,
+      ehHeroi: false,
+      preferida: posicao,
+    );
     final visFinal = ocultoParaJogadores
         ? const SomenteMestre()
         : const ParaTodos();
 
     final novosTokens = <TokenNoMapa>[];
     for (int i = 0; i < quantidade; i++) {
-      final px = (basePos.x + i).clamp(0, maxX);
-      final py = (basePos.y + ((basePos.x + i) > maxX ? 1 : 0)).clamp(0, maxY);
       novosTokens.add(
         TokenNoMapa(
           id: _nextId('tok_mon'),
           nome: quantidade > 1 ? '${monstro.nome} #${i + 1}' : monstro.nome,
-          posicao: Posicao2D(px, py),
+          posicao: posicoesLivres[i],
           ehHeroi: false,
           tipo: TipoCombatenteMapa.inimigo,
           pvAtual: monstro.pvMax,
@@ -1912,6 +1989,53 @@ class MestreCubit extends Cubit<MestreState> {
     }
 
     if (tipo == 'lancar_magia') {
+      final magiaNome = SanitizadorLan.limparTexto(
+        acao['magiaNome']?.toString() ?? 'Magia',
+        maxLen: 60,
+        fallback: 'Magia',
+      );
+      final alvosRawPre = (acao['alvosIds'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toSet();
+      final alcanceMagiaMax = (acao['alcanceMetros'] as num?)?.toDouble();
+      if (token != null && alcanceMagiaMax != null && alcanceMagiaMax.isFinite) {
+        double? distMagia;
+        final px = (acao['pontoAlvoX'] as num?)?.toInt();
+        final py = (acao['pontoAlvoY'] as num?)?.toInt();
+        if (px != null && py != null) {
+          distMagia = token.posicao.distanciaMetrosAreas(
+            Posicao2D(px, py),
+            tamanhoEsta: token.tamanhoQuadrados,
+            tamanhoOutra: 1,
+          );
+        } else {
+          final alvoMagia = mapa.tokens
+              .where((t) => alvosRawPre.contains(t.id))
+              .firstOrNull;
+          if (alvoMagia != null) {
+            distMagia = token.posicao.distanciaMetrosAreas(
+              alvoMagia.posicao,
+              tamanhoEsta: token.tamanhoQuadrados,
+              tamanhoOutra: alvoMagia.tamanhoQuadrados,
+            );
+          }
+        }
+        if (distMagia != null && distMagia > alcanceMagiaMax + 0.001) {
+          final aviso =
+              '⚠️ ${entradaElenco.nomePersonagem}: $magiaNome fora de alcance (${distMagia.toStringAsFixed(1)}m > ${alcanceMagiaMax.toStringAsFixed(1)}m)!';
+          _atualizarMapaAtual(_anexarLogCombateMapa(mapa, aviso));
+          emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(aviso)));
+          _responderComandoLan(
+            charId,
+            commandId,
+            aceito: false,
+            codigoErro: CodigoRejeicaoComandoLan.outOfRange,
+            mensagem: aviso,
+          );
+          return;
+        }
+      }
+
       final ehAcaoMovimento = acao['ehAcaoMovimento'] == true;
       final aplicacaoAcao = _consumirAcaoEmCombate(
         mapa,
@@ -1937,11 +2061,6 @@ class MestreCubit extends Cubit<MestreState> {
         return;
       }
 
-      final magiaNome = SanitizadorLan.limparTexto(
-        acao['magiaNome']?.toString() ?? 'Magia',
-        maxLen: 60,
-        fallback: 'Magia',
-      );
       final custoPm = ((acao['custoPm'] as num?)?.toInt() ?? 1).clamp(0, 99);
       final expressaoDados = SanitizadorLan.limparTexto(
         acao['expressaoDados']?.toString() ?? '1d6',
@@ -2123,6 +2242,9 @@ class MestreCubit extends Cubit<MestreState> {
         0,
         999,
       );
+      final valorDanoNormal = (acao['valorDanoNormal'] as num?)
+          ?.toInt()
+          .clamp(0, 999);
       final ehCorpoACorpo = acao['ehCorpoACorpo'] == true;
       final tipoDanoRaw = acao['tipoDano']?.toString();
       final tipoDano = tipoDanoRaw == null
@@ -2138,20 +2260,20 @@ class MestreCubit extends Cubit<MestreState> {
       // Com alvo definido: resolve exatamente como no Arena (alcance + d20 vs Defesa + RD + PV)
       if (alvosValidos.isNotEmpty) {
         final alvo = alvosValidos.first;
-        if (ehCorpoACorpo && token != null) {
-          final adjacente = token.posicao.ehAdjacenteArea(
+        if (token != null) {
+          final alcanceMax = (acao['alcanceMetros'] as num?)?.toDouble() ??
+              Arma.calcularAlcanceMetros(
+                acao['alcanceArma']?.toString() ?? '',
+                ehCorpoACorpo: ehCorpoACorpo,
+              );
+          final dist = token.posicao.distanciaMetrosAreas(
             alvo.posicao,
             tamanhoEsta: token.tamanhoQuadrados,
             tamanhoOutra: alvo.tamanhoQuadrados,
           );
-          if (!adjacente) {
-            final dist = token.posicao.distanciaMetrosAreas(
-              alvo.posicao,
-              tamanhoEsta: token.tamanhoQuadrados,
-              tamanhoOutra: alvo.tamanhoQuadrados,
-            );
+          if (dist > alcanceMax + 0.001) {
             final aviso =
-                '⚠️ ${entradaElenco.nomePersonagem}: ${alvo.nome} fora de alcance (${dist.toStringAsFixed(1)}m) para $armaNome corpo a corpo!';
+                '⚠️ ${entradaElenco.nomePersonagem}: ${alvo.nome} fora de alcance (${dist.toStringAsFixed(1)}m > ${alcanceMax.toStringAsFixed(1)}m) para $armaNome!';
             _atualizarMapaAtual(_anexarLogCombateMapa(mapa, aviso));
             emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(aviso)));
             _responderComandoLan(
@@ -2211,14 +2333,19 @@ class MestreCubit extends Cubit<MestreState> {
           return;
         }
 
+        final imuneCritico = _tokenImuneACritico(alvo);
+        final criticoEfetivo = critico && !imuneCritico;
+        final danoBrutoAlvo = (critico && imuneCritico)
+            ? (valorDanoNormal ?? valorDano)
+            : valorDano;
         final (danoEfetivo, rdAplicada) = _aplicarDanoComRdToken(
           alvo,
-          valorDano,
+          danoBrutoAlvo,
           tipoDano: tipoDano,
         );
         _obterStatsHeroi(charId).registrarAtaque(
           acerto: true,
-          ehCritico: critico,
+          ehCritico: criticoEfetivo,
           dano: danoEfetivo,
         );
         if (alvo.ehHeroi) {
@@ -2230,7 +2357,9 @@ class MestreCubit extends Cubit<MestreState> {
             .toList();
         _sincronizarPvElenco(alvo.id, novoPv);
 
-        final rotuloCrit = critico ? ' CRÍTICO!' : '';
+        final rotuloCrit = criticoEfetivo
+            ? ' CRÍTICO!'
+            : (critico && imuneCritico ? ' [Imune a Crítico]' : '');
         final rotuloRd = rdAplicada > 0 ? ' [RD $rdAplicada]' : '';
         final saudePos = EstadoSaudePublico.calcular(novoPv, alvo.pvMax);
         final msgAcerto = alvo.ehHeroi
@@ -2247,7 +2376,7 @@ class MestreCubit extends Cubit<MestreState> {
           dados: {
             'armaNome': armaNome,
             'acertou': true,
-            'critico': critico,
+            'critico': criticoEfetivo,
             'danoAplicado': danoEfetivo,
             'estadoSaudeAlvo': saudePos.name,
           },
@@ -2606,6 +2735,27 @@ class MestreCubit extends Cubit<MestreState> {
     );
   }
 
+  /// Verifica se o token (monstro construto/morto-vivo/imunidade ou herói Golem) é imune a acertos críticos (R67).
+  bool _tokenImuneACritico(TokenNoMapa alvo) {
+    if (alvo.monstroId != null) {
+      final monstro = BancoDeAmeacas.getById(alvo.monstroId!);
+      if (monstro != null && Combatente.doMonstro(monstro).imuneACritico) {
+        return true;
+      }
+    }
+    if (alvo.ehHeroi) {
+      final entrada = state.sessaoAtual?.elenco
+          .where((e) => e.characterId == alvo.id)
+          .firstOrNull;
+      if (entrada != null) {
+        final raca = (entrada.iconeRaca ?? '').toLowerCase();
+        final resumo = entrada.classeResumo.toLowerCase();
+        if (raca == 'golem' || resumo.contains('golem')) return true;
+      }
+    }
+    return false;
+  }
+
   /// Aplica RD do monstro vinculado (quando houver) ao dano bruto recebido.
   (int danoEfetivo, int rdAplicada) _aplicarDanoComRdToken(
     TokenNoMapa alvo,
@@ -2676,7 +2826,7 @@ class MestreCubit extends Cubit<MestreState> {
       return aviso;
     }
 
-    // Valida alcance corpo a corpo (adjacência 1,5m) quando o ataque não é à distância
+    // Valida alcance da arma/ataque (corpo a corpo e distância)
     final alcLower = ataque.alcance.toLowerCase().trim();
     final ehCorpoACorpo =
         alcLower.isEmpty ||
@@ -2684,24 +2834,21 @@ class MestreCubit extends Cubit<MestreState> {
         alcLower == '1,5m' ||
         alcLower == '1.5m' ||
         alcLower.contains('adjacente');
-    if (ehCorpoACorpo) {
-      final adjacente = atacante.posicao.ehAdjacenteArea(
-        alvo.posicao,
-        tamanhoEsta: atacante.tamanhoQuadrados,
-        tamanhoOutra: alvo.tamanhoQuadrados,
-      );
-      if (!adjacente) {
-        final dist = atacante.posicao.distanciaMetrosAreas(
-          alvo.posicao,
-          tamanhoEsta: atacante.tamanhoQuadrados,
-          tamanhoOutra: alvo.tamanhoQuadrados,
-        );
-        final aviso =
-            '⚠️ ${alvo.nome} fora de alcance (${dist.toStringAsFixed(1)}m) para ${ataque.nome}!';
-        _atualizarMapaAtual(_anexarLogCombateMapa(mapa, aviso));
-        emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(aviso)));
-        return aviso;
-      }
+    final alcanceMax = Arma.calcularAlcanceMetros(
+      ataque.alcance,
+      ehCorpoACorpo: ehCorpoACorpo,
+    );
+    final dist = atacante.posicao.distanciaMetrosAreas(
+      alvo.posicao,
+      tamanhoEsta: atacante.tamanhoQuadrados,
+      tamanhoOutra: alvo.tamanhoQuadrados,
+    );
+    if (dist > alcanceMax + 0.001) {
+      final aviso =
+          '⚠️ ${alvo.nome} fora de alcance (${dist.toStringAsFixed(1)}m > ${alcanceMax.toStringAsFixed(1)}m) para ${ataque.nome}!';
+      _atualizarMapaAtual(_anexarLogCombateMapa(mapa, aviso));
+      emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(aviso)));
+      return aviso;
     }
 
     final roller = DiceRollService(random: random);
@@ -2732,7 +2879,8 @@ class MestreCubit extends Cubit<MestreState> {
       return msgErro;
     }
 
-    final critico = rollAtq.d20 >= ataque.margemAmeaca;
+    final critico =
+        rollAtq.d20 >= ataque.margemAmeaca && !_tokenImuneACritico(alvo);
     final rollDano = roller.rolarDano(
       expressaoDano: ataque.dano,
       dadoExtra: ataque.parcelasExtras.isEmpty ? ataque.danoExtra : null,

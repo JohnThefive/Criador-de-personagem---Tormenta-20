@@ -71,17 +71,11 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
       cubit: widget.cubit,
       circuloInicial: _resumo.novoCirculoDesbloqueado ?? 0,
       filtroTipoInicial: _resumo.tipoMagiaDesbloqueada,
+      modoEstritoLevelUp: true,
     );
 
     if (magiaAprendida != null && mounted) {
       _recalcularResumo(widget.cubit.personagem);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('✨ Magia "${magiaAprendida.nome}" aprendida com sucesso!'),
-          backgroundColor: const Color(0xFF1D4ED8),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
     }
   }
 
@@ -158,7 +152,10 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
                     const SizedBox(height: 8),
 
                     // 1. Escolha de Poder
-                    _buildCardAcaoPoder(poderesPendentes),
+                    _buildCardAcaoPoder(
+                      poderesPendentes,
+                      ehNivel1Classe: (cl?.nivel ?? 1) < 2,
+                    ),
 
                     const SizedBox(height: 8),
 
@@ -496,7 +493,10 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
     );
   }
 
-  Widget _buildCardAcaoPoder(int poderesPendentes) {
+  Widget _buildCardAcaoPoder(
+    int poderesPendentes, {
+    bool ehNivel1Classe = false,
+  }) {
     final temPendente = poderesPendentes > 0;
     final cor = temPendente
         ? FichaTokens.condition(context)
@@ -532,7 +532,9 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
                 Text(
                   temPendente
                       ? '$poderesPendentes ${poderesPendentes == 1 ? "vaga pendente" : "vagas pendentes"}'
-                      : 'Poderes em dia',
+                      : (ehNivel1Classe
+                            ? 'Nv. 1 na classe: poderes liberados a partir do Nv. 2'
+                            : 'Poderes em dia'),
                   style: TextStyle(
                     color: cor,
                     fontSize: 11.5,
@@ -552,9 +554,11 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
                 borderRadius: BorderRadius.circular(10),
               ),
             ),
-            onPressed: _abrirEscolhaPoder,
+            onPressed: ehNivel1Classe && !temPendente ? null : _abrirEscolhaPoder,
             child: Text(
-              temPendente ? 'Escolher' : 'Gerenciar',
+              temPendente
+                  ? 'Escolher'
+                  : (ehNivel1Classe ? 'Nv. 2+' : 'Gerenciar'),
               style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
             ),
           ),
@@ -610,18 +614,19 @@ class _DialogLevelUpWizardState extends State<DialogLevelUpWizard> {
             ),
           ),
           FilledButton(
+            key: const Key('btn_acao_magia_level_up'),
             style: FilledButton.styleFrom(
               backgroundColor: temPendente ? cor : FichaTokens.border(context),
               foregroundColor: temPendente
                   ? Colors.white
-                  : FichaTokens.textPrimary(context),
+                  : FichaTokens.textSecondary(context),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
               ),
             ),
-            onPressed: _abrirEscolhaMagia,
+            onPressed: temPendente ? _abrirEscolhaMagia : null,
             child: Text(
-              temPendente ? 'Aprender' : 'Catálogo',
+              temPendente ? 'Aprender' : 'Em dia',
               style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
             ),
           ),

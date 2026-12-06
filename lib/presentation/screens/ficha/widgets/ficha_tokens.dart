@@ -221,15 +221,18 @@ class FichaInfoSheet {
                 (par) => Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        par.rotulo,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: FichaTokens.textPrimary(ctx),
+                      Expanded(
+                        child: Text(
+                          par.rotulo,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: FichaTokens.textPrimary(ctx),
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Text(
                         par.valorFormatado,
                         style: TextStyle(

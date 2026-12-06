@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../domain/entities/equipamento/arma.dart';
+import '../../../domain/entities/combate/area_persistente_combate.dart';
 import '../../../domain/entities/combate/combatente.dart';
 import '../../../domain/entities/combate/efeito_ativo_combate.dart';
 import '../../../domain/entities/combate/grid_tatico.dart';
@@ -9,8 +10,12 @@ import '../../../domain/entities/combate/tipo_acao.dart';
 import '../../../domain/entities/combate/tipo_dano.dart';
 import '../../../domain/services/powers_service/effect_engine.dart';
 import '../../../domain/entities/habilidades/modelos_habilidade_duracao.dart';
+import '../../../domain/services/combate_services/calcular_stats_combatente.dart';
 import '../../../domain/services/combate_services/combate_engine.dart';
+import '../../../domain/services/combate_services/gerenciador_duracao_combate.dart';
 import '../../../domain/services/combate_services/movimento_engine.dart';
+import '../../../domain/services/combate_services/resolver_magia_service.dart';
+import '../../../domain/services/combate_services/seletor_alvo_magia_service.dart';
 import '../../../domain/services/habilidades_services/geometria_grid.dart';
 import '../../../domain/services/habilidades_services/relogio_e_cena_service.dart';
 import 'combate_state.dart';
@@ -42,6 +47,7 @@ class CombateCubit extends Cubit<CombateState> {
   final CombateEngine _engine;
   final GeometriaGrid _geometriaGrid;
   final void Function(EventoTurnClock evento)? onEventoTurnClock;
+  final Map<String, Set<String>> _alvosFintadosPorAtacante = {};
 
   CombateCubit({
     CombateEngine? engine,
@@ -57,8 +63,10 @@ class CombateCubit extends Cubit<CombateState> {
     GridMapa? mapa,
     Map<String, Posicao2D>? posicoesIniciais,
     Map<String, int>? iniciativas,
+    Random? random,
   }) {
     if (participantes.isEmpty) return;
+    _alvosFintadosPorAtacante.clear();
 
     final int maxTamanho = participantes
         .map((p) => p.tamanhoQuadrados)
@@ -78,26 +86,81 @@ class CombateCubit extends Cubit<CombateState> {
           },
         );
 
-    // Posicionamento inicial se não fornecido (Heróis à esquerda, Inimigos à direita)
+    // Posicionamento inicial se não fornecido (Heróis à esquerda, Inimigos em posições aleatórias livres à direita)
     final posicoes = <String, Posicao2D>{};
     if (posicoesIniciais != null) {
       posicoes.addAll(posicoesIniciais);
     } else {
-      int yHeroi = 3;
-      int yInimigo = 3;
-      for (final p in participantes) {
-        final span = p.tamanhoQuadrados;
-        if (p.time == TimeCombatente.heroi) {
-          final yMaxHeroi = max(0, gridPadrao.altura - span);
-          posicoes[p.id] = Posicao2D(1, min(yHeroi, yMaxHeroi));
-          yHeroi += span;
-        } else {
-          final xMaxInimigo = max(0, gridPadrao.largura - span);
-          final yMaxInimigo = max(0, gridPadrao.altura - span);
-          final xInimigo = min(8, xMaxInimigo);
-          posicoes[p.id] = Posicao2D(xInimigo, min(yInimigo, yMaxInimigo));
-          yInimigo += span;
+      final rng = random ?? Random();
+      final ocupadas = <Posicao2D>{};
+
+      bool areaLivre(Posicao2D origem, int span) {
+        if (!gridPadrao.areaDentroDosLimites(origem, span)) return false;
+        for (int dx = 0; dx < span; dx++) {
+          for (int dy = 0; dy < span; dy++) {
+            final c = Posicao2D(origem.x + dx, origem.y + dy);
+            if (ocupadas.contains(c) ||
+                gridPadrao.obterTerreno(c) == TipoTerreno.obstaculo) {
+              return false;
+            }
+          }
         }
+        return true;
+      }
+
+      void marcarOcupada(Posicao2D origem, int span) {
+        for (int dx = 0; dx < span; dx++) {
+          for (int dy = 0; dy < span; dy++) {
+            ocupadas.add(Posicao2D(origem.x + dx, origem.y + dy));
+          }
+        }
+      }
+
+      int yHeroi = 3;
+      for (final p in participantes.where((p) => p.time == TimeCombatente.heroi)) {
+        final span = p.tamanhoQuadrados;
+        final candidatosHeroi = <Posicao2D>[
+          Posicao2D(1, yHeroi.clamp(0, max(0, gridPadrao.altura - span))),
+          for (int x = 0; x <= min(2, max(0, gridPadrao.largura - span)); x++)
+            for (int y = 0; y <= max(0, gridPadrao.altura - span); y++)
+              Posicao2D(x, y),
+        ];
+        final escolhido = candidatosHeroi.firstWhere(
+          (pos) => areaLivre(pos, span),
+          orElse: () => Posicao2D(0, min(yHeroi, max(0, gridPadrao.altura - span))),
+        );
+        posicoes[p.id] = escolhido;
+        marcarOcupada(escolhido, span);
+        yHeroi += span;
+      }
+
+      final xMinInimigo = min(
+        max(3, gridPadrao.largura ~/ 2),
+        max(0, gridPadrao.largura - 1),
+      );
+      for (final p in participantes.where((p) => p.time == TimeCombatente.inimigo)) {
+        final span = p.tamanhoQuadrados;
+        final maxX = max(0, gridPadrao.largura - span);
+        final maxY = max(0, gridPadrao.altura - span);
+        final candidatosDireita = <Posicao2D>[
+          for (int x = min(xMinInimigo, maxX); x <= maxX; x++)
+            for (int y = 0; y <= maxY; y++) Posicao2D(x, y),
+        ]..shuffle(rng);
+
+        Posicao2D? escolhido = candidatosDireita
+            .where((pos) => areaLivre(pos, span))
+            .firstOrNull;
+        if (escolhido == null) {
+          final fallback = <Posicao2D>[
+            for (int x = 0; x <= maxX; x++)
+              for (int y = 0; y <= maxY; y++) Posicao2D(x, y),
+          ]..shuffle(rng);
+          escolhido =
+              fallback.where((pos) => areaLivre(pos, span)).firstOrNull ??
+                  Posicao2D(maxX, maxY);
+        }
+        posicoes[p.id] = escolhido;
+        marcarOcupada(escolhido, span);
       }
     }
 
@@ -111,24 +174,70 @@ class CombateCubit extends Cubit<CombateState> {
     } else {
       filaOrdenada = _engine.rolarIniciativa(participantes);
     }
-    final primeiro = filaOrdenada.first;
+    List<Combatente> filaInicial = List.from(filaOrdenada);
+    int rodadaInicial = 1;
+    int indiceInicial = 0;
+    final logsSurpresaInicial = <String>[];
+
+    // R69/R70: Pula combatentes surpreendidos (e inativos) no início da Rodada 1
+    int verificados = 0;
+    while (verificados < filaInicial.length) {
+      final c = filaInicial[indiceInicial];
+      if (rodadaInicial == 1 && c.ehSurpreendido && !c.imuneASurpresa) {
+        logsSurpresaInicial.add(
+          "⚡ ${c.nome} está SURPREENDIDO e não age na 1ª rodada (R69/R70)!",
+        );
+        indiceInicial++;
+        verificados++;
+        if (indiceInicial >= filaInicial.length) {
+          indiceInicial = 0;
+          rodadaInicial = 2;
+          filaInicial = filaInicial
+              .map(
+                (x) => x.ehSurpreendido
+                    ? x.copyWith(
+                        condicoesAtivas: x.condicoesAtivas
+                            .where(
+                              (cond) => cond != CondicaoCombatente.surpreendido,
+                            )
+                            .toList(),
+                      )
+                    : x,
+              )
+              .toList();
+          break;
+        }
+        continue;
+      }
+      if (!c.podeAgir && filaInicial.any((x) => x.podeAgir)) {
+        indiceInicial = (indiceInicial + 1) % filaInicial.length;
+        verificados++;
+        continue;
+      }
+      break;
+    }
+
+    final primeiro = filaInicial[indiceInicial];
 
     final novoLog = [
-      "⚔️ Combate iniciado! Rodada 1.",
-      ...filaOrdenada.map(
+      "⚔️ Combate iniciado! Rodada $rodadaInicial.",
+      ...filaInicial.map(
         (c) => "• ${c.nome} (${c.time.name}): Iniciativa ${c.iniciativaValor}",
       ),
+      ...logsSurpresaInicial,
       "👉 É o turno de ${primeiro.nome}.",
     ];
 
     emit(
       state.copyWith(
-        filaIniciativa: filaOrdenada,
-        rodadaAtual: 1,
-        indiceTurnoAtual: 0,
-        acoesPadraoRestantes: 1,
-        acoesMovimentoRestantes: 1,
-        deslocamentoRestanteMetros: primeiro.deslocamentoEfetivoTurnoMetros,
+        filaIniciativa: filaInicial,
+        rodadaAtual: rodadaInicial,
+        indiceTurnoAtual: indiceInicial,
+        acoesPadraoRestantes: primeiro.podeAgir ? 1 : 0,
+        acoesMovimentoRestantes: primeiro.podeAgir ? 1 : 0,
+        deslocamentoRestanteMetros: primeiro.podeAgir
+            ? primeiro.deslocamentoEfetivoTurnoMetros
+            : 0.0,
         mirouNesteTurno: false,
         ataqueNaoLetalAtivo: false,
         modoMovimentoAtivo: false,
@@ -136,14 +245,14 @@ class CombateCubit extends Cubit<CombateState> {
         posicoesCombatentes: posicoes,
         celulasAlcancaveis: const {},
         custosMovimento: const {},
-        statusCombate: StatusCombate.emAndamento,
+        statusCombate: _engine.verificarFimDeCombate(filaInicial),
         logCombate: novoLog,
         limparUltimoAtaque: true,
       ),
     );
 
     onEventoTurnClock?.call(
-      TurnoIniciado(personagemId: primeiro.id, rodada: 1),
+      TurnoIniciado(personagemId: primeiro.id, rodada: rodadaInicial),
     );
   }
 
@@ -201,6 +310,73 @@ class CombateCubit extends Cubit<CombateState> {
     }
   }
 
+  double _deslocamentoDisponivelParaMover(Combatente c) {
+    if (state.deslocamentoRestanteMetros > 0) {
+      return state.deslocamentoRestanteMetros;
+    }
+    if (state.temAcaoMovimento) {
+      return c.deslocamentoEfetivoTurnoMetros;
+    }
+    return 0.0;
+  }
+
+  List<Combatente> _consumirFintaAposAtaque(
+    List<Combatente> fila,
+    String atacanteId,
+    String defensorId,
+  ) {
+    final alvos = _alvosFintadosPorAtacante[atacanteId];
+    if (alvos == null || !alvos.remove(defensorId)) return fila;
+    if (alvos.isEmpty) _alvosFintadosPorAtacante.remove(atacanteId);
+    return fila.map((c) {
+      if (c.id != defensorId || !c.estaDesprevenido) return c;
+      return c.copyWith(
+        condicoesAtivas: c.condicoesAtivas
+            .where((cond) => cond != CondicaoCombatente.desprevenido)
+            .toList(),
+      );
+    }).toList();
+  }
+
+  bool _caminhoInvestidaLivre({
+    required Posicao2D origem,
+    required Posicao2D destino,
+    required int tamanhoAtacante,
+    required Set<Posicao2D> ocupadasPorOutros,
+    required List<Barreira> barreiras,
+  }) {
+    if (tamanhoAtacante == 1 &&
+        !_geometriaGrid.temLinhaDeEfeito(
+          origem: origem,
+          destinoCelula: destino,
+          barreiras: barreiras,
+        )) {
+      return false;
+    }
+    final dx = destino.x - origem.x;
+    final dy = destino.y - origem.y;
+    final passos = max(dx.abs(), dy.abs()) * 4;
+    if (passos == 0) return false;
+    final visitadas = <Posicao2D>{};
+    for (int i = 1; i <= passos; i++) {
+      final t = i / passos;
+      final px = (origem.x + 0.5 + dx * t).floor();
+      final py = (origem.y + 0.5 + dy * t).floor();
+      final pos = Posicao2D(px, py);
+      if (pos == origem || !visitadas.add(pos)) continue;
+      for (final cel in pos.celulasOcupadas(tamanhoAtacante)) {
+        if (!state.mapaGrid.dentroDosLimites(cel)) return false;
+        final terreno = state.mapaGrid.obterTerreno(cel);
+        if (terreno == TipoTerreno.obstaculo ||
+            terreno == TipoTerreno.dificil) {
+          return false;
+        }
+        if (ocupadasPorOutros.contains(cel)) return false;
+      }
+    }
+    return true;
+  }
+
   /// 3. Ativa/desativa o destaque do Grid para movimentação
   void alternarModoMovimento() {
     if (state.modoMovimentoAtivo) {
@@ -220,7 +396,8 @@ class CombateCubit extends Cubit<CombateState> {
     final posAtual = state.posicoesCombatentes[atual.id];
     if (posAtual == null) return;
 
-    if (!state.temAcaoMovimento && state.deslocamentoRestanteMetros <= 0) {
+    final deslocamentoDisponivel = _deslocamentoDisponivelParaMover(atual);
+    if (deslocamentoDisponivel <= 0) {
       emit(
         state.copyWith(
           logCombate: [
@@ -237,7 +414,7 @@ class CombateCubit extends Cubit<CombateState> {
     final resultado = MovimentoEngine.calcularAlcancaveis(
       mapa: state.mapaGrid,
       inicio: posAtual,
-      deslocamentoMaximoMetros: state.deslocamentoRestanteMetros,
+      deslocamentoMaximoMetros: deslocamentoDisponivel,
       posicoesCombatentes: state.posicoesCombatentes,
       combatentesPorId: combatentesMap,
       combatenteAtivoId: atual.id,
@@ -258,22 +435,55 @@ class CombateCubit extends Cubit<CombateState> {
     Posicao2D destino, {
     double? custo,
   }) {
-    if (custo == null && !state.celulasAlcancaveis.contains(destino)) return;
+    final combatente = state.filaIniciativa
+        .where((c) => c.id == combatenteId)
+        .firstOrNull;
+    final posAtual = state.posicoesCombatentes[combatenteId];
+    if (combatente == null || posAtual == null) return;
 
-    final custoGasto = custo ?? state.custosMovimento[destino] ?? 0.0;
-    final combatente = state.filaIniciativa.firstWhere(
-      (c) => c.id == combatenteId,
-    );
+    final double custoGasto;
+    final jaValidadoNoModo =
+        combatenteId == state.combatenteAtual?.id &&
+        state.celulasAlcancaveis.contains(destino);
+    if (jaValidadoNoModo) {
+      custoGasto = state.custosMovimento[destino] ?? custo ?? 0.0;
+    } else {
+      final deslocamentoDisponivel = _deslocamentoDisponivelParaMover(
+        combatente,
+      );
+      if (deslocamentoDisponivel <= 0) return;
+      final resultado = MovimentoEngine.calcularAlcancaveis(
+        mapa: state.mapaGrid,
+        inicio: posAtual,
+        deslocamentoMaximoMetros: deslocamentoDisponivel,
+        posicoesCombatentes: state.posicoesCombatentes,
+        combatentesPorId: {for (final c in state.filaIniciativa) c.id: c},
+        combatenteAtivoId: combatenteId,
+      );
+      if (!resultado.destinosValidos.contains(destino)) {
+        emit(
+          state.copyWith(
+            logCombate: [
+              ...state.logCombate,
+              "⚠️ ${combatente.nome} não pode se mover para $destino (bloqueado ou fora do deslocamento).",
+            ],
+          ),
+        );
+        return;
+      }
+      custoGasto = resultado.custosMetros[destino] ?? 0.0;
+    }
 
-    // Desconta Ação de Movimento se ainda não foi consumida
-    if (state.acoesMovimentoRestantes > 0) {
+    // Consome Ação de Movimento ou converte Ação Padrão em Movimento recarregando o deslocamento
+    double orcamentoAtual = state.deslocamentoRestanteMetros;
+    if (orcamentoAtual <= 0 || custoGasto > orcamentoAtual + 0.001) {
+      if (!gastarAcao(TipoAcao.movimento)) return;
+      orcamentoAtual = combatente.deslocamentoEfetivoTurnoMetros;
+    } else if (state.acoesMovimentoRestantes > 0) {
       gastarAcao(TipoAcao.movimento);
     }
 
-    final novoRestante = (state.deslocamentoRestanteMetros - custoGasto).clamp(
-      0.0,
-      99.0,
-    );
+    final novoRestante = (orcamentoAtual - custoGasto).clamp(0.0, 99.0);
 
     final novasPosicoes = Map<String, Posicao2D>.from(
       state.posicoesCombatentes,
@@ -313,11 +523,15 @@ class CombateCubit extends Cubit<CombateState> {
 
   /// 6. Executa a ação de movimento "Mirar"
   void executarAcaoMirar() {
+    final consumiuMovimentoOriginal = state.acoesMovimentoRestantes > 0;
     if (!gastarAcao(TipoAcao.movimento)) return;
 
     emit(
       state.copyWith(
         mirouNesteTurno: true,
+        deslocamentoRestanteMetros: consumiuMovimentoOriginal
+            ? 0.0
+            : state.deslocamentoRestanteMetros,
         logCombate: [
           ...state.logCombate,
           "🎯 ${state.combatenteAtual?.nome} usou ação de movimento para Mirar.",
@@ -347,26 +561,24 @@ class CombateCubit extends Cubit<CombateState> {
     final atacante = state.combatenteAtual;
     if (atacante == null) return;
 
-    // Validação de Alcance no Grid Tático do T20
+    // Validação de Alcance no Grid Tático do T20 (corpo a corpo e distância)
     final posAtacante = state.posicoesCombatentes[atacante.id];
     final posDefensor = state.posicoesCombatentes[defensor.id];
     if (posAtacante != null && posDefensor != null) {
-      final bool ehAdjacente = posAtacante.ehAdjacenteArea(
+      final distMetros = posAtacante.distanciaMetrosAreas(
         posDefensor,
         tamanhoEsta: atacante.tamanhoQuadrados,
         tamanhoOutra: defensor.tamanhoQuadrados,
       );
-      if (arma.ehCorpoACorpo && !ehAdjacente) {
-        final distMetros = posAtacante.distanciaMetrosAreas(
-          posDefensor,
-          tamanhoEsta: atacante.tamanhoQuadrados,
-          tamanhoOutra: defensor.tamanhoQuadrados,
-        );
+      final alcanceMax = arma.alcanceMetros;
+      if (distMetros > alcanceMax + 0.001) {
         emit(
           state.copyWith(
             logCombate: [
               ...state.logCombate,
-              "⚠️ ${defensor.nome} está fora de alcance (${distMetros.toStringAsFixed(1)}m)! Armas corpo a corpo exigem adjacência (1,5m). Use a Ação de Movimento para se aproximar.",
+              arma.ehCorpoACorpo
+                  ? "⚠️ ${defensor.nome} está fora de alcance (${distMetros.toStringAsFixed(1)}m)! ${arma.nome} exige ${alcanceMax.toStringAsFixed(1)}m. Use a Ação de Movimento para se aproximar."
+                  : "⚠️ ${defensor.nome} está fora de alcance (${distMetros.toStringAsFixed(1)}m > ${alcanceMax.toStringAsFixed(1)}m) para ${arma.nome} (${arma.alcance})!",
             ],
           ),
         );
@@ -387,6 +599,14 @@ class CombateCubit extends Cubit<CombateState> {
     }
 
     final hooks = consumirHooksAtaque(atacante.id, arma);
+    final statsAtacante = CalcularStatsCombatente.calcular(
+      atacante,
+      state.efeitosAtivos,
+    );
+    final statsDefensor = CalcularStatsCombatente.calcular(
+      defensor,
+      state.efeitosAtivos,
+    );
     final resultado = _engine.executarAtaque(
       atacante: atacante,
       defensor: defensor,
@@ -394,12 +614,16 @@ class CombateCubit extends Cubit<CombateState> {
       alvoEngajadoEmCorpoACorpo: alvoEngajadoEmCorpoACorpo,
       mirou: state.mirouNesteTurno,
       ataqueNaoLetal: state.ataqueNaoLetalAtivo,
-      bonusAtaqueExtra: bonusAtaqueExtra + hooks.ataque,
-      bonusDanoExtra: bonusDanoExtra + hooks.dano,
+      bonusAtaqueExtra:
+          bonusAtaqueExtra + hooks.ataque + statsAtacante.bonusAtaque,
+      bonusDanoExtra: bonusDanoExtra + hooks.dano + statsAtacante.bonusDano,
+      bonusDefesaDefensorExtra: statsDefensor.defesa - defensor.defesa,
     );
 
     // Aplica o dano no defensor usando as regras de ciclo de vida do T20
     List<Combatente> novaFila = state.filaIniciativa;
+    var novasPosicoes = state.posicoesCombatentes;
+    final logsExtrasInvocacao = <String>[];
     bool defensorMorreu = false;
     if (resultado.acerto && resultado.danoTotal > 0) {
       novaFila = novaFila.map((c) {
@@ -416,6 +640,34 @@ class CombateCubit extends Cubit<CombateState> {
         return c;
       }).toList();
     }
+    novaFila = _consumirFintaAposAtaque(novaFila, atacante.id, defensor.id);
+
+    // Invocação ao chegar a 0 PV ou morrer desaparece automaticamente da fila e do grid
+    final invocacaoEliminada = novaFila
+        .whereType<CombatenteInvocacao>()
+        .where((inv) => inv.pvAtual <= 0 || inv.estaMorto)
+        .map((inv) => inv.id)
+        .toSet();
+    int indiceAjustado = state.indiceTurnoAtual;
+    if (invocacaoEliminada.isNotEmpty) {
+      final idAtualAntes = state.combatenteAtual?.id;
+      for (final c in novaFila.where((c) => invocacaoEliminada.contains(c.id))) {
+        logsExtrasInvocacao.add(
+          '💨 ${c.nome} desapareceu ao chegar a 0 PV.',
+        );
+      }
+      novaFila =
+          novaFila.where((c) => !invocacaoEliminada.contains(c.id)).toList();
+      novasPosicoes = Map<String, Posicao2D>.from(novasPosicoes)
+        ..removeWhere((k, _) => invocacaoEliminada.contains(k));
+      if (novaFila.isNotEmpty && idAtualAntes != null) {
+        final idx = novaFila.indexWhere((c) => c.id == idAtualAntes);
+        indiceAjustado =
+            idx >= 0 ? idx : state.indiceTurnoAtual.clamp(0, novaFila.length - 1);
+      } else {
+        indiceAjustado = 0;
+      }
+    }
 
     if (defensorMorreu) {
       onEventoTurnClock?.call(PersonagemMorreu(defensor.id));
@@ -427,6 +679,7 @@ class CombateCubit extends Cubit<CombateState> {
       ...state.logCombate,
       resultado.logResumo,
       if (resultado.acerto) "💥 ${resultado.detalheDano}",
+      ...logsExtrasInvocacao,
     ];
 
     if (statusFinal == StatusCombate.vitoria) {
@@ -438,6 +691,8 @@ class CombateCubit extends Cubit<CombateState> {
     emit(
       state.copyWith(
         filaIniciativa: novaFila,
+        indiceTurnoAtual: indiceAjustado,
+        posicoesCombatentes: novasPosicoes,
         ultimoResultadoAtaque: resultado,
         statusCombate: statusFinal,
         logCombate: novoLog,
@@ -445,7 +700,7 @@ class CombateCubit extends Cubit<CombateState> {
     );
   }
 
-  /// 7b. Executa a ação padrão Fintar (Enganação vs Reflexos)
+  /// 7b. Executa a ação padrão Fintar (Enganação vs Reflexos, alcance curto 9m)
   void executarFintar({
     required Combatente defensor,
     int? d20Enganacao,
@@ -453,6 +708,28 @@ class CombateCubit extends Cubit<CombateState> {
   }) {
     final atacante = state.combatenteAtual;
     if (atacante == null) return;
+
+    final posAtacante = state.posicoesCombatentes[atacante.id];
+    final posDefensor = state.posicoesCombatentes[defensor.id];
+    if (posAtacante != null && posDefensor != null) {
+      final distMetros = posAtacante.distanciaMetrosAreas(
+        posDefensor,
+        tamanhoEsta: atacante.tamanhoQuadrados,
+        tamanhoOutra: defensor.tamanhoQuadrados,
+      );
+      if (distMetros > 9.0 + 0.001) {
+        emit(
+          state.copyWith(
+            logCombate: [
+              ...state.logCombate,
+              "⚠️ ${defensor.nome} está fora do alcance curto (9.0m) para Fintar (${distMetros.toStringAsFixed(1)}m)!",
+            ],
+          ),
+        );
+        return;
+      }
+    }
+
     if (!gastarAcao(TipoAcao.padrao)) {
       emit(
         state.copyWith(
@@ -465,12 +742,40 @@ class CombateCubit extends Cubit<CombateState> {
       return;
     }
 
+    final statsAtacante = CalcularStatsCombatente.calcular(
+      atacante,
+      state.efeitosAtivos,
+    );
+    final statsDefensor = CalcularStatsCombatente.calcular(
+      defensor,
+      state.efeitosAtivos,
+    );
+    int modEnganacao = 0;
+    if (atacante is CombatenteJogador) {
+      modEnganacao = statsAtacante.pericia('ENGANACAO', atributoChave: 'CAR');
+    } else if (atacante is CombatenteMonstro) {
+      for (final e in atacante.fichaMonstro.pericias.entries) {
+        final k = e.key.toLowerCase();
+        if (k == 'enganação' || k == 'enganacao') {
+          modEnganacao = e.value;
+          break;
+        }
+      }
+    }
+
+    final jaEstavaDesprevenido = defensor.estaDesprevenido;
     final resultado = _engine.executarFintar(
       atacante: atacante,
       defensor: defensor,
       d20Enganacao: d20Enganacao,
       d20Reflexos: d20Reflexos,
+      modEnganacaoAtacante: modEnganacao,
+      modReflexosDefensor: statsDefensor.modReflexos,
     );
+
+    if (resultado.sucesso && !jaEstavaDesprevenido) {
+      (_alvosFintadosPorAtacante[atacante.id] ??= <String>{}).add(defensor.id);
+    }
 
     final novaFila = state.filaIniciativa.map((c) {
       return c.id == defensor.id ? resultado.defensorAtualizado : c;
@@ -492,6 +797,28 @@ class CombateCubit extends Cubit<CombateState> {
   }) {
     final atacante = state.combatenteAtual;
     if (atacante == null) return;
+
+    final posAtacante = state.posicoesCombatentes[atacante.id];
+    final posDefensor = state.posicoesCombatentes[defensor.id];
+    if (posAtacante != null && posDefensor != null) {
+      final distMetros = posAtacante.distanciaMetrosAreas(
+        posDefensor,
+        tamanhoEsta: atacante.tamanhoQuadrados,
+        tamanhoOutra: defensor.tamanhoQuadrados,
+      );
+      final alcanceMax = max(1.5, _deslocamentoDisponivelParaMover(atacante));
+      if (distMetros > alcanceMax + 0.001) {
+        emit(
+          state.copyWith(
+            logCombate: [
+              ...state.logCombate,
+              "⚠️ ${defensor.nome} está fora do alcance de movimento para Atropelar (${distMetros.toStringAsFixed(1)}m > ${alcanceMax.toStringAsFixed(1)}m)!",
+            ],
+          ),
+        );
+        return;
+      }
+    }
 
     if (!gastarAcao(TipoAcao.movimento)) {
       if (!gastarAcao(TipoAcao.padrao)) {
@@ -535,6 +862,18 @@ class CombateCubit extends Cubit<CombateState> {
     final atacante = state.combatenteAtual;
     if (atacante == null) return;
 
+    if (!arma.ehCorpoACorpo) {
+      emit(
+        state.copyWith(
+          logCombate: [
+            ...state.logCombate,
+            "⚠️ Investida exige uma arma corpo a corpo (${arma.nome} é de ataque à distância)!",
+          ],
+        ),
+      );
+      return;
+    }
+
     if (state.acoesPadraoRestantes < 1 || state.acoesMovimentoRestantes < 1) {
       emit(
         state.copyWith(
@@ -550,6 +889,7 @@ class CombateCubit extends Cubit<CombateState> {
     final posAtacante = state.posicoesCombatentes[atacante.id];
     final posDefensor = state.posicoesCombatentes[defensor.id];
     double distanciaMetros = 3.0;
+    Posicao2D? melhorDestino;
 
     if (posAtacante != null && posDefensor != null) {
       distanciaMetros = posAtacante.distanciaMetrosAreas(
@@ -580,26 +920,24 @@ class CombateCubit extends Cubit<CombateState> {
         );
         return;
       }
-    }
 
-    gastarAcao(TipoAcao.completa);
-
-    // Reposiciona o atacante adjacente ao defensor no grid respeitando footprints N×N
-    final novasPosicoes = Map<String, Posicao2D>.from(state.posicoesCombatentes);
-    if (posAtacante != null && posDefensor != null) {
+      // Valida linha reta desobstruída (sem paredes, terreno difícil ou criaturas no trajeto)
       final celulasOcupadasPorOutros = <Posicao2D>{};
       for (final c in state.filaIniciativa) {
         if (c.id == atacante.id) continue;
-        final posOutro = novasPosicoes[c.id];
+        final posOutro = state.posicoesCombatentes[c.id];
         if (posOutro != null) {
           celulasOcupadasPorOutros.addAll(
             posOutro.celulasOcupadas(c.tamanhoQuadrados),
           );
         }
       }
+      final barreiras = _geometriaGrid.construirBarreirasObstaculos(
+        state.mapaGrid,
+      );
 
-      Posicao2D? melhorDestino;
       int melhorDistParaAtacante = 1 << 20;
+      int melhorDistEuclid2 = 1 << 20;
       for (int x = 0; x <= state.mapaGrid.largura - atacante.tamanhoQuadrados; x++) {
         for (int y = 0; y <= state.mapaGrid.altura - atacante.tamanhoQuadrados; y++) {
           final candidato = Posicao2D(x, y);
@@ -610,31 +948,72 @@ class CombateCubit extends Cubit<CombateState> {
           )) {
             continue;
           }
-          final celulasCandidato = candidato.celulasOcupadas(atacante.tamanhoQuadrados);
-          final bloqueado = celulasCandidato.any((cel) =>
-              celulasOcupadasPorOutros.contains(cel) ||
-              state.mapaGrid.obterTerreno(cel) == TipoTerreno.obstaculo);
-          if (bloqueado) continue;
+          final distDeslocamento = posAtacante.distanciaMetrosAreas(
+            candidato,
+            tamanhoEsta: atacante.tamanhoQuadrados,
+            tamanhoOutra: atacante.tamanhoQuadrados,
+          );
+          if (distDeslocamento > dobroDeslocamento + 0.001) continue;
+          if (!_caminhoInvestidaLivre(
+            origem: posAtacante,
+            destino: candidato,
+            tamanhoAtacante: atacante.tamanhoQuadrados,
+            ocupadasPorOutros: celulasOcupadasPorOutros,
+            barreiras: barreiras,
+          )) {
+            continue;
+          }
 
           final dAtk = candidato.distanciaParaArea(
             posAtacante,
             tamanhoEsta: atacante.tamanhoQuadrados,
             tamanhoOutra: atacante.tamanhoQuadrados,
           );
-          if (dAtk < melhorDistParaAtacante) {
+          final dxE = candidato.x - posAtacante.x;
+          final dyE = candidato.y - posAtacante.y;
+          final dEuclid2 = dxE * dxE + dyE * dyE;
+          if (dAtk < melhorDistParaAtacante ||
+              (dAtk == melhorDistParaAtacante && dEuclid2 < melhorDistEuclid2)) {
             melhorDistParaAtacante = dAtk;
+            melhorDistEuclid2 = dEuclid2;
             melhorDestino = candidato;
           }
         }
       }
 
-      novasPosicoes[atacante.id] = melhorDestino ?? posAtacante;
+      if (melhorDestino == null) {
+        emit(
+          state.copyWith(
+            logCombate: [
+              ...state.logCombate,
+              "⚠️ Caminho bloqueado para Investida (obstáculo, terreno difícil ou criatura no trajeto)!",
+            ],
+          ),
+        );
+        return;
+      }
+    }
+
+    gastarAcao(TipoAcao.completa);
+
+    final novasPosicoes = Map<String, Posicao2D>.from(state.posicoesCombatentes);
+    if (melhorDestino != null) {
+      novasPosicoes[atacante.id] = melhorDestino;
     }
 
     final hooks = consumirHooksAtaque(atacante.id, arma);
+    final statsAtacante = CalcularStatsCombatente.calcular(
+      atacante,
+      state.efeitosAtivos,
+    );
+    final statsDefensor = CalcularStatsCombatente.calcular(
+      defensor,
+      state.efeitosAtivos,
+    );
     final resInvestida = _engine.executarInvestida(
-      bonusAtaqueExtra: hooks.ataque,
-      bonusDanoExtra: hooks.dano,
+      bonusAtaqueExtra: hooks.ataque + statsAtacante.bonusAtaque,
+      bonusDanoExtra: hooks.dano + statsAtacante.bonusDano,
+      bonusDefesaDefensorExtra: statsDefensor.defesa - defensor.defesa,
       atacante: atacante,
       defensor: defensor,
       arma: arma,
@@ -654,10 +1033,28 @@ class CombateCubit extends Cubit<CombateState> {
         return c;
       }).toList();
     }
+    novaFila = _consumirFintaAposAtaque(novaFila, atacante.id, defensor.id);
 
     if (defensorMorreu) {
       onEventoTurnClock?.call(PersonagemMorreu(defensor.id));
     }
+
+    // R63: aplica penalidade de -2 na Defesa do atacante até o início do próximo turno dele
+    final efeitoPenalidadeId = 'investida_def_${atacante.id}';
+    final novosEfeitos = [
+      ...state.efeitosAtivos.where((e) => e.id != efeitoPenalidadeId),
+      EfeitoAtivoCombate(
+        id: efeitoPenalidadeId,
+        nome: 'Investida (-2 Defesa)',
+        descricaoEfeito: '-2 na Defesa até o início do próximo turno (Investida).',
+        combatenteId: atacante.id,
+        conjuradorId: atacante.id,
+        duracaoTipo: TipoDuracao.cena,
+        modificadores: const [
+          ModificadorStatEfeito(alvo: AlvoStatEfeito.defesa, valor: -2),
+        ],
+      ),
+    ];
 
     final statusFinal = _engine.verificarFimDeCombate(novaFila);
 
@@ -668,6 +1065,7 @@ class CombateCubit extends Cubit<CombateState> {
         deslocamentoRestanteMetros: 0,
         ultimoResultadoAtaque: resInvestida.ataque,
         statusCombate: statusFinal,
+        efeitosAtivos: novosEfeitos,
         logCombate: [
           ...state.logCombate,
           resInvestida.log,
@@ -689,6 +1087,28 @@ class CombateCubit extends Cubit<CombateState> {
   }) {
     final atacante = state.combatenteAtual;
     if (atacante == null) return;
+
+    final posAtacante = state.posicoesCombatentes[atacante.id];
+    final posDefensor = state.posicoesCombatentes[defensor.id];
+    if (posAtacante != null && posDefensor != null) {
+      final distMetros = posAtacante.distanciaMetrosAreas(
+        posDefensor,
+        tamanhoEsta: atacante.tamanhoQuadrados,
+        tamanhoOutra: defensor.tamanhoQuadrados,
+      );
+      final alcanceMax = armaAtacante.alcanceMetros;
+      if (distMetros > alcanceMax + 0.001) {
+        emit(
+          state.copyWith(
+            logCombate: [
+              ...state.logCombate,
+              "⚠️ ${defensor.nome} está fora de alcance (${distMetros.toStringAsFixed(1)}m > ${alcanceMax.toStringAsFixed(1)}m) para a manobra Quebrar com ${armaAtacante.nome}!",
+            ],
+          ),
+        );
+        return;
+      }
+    }
 
     if (!gastarAcao(TipoAcao.padrao)) {
       emit(
@@ -748,112 +1168,170 @@ class CombateCubit extends Cubit<CombateState> {
     );
   }
 
-  /// 8. Atrasar Ação
+  /// 8. Atrasar Ação (ou reordenar iniciativa preservando o ponteiro de turno)
   void atrasarIniciativa(int novaIniciativa) {
     final atual = state.combatenteAtual;
     if (atual == null) return;
 
+    final indiceAntes = state.indiceTurnoAtual;
     final novaFila = _engine.atrasarIniciativa(
       filaAtual: state.filaIniciativa,
       combatenteId: atual.id,
       novaIniciativa: novaIniciativa,
     );
+    final novoIndiceDoAtual = novaFila.indexWhere((c) => c.id == atual.id);
+    if (novoIndiceDoAtual == -1) return;
 
-    emit(
-      state.copyWith(
-        filaIniciativa: novaFila,
-        logCombate: [
-          ...state.logCombate,
-          "⏳ ${atual.nome} atrasou sua iniciativa para $novaIniciativa.",
-        ],
-      ),
-    );
+    // Se o combatente atrasou para uma posição posterior na fila, o turno passa
+    // para quem assumiu seu slot anterior; caso contrário, o ponteiro segue o próprio combatente.
+    final bool passouTurno = novoIndiceDoAtual > indiceAntes;
+    final int novoIndiceTurno = passouTurno
+        ? indiceAntes.clamp(0, novaFila.length - 1)
+        : novoIndiceDoAtual;
+    final proximoAtivo = novaFila[novoIndiceTurno];
+
+    if (passouTurno) {
+      final novosEfeitos = state.efeitosAtivos
+          .where((e) => e.id != 'investida_def_${proximoAtivo.id}')
+          .toList();
+      emit(
+        state.copyWith(
+          filaIniciativa: novaFila,
+          indiceTurnoAtual: novoIndiceTurno,
+          acoesPadraoRestantes: proximoAtivo.podeAgir ? 1 : 0,
+          acoesMovimentoRestantes: proximoAtivo.podeAgir ? 1 : 0,
+          deslocamentoRestanteMetros: proximoAtivo.podeAgir
+              ? proximoAtivo.deslocamentoEfetivoTurnoMetros
+              : 0.0,
+          mirouNesteTurno: false,
+          modoMovimentoAtivo: false,
+          celulasAlcancaveis: const {},
+          custosMovimento: const {},
+          efeitosAtivos: novosEfeitos,
+          logCombate: [
+            ...state.logCombate,
+            "⏳ ${atual.nome} atrasou sua iniciativa para $novaIniciativa. 👉 Turno de ${proximoAtivo.nome}.",
+          ],
+        ),
+      );
+      onEventoTurnClock?.call(
+        TurnoIniciado(
+          personagemId: proximoAtivo.id,
+          rodada: state.rodadaAtual,
+        ),
+      );
+    } else {
+      emit(
+        state.copyWith(
+          filaIniciativa: novaFila,
+          indiceTurnoAtual: novoIndiceTurno,
+          logCombate: [
+            ...state.logCombate,
+            "⏳ ${atual.nome} ajustou sua iniciativa para $novaIniciativa.",
+          ],
+        ),
+      );
+    }
   }
 
-  /// 9. Passa para o próximo turno, processa sangramento e cicla rodada
+  /// 9. Passa para o próximo turno, processa sangramento, pula surpreendidos/incapacitados e cicla rodada
   void proximoTurno() {
     if (state.filaIniciativa.isEmpty) return;
 
-    int proximoIndex = state.indiceTurnoAtual + 1;
+    int proximoIndex = state.indiceTurnoAtual;
     int novaRodada = state.rodadaAtual;
-    bool avancouRodada = false;
-
-    if (proximoIndex >= state.filaIniciativa.length) {
-      proximoIndex = 0;
-      novaRodada++;
-      avancouRodada = true;
-    }
-
     List<Combatente> filaAtualizada = List.from(state.filaIniciativa);
     final novosLogs = <String>[];
 
-    // R70: A partir da 2ª rodada, os surpreendidos agem normalmente (remove CondicaoCombatente.surpreendido)
-    if (avancouRodada && novaRodada >= 2) {
-      filaAtualizada = filaAtualizada.map((c) {
-        if (c.ehSurpreendido) {
-          return c.copyWith(
-            condicoesAtivas: c.condicoesAtivas
-                .where((cond) => cond != CondicaoCombatente.surpreendido)
-                .toList(),
-          );
-        }
-        return c;
-      }).toList();
+    void limparSurpresaRodada2() {
+      filaAtualizada = filaAtualizada
+          .map(
+            (c) => c.ehSurpreendido
+                ? c.copyWith(
+                    condicoesAtivas: c.condicoesAtivas
+                        .where(
+                          (cond) => cond != CondicaoCombatente.surpreendido,
+                        )
+                        .toList(),
+                  )
+                : c,
+          )
+          .toList();
     }
 
-    var novoCombatente = filaAtualizada[proximoIndex];
-
-    // R69 e R70: Surpreendidos pulam a 1ª rodada (salvo imunes a surpresa)
-    if (novaRodada == 1 &&
-        novoCombatente.ehSurpreendido &&
-        !novoCombatente.imuneASurpresa) {
-      novosLogs.add(
-        "⚡ ${novoCombatente.nome} está SURPREENDIDO e não age na 1ª rodada (R69/R70)!",
-      );
+    // Avança até encontrar um combatente capaz de agir, processando sangramento e
+    // pulando múltiplos surpreendidos na 1ª rodada (R69/R70) ou mortos/inconscientes.
+    final maxPassos = filaAtualizada.length * 2;
+    int passos = 0;
+    while (passos < maxPassos) {
+      passos++;
       proximoIndex++;
       if (proximoIndex >= filaAtualizada.length) {
         proximoIndex = 0;
         novaRodada++;
-        avancouRodada = true;
-        filaAtualizada = filaAtualizada.map((c) {
-          if (c.ehSurpreendido) {
-            return c.copyWith(
-              condicoesAtivas: c.condicoesAtivas
-                  .where((cond) => cond != CondicaoCombatente.surpreendido)
-                  .toList(),
-            );
-          }
-          return c;
-        }).toList();
-      }
-      novoCombatente = filaAtualizada[proximoIndex];
-    }
-
-    // Processa início do turno (ex: Teste de Sangramento / Estabilização)
-    final (combatenteAposInicio, logInicio) = _engine.processarInicioTurno(
-      novoCombatente,
-    );
-
-    if (logInicio.isNotEmpty) {
-      novosLogs.add(logInicio);
-      filaAtualizada[proximoIndex] = combatenteAposInicio;
-      novoCombatente = combatenteAposInicio;
-    }
-
-    // Processa duração dos efeitos ativos na virada de rodada
-    List<EfeitoAtivoCombate> novosEfeitos = state.efeitosAtivos;
-    if (novaRodada > state.rodadaAtual) {
-      final atualizados = <EfeitoAtivoCombate>[];
-      for (final efeito in state.efeitosAtivos) {
-        final rest = efeito.rodadasRestantes - 1;
-        if (rest > 0) {
-          atualizados.add(efeito.copyWith(rodadasRestantes: rest));
-        } else {
-          novosLogs.add("⌛ O efeito '${efeito.nome}' expirou.");
+        if (novaRodada >= 2) {
+          limparSurpresaRodada2();
         }
       }
-      novosEfeitos = atualizados;
-      onEventoTurnClock?.call(RodadaAvancada(novaRodada));
+
+      var candidato = filaAtualizada[proximoIndex];
+
+      // R69/R70: Surpreendidos pulam a 1ª rodada (salvo imunes a surpresa)
+      if (novaRodada == 1 &&
+          candidato.ehSurpreendido &&
+          !candidato.imuneASurpresa) {
+        novosLogs.add(
+          "⚡ ${candidato.nome} está SURPREENDIDO e não age na 1ª rodada (R69/R70)!",
+        );
+        continue;
+      }
+
+      // Processa início do turno (ex: Teste de Sangramento / Estabilização R71)
+      final (combatenteAposInicio, logInicio) = _engine.processarInicioTurno(
+        candidato,
+      );
+      if (logInicio.isNotEmpty) {
+        novosLogs.add(logInicio);
+        filaAtualizada[proximoIndex] = combatenteAposInicio;
+        candidato = combatenteAposInicio;
+      }
+
+      // Se o combate acabou após sangramento ou todos incapacitados, interrompe busca
+      if (_engine.verificarFimDeCombate(filaAtualizada) !=
+          StatusCombate.emAndamento) {
+        break;
+      }
+
+      // Mortos ou inconscientes não recebem turno ativo quando há combatentes ativos
+      if (!candidato.podeAgir) {
+        if (filaAtualizada.any((c) => c.podeAgir)) {
+          novosLogs.add(
+            "⏭️ ${candidato.nome} [${candidato.estadoVida.label}] está incapacitado e pula o turno.",
+          );
+          continue;
+        }
+        break;
+      }
+
+      break;
+    }
+
+    final novoCombatente = filaAtualizada[proximoIndex];
+
+    // Processa duração dos efeitos ativos (rodadas apenas; cena/dia expiram por evento)
+    List<EfeitoAtivoCombate> novosEfeitos = state.efeitosAtivos
+        .where((e) => e.id != 'investida_def_${novoCombatente.id}')
+        .toList();
+    if (novaRodada > state.rodadaAtual) {
+      final rodadasPassadas = novaRodada - state.rodadaAtual;
+      for (int r = 0; r < rodadasPassadas; r++) {
+        final resRodada = GerenciadorDuracaoCombate.processarViradaDeRodada(
+          novosEfeitos,
+        );
+        novosEfeitos = resRodada.efeitosRestantes;
+        novosLogs.addAll(resRodada.logs);
+        onEventoTurnClock?.call(RodadaAvancada(state.rodadaAtual + r + 1));
+      }
     }
 
     onEventoTurnClock?.call(
@@ -871,9 +1349,11 @@ class CombateCubit extends Cubit<CombateState> {
         filaIniciativa: filaAtualizada,
         indiceTurnoAtual: proximoIndex,
         rodadaAtual: novaRodada,
-        acoesPadraoRestantes: 1,
-        acoesMovimentoRestantes: 1,
-        deslocamentoRestanteMetros: novoCombatente.deslocamentoEfetivoTurnoMetros,
+        acoesPadraoRestantes: novoCombatente.podeAgir ? 1 : 0,
+        acoesMovimentoRestantes: novoCombatente.podeAgir ? 1 : 0,
+        deslocamentoRestanteMetros: novoCombatente.podeAgir
+            ? novoCombatente.deslocamentoEfetivoTurnoMetros
+            : 0.0,
         mirouNesteTurno: false,
         modoMovimentoAtivo: false,
         celulasAlcancaveis: const {},
@@ -1323,16 +1803,29 @@ class CombateCubit extends Cubit<CombateState> {
     bool ehCura = false,
     TipoDano? tipoDano,
   }) {
-    if (consomeAcaoPadrao) {
-      gastarAcao(TipoAcao.padrao);
+    if (consomeAcaoPadrao && !gastarAcao(TipoAcao.padrao)) {
+      emit(
+        state.copyWith(
+          logCombate: [
+            ...state.logCombate,
+            "⚠️ ${state.combatenteAtual?.nome ?? 'Combatente'} não possui Ação Padrão disponível!",
+          ],
+        ),
+      );
+      return;
     }
 
-    final novaFila = state.filaIniciativa.map((c) {
+    var novaFila = state.filaIniciativa.map((c) {
       if (c.id == alvo.id) {
         return ehCura ? c.aplicarCura(dano) : c.aplicarDano(dano, tipo: tipoDano);
       }
       return c;
     }).toList();
+
+    final atacanteId = state.combatenteAtual?.id;
+    if (!ehCura && consomeAcaoPadrao && atacanteId != null) {
+      novaFila = _consumirFintaAposAtaque(novaFila, atacanteId, alvo.id);
+    }
 
     final statusFinal = _engine.verificarFimDeCombate(novaFila);
 
@@ -1412,6 +1905,430 @@ class CombateCubit extends Cubit<CombateState> {
     );
   }
 
+  /// Calcula as opções válidas de alvo (criaturas ou pontos no grid) para uma conjuração resolvida,
+  /// refletindo automaticamente aprimoramentos que alteram alcance ou modo de alvo.
+  OpcoesAlvoMagia calcularOpcoesAlvoConjuracao(
+    ConjuracaoResolvida conjuracao, {
+    bool apenasPontosDesocupados = false,
+  }) {
+    final conjurador = state.filaIniciativa
+            .where((c) => c.id == conjuracao.conjuradorId)
+            .firstOrNull ??
+        state.combatenteAtual;
+    if (conjurador == null) {
+      return OpcoesAlvoMagia(
+        modoAlvo: conjuracao.modoAlvo,
+        alcanceMetros: SeletorAlvoMagiaService.alcanceMetros(conjuracao.alcance),
+        permiteMultiplosAlvos: false,
+        criaturasValidas: const [],
+        pontosValidos: const {},
+      );
+    }
+    final origem =
+        state.posicoesCombatentes[conjurador.id] ?? const Posicao2D(0, 0);
+    return SeletorAlvoMagiaService.calcularOpcoes(
+      conjuracao: conjuracao,
+      conjurador: conjurador,
+      origem: origem,
+      mapa: state.mapaGrid,
+      todosCombatentes: state.filaIniciativa,
+      posicoes: state.posicoesCombatentes,
+      apenasPontosDesocupados: apenasPontosDesocupados,
+    );
+  }
+
+  /// Cria uma entidade invocada em um ponto desocupado dentro do alcance da magia,
+  /// inserindo-a na ordem de iniciativa com o snapshot congelado da [ConjuracaoResolvida].
+  bool conjurarEntidade({
+    required ConjuracaoResolvida conjuracao,
+    required Posicao2D ponto,
+    int? iniciativaValor,
+  }) {
+    if (conjuracao.invocacaoResolvida == null) return false;
+    final conjurador = state.filaIniciativa
+        .where((c) => c.id == conjuracao.conjuradorId)
+        .firstOrNull;
+    if (conjurador == null) return false;
+
+    if (conjurador.pmAtual < conjuracao.custoPmTotal) {
+      registrarLog(
+        '⚠️ ${conjurador.nome} não tem PM suficiente (${conjurador.pmAtual} PM) para conjurar ${conjuracao.magiaNome} (${conjuracao.custoPmTotal} PM).',
+      );
+      return false;
+    }
+
+    final opcoes = calcularOpcoesAlvoConjuracao(
+      conjuracao,
+      apenasPontosDesocupados: true,
+    );
+    final check = SeletorAlvoMagiaService.validarPonto(
+      ponto: ponto,
+      opcoes: opcoes,
+    );
+    if (!check.valido) {
+      registrarLog('⚠️ ${check.motivo}');
+      return false;
+    }
+
+    final idAtualAntes = state.combatenteAtual?.id;
+    final novaId =
+        'inv_${conjuracao.magiaId}_${DateTime.now().microsecondsSinceEpoch}';
+    final invocacao = CombatenteInvocacao.deConjuracao(
+      id: novaId,
+      conjuracao: conjuracao,
+      time: conjurador.time,
+      iniciativaValor: iniciativaValor ?? (conjurador.iniciativaValor - 1),
+    );
+
+    final filaAtualizada = state.filaIniciativa
+        .map(
+          (c) => c.id == conjurador.id
+              ? c.copyWith(pmAtual: c.pmAtual - conjuracao.custoPmTotal)
+              : c,
+        )
+        .toList()
+      ..add(invocacao);
+    final filaOrdenada = _engine.ordenarIniciativa(filaAtualizada);
+    final novoIndice = idAtualAntes != null
+        ? max(0, filaOrdenada.indexWhere((c) => c.id == idAtualAntes))
+        : state.indiceTurnoAtual;
+
+    final novasPosicoes = Map<String, Posicao2D>.from(state.posicoesCombatentes)
+      ..[invocacao.id] = ponto;
+
+    emit(
+      state.copyWith(
+        filaIniciativa: filaOrdenada,
+        indiceTurnoAtual: novoIndice,
+        posicoesCombatentes: novasPosicoes,
+        logCombate: [
+          ...state.logCombate,
+          conjuracao.resumoLog(conjurador.nome),
+          '🐾 ${invocacao.nome} surgiu em (${ponto.x}, ${ponto.y}) [PV ${invocacao.pvMax}, DEF ${invocacao.defesa}].',
+        ],
+      ),
+    );
+    return true;
+  }
+
+  /// Remove manualmente uma entidade invocada (dispensar / destruição).
+  void dispensarEntidade(String entidadeId) {
+    final alvo = state.filaIniciativa
+        .whereType<CombatenteInvocacao>()
+        .where((c) => c.id == entidadeId)
+        .firstOrNull;
+    if (alvo == null) return;
+
+    final idAtualAntes = state.combatenteAtual?.id;
+    final novaFila =
+        state.filaIniciativa.where((c) => c.id != entidadeId).toList();
+    final novasPosicoes = Map<String, Posicao2D>.from(state.posicoesCombatentes)
+      ..remove(entidadeId);
+    final int novoIndice;
+    if (novaFila.isEmpty) {
+      novoIndice = 0;
+    } else if (idAtualAntes != null) {
+      final idx = novaFila.indexWhere((c) => c.id == idAtualAntes);
+      novoIndice =
+          idx >= 0 ? idx : state.indiceTurnoAtual.clamp(0, novaFila.length - 1);
+    } else {
+      novoIndice = 0;
+    }
+
+    emit(
+      state.copyWith(
+        filaIniciativa: novaFila,
+        indiceTurnoAtual: novoIndice,
+        posicoesCombatentes: novasPosicoes,
+        logCombate: [
+          ...state.logCombate,
+          '💨 ${alvo.nome} foi dispensada do combate.',
+        ],
+      ),
+    );
+  }
+
+  /// Cria uma área/objeto persistente no grid (ex.: Controlar Fogo / Bola de Fogo móvel),
+  /// preservando o snapshot congelado da [ConjuracaoResolvida].
+  bool criarAreaPersistente({
+    required ConjuracaoResolvida conjuracao,
+    required Posicao2D ponto,
+    TipoArea? tipoAreaOverride,
+    bool cobrarPm = true,
+  }) {
+    final conjurador = state.filaIniciativa
+        .where((c) => c.id == conjuracao.conjuradorId)
+        .firstOrNull;
+    if (conjurador == null) return false;
+    if (cobrarPm && conjurador.pmAtual < conjuracao.custoPmTotal) {
+      registrarLog(
+        '⚠️ ${conjurador.nome} não tem PM suficiente (${conjurador.pmAtual} PM) para criar ${conjuracao.magiaNome}.',
+      );
+      return false;
+    }
+
+    final tipoArea = tipoAreaOverride ?? _parseTipoArea(conjuracao.formaArea);
+    final tamanhoMetros = conjuracao.areaMetros ?? 1.5;
+    final posLancador =
+        state.posicoesCombatentes[conjurador.id] ?? const Posicao2D(0, 0);
+    final alcance = SeletorAlvoMagiaService.alcanceMetros(conjuracao.alcance);
+
+    final calc = _geometriaGrid.calcularAreaTaticaNoMapa(
+      mapa: state.mapaGrid,
+      posLancador: posLancador,
+      tipoArea: tipoArea,
+      tamanhoMetros: tamanhoMetros,
+      pontoAlvo: ponto,
+      alcanceMaximoMetros: alcance,
+      ehAlcancePessoal: conjuracao.modoAlvo == ModoAlvoMagia.pessoal,
+    );
+
+    final dur = ConjuracaoResolvida.interpretarDuracao(conjuracao.duracao);
+    final area = AreaPersistenteCombate(
+      id: 'area_${conjuracao.magiaId}_${DateTime.now().microsecondsSinceEpoch}',
+      criadorId: conjurador.id,
+      rotulo: conjuracao.magiaNome,
+      tipoArea: tipoArea,
+      tamanhoMetros: tamanhoMetros,
+      centro: ponto,
+      celulasAfetadas: calc.celulasArea,
+      movivel: conjuracao.areaMovel,
+      alcanceMovimentoMetros: conjuracao.alcanceMovimentoAreaMetros,
+      duracaoTipo: dur.tipo,
+      unidadeDuracao: dur.unidade,
+      rodadasRestantes: dur.rodadas,
+      conjuracaoSnapshot: conjuracao,
+    );
+
+    final novaFila = cobrarPm
+        ? state.filaIniciativa
+            .map(
+              (c) => c.id == conjurador.id
+                  ? c.copyWith(pmAtual: c.pmAtual - conjuracao.custoPmTotal)
+                  : c,
+            )
+            .toList()
+        : state.filaIniciativa;
+
+    emit(
+      state.copyWith(
+        filaIniciativa: novaFila,
+        areasPersistentes: [...state.areasPersistentes, area],
+        logCombate: [
+          ...state.logCombate,
+          if (cobrarPm) conjuracao.resumoLog(conjurador.nome),
+          '🔥 Área persistente "${area.rotulo}" criada em (${ponto.x}, ${ponto.y})${area.movivel ? " [Móvel ${area.alcanceMovimentoMetros.toStringAsFixed(0)}m]" : ""}.',
+        ],
+      ),
+    );
+    return true;
+  }
+
+  /// Move uma área persistente móvel para [novoCentro], consumindo ação de movimento e registrando log.
+  bool moverAreaPersistente({
+    required String areaId,
+    required Posicao2D novoCentro,
+    bool consumirAcaoMovimento = true,
+  }) {
+    final area =
+        state.areasPersistentes.where((a) => a.id == areaId).firstOrNull;
+    if (area == null) return false;
+    if (!area.movivel) {
+      registrarLog('⚠️ "${area.rotulo}" não é uma área móvel.');
+      return false;
+    }
+
+    final distMetros = area.centro.distanciaMetrosAreas(novoCentro);
+    if (distMetros > area.alcanceMovimentoMetros + 0.001) {
+      registrarLog(
+        '⚠️ "${area.rotulo}" só pode se mover até ${area.alcanceMovimentoMetros.toStringAsFixed(1)}m por turno (tentativa: ${distMetros.toStringAsFixed(1)}m).',
+      );
+      return false;
+    }
+
+    if (consumirAcaoMovimento && !gastarAcao(TipoAcao.movimento)) {
+      registrarLog(
+        '⚠️ Sem ação de movimento disponível para mover "${area.rotulo}".',
+      );
+      return false;
+    }
+
+    final posLancador =
+        state.posicoesCombatentes[area.criadorId] ?? area.centro;
+    final calc = _geometriaGrid.calcularAreaTaticaNoMapa(
+      mapa: state.mapaGrid,
+      posLancador: posLancador,
+      tipoArea: area.tipoArea,
+      tamanhoMetros: area.tamanhoMetros,
+      pontoAlvo: novoCentro,
+      alcanceMaximoMetros: 999,
+      ehAlcancePessoal: false,
+    );
+
+    final atualizada = area.copyWith(
+      centro: novoCentro,
+      celulasAfetadas: calc.celulasArea,
+    );
+    final novasAreas = state.areasPersistentes
+        .map((a) => a.id == areaId ? atualizada : a)
+        .toList();
+
+    final formula = area.conjuracaoSnapshot.formulaResultado;
+    final detalheFormula = formula != null ? ' [Efeito: $formula]' : '';
+
+    emit(
+      state.copyWith(
+        areasPersistentes: novasAreas,
+        logCombate: [
+          ...state.logCombate,
+          '🔥 "${area.rotulo}" foi movida de (${area.centro.x}, ${area.centro.y}) para (${novoCentro.x}, ${novoCentro.y})$detalheFormula.',
+        ],
+      ),
+    );
+    return true;
+  }
+
+  static TipoArea _parseTipoArea(String? forma) {
+    final n = forma?.trim().toLowerCase() ?? '';
+    if (n.contains('cone')) return TipoArea.cone;
+    if (n.contains('cubo') || n.contains('quadrado')) return TipoArea.cubo;
+    if (n.contains('linha')) return TipoArea.linha;
+    if (n.contains('cilindro')) return TipoArea.cilindro;
+    return TipoArea.esfera;
+  }
+
+  /// Projeta o log para visão de jogadores, removendo PV/Defesa exatos de inimigos.
+  List<String> get logPublicoJogadores {
+    final nomesInimigos = state.filaIniciativa
+        .where((c) => c.time == TimeCombatente.inimigo)
+        .map((c) => c.nome)
+        .toList(growable: false);
+    final regexPv = RegExp(
+      r'\(\s*PV[:\s]*-?\d+\s*/\s*\d+\s*\)|\bPV[:\s]*-?\d+\s*/\s*\d+',
+      caseSensitive: false,
+    );
+    return state.logCombate
+        .map((l) {
+          final ehInimigo =
+              nomesInimigos.any((n) => n.isNotEmpty && l.contains(n));
+          return ehInimigo ? l.replaceAll(regexPv, '(PV oculto)') : l;
+        })
+        .toList(growable: false);
+  }
+
+  /// Dispara evento de FIM DE CENA: encerra efeitos de cena/sustentados/rodadas.
+  /// Mantém efeitos de dia e NÃO restaura PM.
+  void encerrarCena() {
+    final res = GerenciadorDuracaoCombate.processarFimDeCena(
+      state.efeitosAtivos,
+    );
+    final idsInvocEncerradas = state.filaIniciativa
+        .whereType<CombatenteInvocacao>()
+        .where(
+          (inv) =>
+              inv.duracaoTipo == TipoDuracao.cena ||
+              inv.duracaoTipo == TipoDuracao.sustentada ||
+              (inv.duracaoTipo == TipoDuracao.definida &&
+                  inv.unidadeDuracao == UnidadeDuracao.rodada),
+        )
+        .map((inv) => inv.id)
+        .toSet();
+    final idAtualAntes = state.combatenteAtual?.id;
+    final novaFila = idsInvocEncerradas.isEmpty
+        ? state.filaIniciativa
+        : state.filaIniciativa
+            .where((c) => !idsInvocEncerradas.contains(c.id))
+            .toList();
+    final novasPosicoes = idsInvocEncerradas.isEmpty
+        ? state.posicoesCombatentes
+        : (Map<String, Posicao2D>.from(state.posicoesCombatentes)
+          ..removeWhere((k, _) => idsInvocEncerradas.contains(k)));
+    final int novoIndice = novaFila.isEmpty
+        ? 0
+        : (idAtualAntes != null
+            ? max(0, novaFila.indexWhere((c) => c.id == idAtualAntes))
+            : 0);
+
+    final novasAreasCena = state.areasPersistentes
+        .where(
+          (a) =>
+              a.duracaoTipo == TipoDuracao.permanente ||
+              (a.duracaoTipo == TipoDuracao.definida &&
+                  a.unidadeDuracao == UnidadeDuracao.dia),
+        )
+        .toList();
+
+    emit(
+      state.copyWith(
+        filaIniciativa: novaFila,
+        indiceTurnoAtual: novoIndice,
+        posicoesCombatentes: novasPosicoes,
+        efeitosAtivos: res.efeitosRestantes,
+        areasPersistentes: novasAreasCena,
+        logCombate: [
+          ...state.logCombate,
+          '🎬 Fim de Cena (${res.efeitosExpirados.length} efeito(s) encerrado(s); PM não restaurado).',
+          ...res.logs,
+          if (idsInvocEncerradas.isNotEmpty)
+            '💨 ${idsInvocEncerradas.length} invocação(ões) encerrada(s) com o fim da cena.',
+        ],
+      ),
+    );
+  }
+
+  /// Dispara evento de FIM DE DIA: encerra efeitos de cena e dia, e restaura PM (descanso).
+  void encerrarDia({bool restaurarPm = true}) {
+    final res = GerenciadorDuracaoCombate.processarFimDeDia(
+      state.efeitosAtivos,
+    );
+    final idsInvocEncerradas = state.filaIniciativa
+        .whereType<CombatenteInvocacao>()
+        .where((inv) => inv.duracaoTipo != TipoDuracao.permanente)
+        .map((inv) => inv.id)
+        .toSet();
+    final idAtualAntes = state.combatenteAtual?.id;
+    final novaFilaFiltrada = state.filaIniciativa
+        .where((c) => !idsInvocEncerradas.contains(c.id))
+        .toList();
+    final novaFila = restaurarPm
+        ? novaFilaFiltrada
+            .map(
+              (c) => c.time == TimeCombatente.heroi
+                  ? c.copyWith(pmAtual: c.pmMax)
+                  : c,
+            )
+            .toList()
+        : novaFilaFiltrada;
+    final novasPosicoes = idsInvocEncerradas.isEmpty
+        ? state.posicoesCombatentes
+        : (Map<String, Posicao2D>.from(state.posicoesCombatentes)
+          ..removeWhere((k, _) => idsInvocEncerradas.contains(k)));
+    final int novoIndice = novaFila.isEmpty
+        ? 0
+        : (idAtualAntes != null
+            ? max(0, novaFila.indexWhere((c) => c.id == idAtualAntes))
+            : 0);
+
+    final novasAreasDia = state.areasPersistentes
+        .where((a) => a.duracaoTipo == TipoDuracao.permanente)
+        .toList();
+
+    emit(
+      state.copyWith(
+        filaIniciativa: novaFila,
+        indiceTurnoAtual: novoIndice,
+        posicoesCombatentes: novasPosicoes,
+        efeitosAtivos: res.efeitosRestantes,
+        areasPersistentes: novasAreasDia,
+        logCombate: [
+          ...state.logCombate,
+          '🌙 Fim de Dia (${res.efeitosExpirados.length} efeito(s) encerrado(s)${restaurarPm ? "; PM restaurado" : ""}).',
+          ...res.logs,
+        ],
+      ),
+    );
+  }
+
   /// 12. IA Tática do Bot: move-se no grid em direção ao herói se necessário e agride
   void executarTurnoBot() {
     final bot = state.combatenteAtual;
@@ -1484,15 +2401,14 @@ class CombateCubit extends Cubit<CombateState> {
     // 2. Se tiver ação padrão, verifica se tem alcance e agride
     final posBotFinal = state.posicoesCombatentes[bot.id];
     if (arma != null && state.acoesPadraoRestantes > 0) {
-      final bool podeAtacar =
-          !arma.ehCorpoACorpo ||
-          (posBotFinal != null &&
-              posHeroi != null &&
-              posBotFinal.ehAdjacenteArea(
+      final bool podeAtacar = posBotFinal != null &&
+          posHeroi != null &&
+          posBotFinal.distanciaMetrosAreas(
                 posHeroi,
                 tamanhoEsta: bot.tamanhoQuadrados,
                 tamanhoOutra: heroiAlvo.tamanhoQuadrados,
-              ));
+              ) <=
+              arma.alcanceMetros + 0.001;
 
       if (podeAtacar) {
         executarAtaque(defensor: heroiAlvo, arma: arma);

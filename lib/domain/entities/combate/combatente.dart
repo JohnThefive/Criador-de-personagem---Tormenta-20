@@ -1,7 +1,8 @@
 import 'dart:math';
+import '../../services/combate_services/resolver_magia_service.dart';
 import '../../services/habilidades_services/imunidade_service.dart';
 import '../equipamento/arma.dart';
-import '../habilidades/modelos_resistencia_efeito.dart';
+import '../habilidades/modelos_habilidade_duracao.dart';
 import '../personagem/personagem.dart';
 import 'estado_vida_combatente.dart';
 import 'monstro.dart';
@@ -983,6 +984,170 @@ class CombatenteGenerico extends Combatente {
       condicoesAtivas: condicoesAtivas ?? this.condicoesAtivas,
       imuneACritico: imuneACritico ?? this.imuneACritico,
       imuneASurpresa: imuneASurpresa ?? this.imuneASurpresa,
+    );
+  }
+}
+
+/// Entidade criada em combate por magia (ex.: Conjurar Monstro).
+/// Guarda o snapshot da [ConjuracaoResolvida] no momento do lançamento.
+class CombatenteInvocacao extends Combatente {
+  @override
+  final String id;
+  final String donoId;
+  final ConjuracaoResolvida conjuracaoSnapshot;
+  final TipoDuracao duracaoTipo;
+  final UnidadeDuracao unidadeDuracao;
+  final int rodadasRestantes;
+  @override
+  final String nome;
+  @override
+  final TimeCombatente time;
+  @override
+  final EstadoVidaCombatente estadoVida;
+  @override
+  final int pvMax;
+  @override
+  final int pvAtual;
+  @override
+  final int danoNaoLetal;
+  @override
+  final int pmMax;
+  @override
+  final int pmAtual;
+  @override
+  final int defesa;
+  @override
+  final int iniciativaValor;
+  @override
+  final double deslocamentoMetros;
+  @override
+  final int tamanhoQuadrados;
+  @override
+  final int modLuta;
+  @override
+  final List<Arma> armas;
+  @override
+  final List<CondicaoCombatente> condicoesAtivas;
+
+  const CombatenteInvocacao({
+    required this.id,
+    required this.donoId,
+    required this.conjuracaoSnapshot,
+    required this.duracaoTipo,
+    required this.unidadeDuracao,
+    required this.rodadasRestantes,
+    required this.nome,
+    required this.time,
+    this.estadoVida = EstadoVidaCombatente.ativo,
+    required this.pvMax,
+    required this.pvAtual,
+    this.danoNaoLetal = 0,
+    this.pmMax = 0,
+    this.pmAtual = 0,
+    required this.defesa,
+    required this.iniciativaValor,
+    this.deslocamentoMetros = 9.0,
+    this.tamanhoQuadrados = 1,
+    required this.modLuta,
+    required this.armas,
+    this.condicoesAtivas = const [],
+  }) : super._();
+
+  factory CombatenteInvocacao.deConjuracao({
+    required String id,
+    required ConjuracaoResolvida conjuracao,
+    required TimeCombatente time,
+    required int iniciativaValor,
+  }) {
+    final spec = conjuracao.invocacaoResolvida!;
+    final dur = ConjuracaoResolvida.interpretarDuracao(conjuracao.duracao);
+    final arma = Arma(
+      key: '${id}_ataque',
+      nome: 'Ataque (${spec.nome})',
+      descricao: 'Ataque de criatura conjurada por ${conjuracao.magiaNome}',
+      proficiencia: ProficienciaArma.simples,
+      proposito: PropositoArma.corpoACorpo,
+      empunhadura: EmpunhaduraArma.umaMao,
+      dano: spec.dano,
+      tipoDano: TipoDanoArma.impacto,
+    );
+    return CombatenteInvocacao(
+      id: id,
+      donoId: conjuracao.conjuradorId,
+      conjuracaoSnapshot: conjuracao,
+      duracaoTipo: dur.tipo,
+      unidadeDuracao: dur.unidade,
+      rodadasRestantes: dur.rodadas,
+      nome: spec.nome,
+      time: time,
+      pvMax: spec.pvMax,
+      pvAtual: spec.pvMax,
+      defesa: spec.defesa,
+      iniciativaValor: iniciativaValor,
+      deslocamentoMetros: spec.deslocamentoMetros,
+      tamanhoQuadrados: spec.tamanhoQuadrados,
+      modLuta: spec.bonusAtaque,
+      armas: [arma],
+    );
+  }
+
+  @override
+  int get modIniciativa => 0;
+
+  @override
+  int get modPontaria => 0;
+
+  @override
+  int get modPercepcao => 0;
+
+  @override
+  int get modForca => 0;
+
+  @override
+  int get modDestreza => 0;
+
+  @override
+  int get modConstituicao => 0;
+
+  @override
+  bool get imuneACritico => false;
+
+  @override
+  bool get imuneASurpresa => false;
+
+  @override
+  CombatenteInvocacao copyWith({
+    TimeCombatente? time,
+    EstadoVidaCombatente? estadoVida,
+    int? pvAtual,
+    int? danoNaoLetal,
+    int? pmAtual,
+    int? iniciativaValor,
+    double? deslocamentoMetros,
+    List<CondicaoCombatente>? condicoesAtivas,
+  }) {
+    return CombatenteInvocacao(
+      id: id,
+      donoId: donoId,
+      conjuracaoSnapshot: conjuracaoSnapshot,
+      duracaoTipo: duracaoTipo,
+      unidadeDuracao: unidadeDuracao,
+      rodadasRestantes: rodadasRestantes,
+      nome: nome,
+      time: time ?? this.time,
+      estadoVida: estadoVida ?? this.estadoVida,
+      pvMax: pvMax,
+      pvAtual: pvAtual ?? this.pvAtual,
+      danoNaoLetal: danoNaoLetal ?? this.danoNaoLetal,
+      pmMax: pmMax,
+      pmAtual: pmAtual ?? this.pmAtual,
+      defesa: defesa,
+      iniciativaValor: iniciativaValor ?? this.iniciativaValor,
+      deslocamentoMetros: deslocamentoMetros ?? this.deslocamentoMetros,
+      tamanhoQuadrados: tamanhoQuadrados,
+      modLuta: modLuta,
+      armas: armas,
+      condicoesAtivas: condicoesAtivas ?? this.condicoesAtivas,
     );
   }
 }

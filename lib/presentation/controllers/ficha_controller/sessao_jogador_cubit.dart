@@ -318,6 +318,9 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
     String? rotuloArea,
     bool ehAcaoMovimento = false,
     bool aplicarAutomatico = false,
+    double? alcanceMetros,
+    int? pontoAlvoX,
+    int? pontoAlvoY,
   }) async {
     await _enviarAcaoMapaComProtocolo({
       'tipo': 'lancar_magia',
@@ -330,6 +333,9 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
       'rotuloArea': ?rotuloArea,
       if (ehAcaoMovimento) 'ehAcaoMovimento': true,
       if (aplicarAutomatico) 'aplicarAutomatico': true,
+      'alcanceMetros': ?alcanceMetros,
+      'pontoAlvoX': ?pontoAlvoX,
+      'pontoAlvoY': ?pontoAlvoY,
     });
   }
 
@@ -342,9 +348,12 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
     required bool critico,
     required String expressaoDano,
     required int valorDano,
+    int? valorDanoNormal,
     List<String> alvosIds = const [],
     bool ehCorpoACorpo = false,
     String? tipoDano,
+    String? alcanceArma,
+    double? alcanceMetros,
   }) async {
     await _enviarAcaoMapaComProtocolo({
       'tipo': 'ataque_arma',
@@ -354,9 +363,12 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
       'critico': critico,
       'expressaoDano': expressaoDano,
       'valorDano': valorDano,
+      'valorDanoNormal': ?valorDanoNormal,
       'alvosIds': alvosIds,
       'ehCorpoACorpo': ehCorpoACorpo,
       'tipoDano': ?tipoDano,
+      'alcanceArma': ?alcanceArma,
+      'alcanceMetros': ?alcanceMetros,
     });
   }
 

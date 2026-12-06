@@ -5,6 +5,7 @@ import '../../../controllers/ficha_controller/ficha_cubit.dart';
 import '../../../widgets/app_safe_scaffold.dart';
 import 'dialogos_ficha.dart';
 import 'ficha_tokens.dart';
+import 'modal_progressao_multiclasse.dart';
 
 /// Botão compacto (>= 44px área útil) para ativar qualquer poder que consuma PM.
 class BotaoAtivarPoderPM extends StatelessWidget {
@@ -79,21 +80,9 @@ class BotaoAtivarPoderPM extends StatelessWidget {
     );
 
     if (custoEscolhido != null && context.mounted) {
-      final ok = await cubit.tentarAtivarComPM(
+      await cubit.tentarAtivarComPM(
         custoEscolhido,
         nomeAcao: nomePoder,
-      );
-      if (!context.mounted) return;
-      final msg = ok
-          ? '$nomePoder ativado (-$custoEscolhido PM)!'
-          : (cubit.state.mensagemErro ?? 'PM insuficiente!');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(msg),
-          backgroundColor: ok
-              ? const Color(0xFF0284C7)
-              : const Color(0xFFB91C1C),
-        ),
       );
     }
   }
@@ -423,21 +412,6 @@ class SecaoProficienciasEGerais extends StatelessWidget {
     }
   }
 
-  Future<void> _adicionarRdDiversa(BuildContext context) async {
-    final res = await showDialog<String>(
-      context: context,
-      builder: (_) => const CampoTextoDialog(
-        titulo: 'Adicionar RD Específica / Diversa',
-        label: 'Tipo e valor da Redução de Dano',
-        hint: 'Ex: RD 10 Fogo, RD 5 Trevas, RD 5 Corte...',
-        textoBotaoConfirmar: 'ADICIONAR',
-      ),
-    );
-    if (res != null) {
-      cubit.adicionarRdDiversa(res);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final resumo = CalculoFichaService.extrairProficienciasESentidos(
@@ -685,99 +659,6 @@ class SecaoProficienciasEGerais extends StatelessWidget {
             ],
           ),
         ),
-
-        const SizedBox(height: 12),
-
-        // Reduções de Dano Diversas
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Reduções de Dano Diversas (RDs)',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF0F172A),
-                          ),
-                        ),
-                        Text(
-                          'Resistências elementais ou específicas (fogo, frio, trevas, corte...)',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: Color(0xFF64748B),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(44, 44),
-                    ),
-                    onPressed: () => _adicionarRdDiversa(context),
-                    icon: const Icon(Icons.add_moderator_outlined, size: 18),
-                    label: const Text('Nova RD'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              if (resumo.rdsDiversas.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Text(
-                    'Nenhuma RD diversa cadastrada.',
-                    style: TextStyle(fontSize: 12.5, color: Color(0xFF94A3B8)),
-                  ),
-                )
-              else
-                ...List.generate(resumo.rdsDiversas.length, (idx) {
-                  final rd = resumo.rdsDiversas[idx];
-                  return ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(
-                      Icons.shield_moon_outlined,
-                      color: Color(0xFF0284C7),
-                      size: 20,
-                    ),
-                    title: Text(
-                      rd,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13.5,
-                      ),
-                    ),
-                    trailing: IconButton(
-                      constraints: const BoxConstraints(
-                        minWidth: 44,
-                        minHeight: 44,
-                      ),
-                      onPressed: () => cubit.removerRdDiversa(idx),
-                      icon: const Icon(
-                        Icons.delete_outline,
-                        size: 19,
-                        color: Color(0xFF94A3B8),
-                      ),
-                    ),
-                  );
-                }),
-            ],
-          ),
-        ),
       ],
     );
   }
@@ -812,6 +693,44 @@ class SecaoProgressaoPersonagem extends StatelessWidget {
     );
     if (res != null) {
       cubit.salvarNotaProgressaoNivel(etapa.nivelPersonagem, res);
+    }
+  }
+
+  Future<void> _confirmarRetrocederNivel(
+    BuildContext context,
+    int nivelAtual,
+  ) async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'Retroceder para o Nível ${nivelAtual - 1}?',
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          'Deseja desfazer o Nível $nivelAtual? '
+          'Os PV, PM, poderes, magias e modificações de perícias/outros '
+          'feitos neste nível serão revertidos.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            key: const Key('btn_confirmar_retroceder_nivel'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFB91C1C),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Retroceder Nível'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar == true && context.mounted) {
+      await cubit.retrocederUltimoNivel();
     }
   }
 
@@ -938,6 +857,13 @@ class SecaoProgressaoPersonagem extends StatelessWidget {
                   'Progressão cronológica distinguindo o Nível Geral do personagem e o Nível Individual na classe.',
                   style: TextStyle(fontSize: 12, color: Color(0xFF475569)),
                 ),
+              ),
+              TextButton(
+                key: const Key('btn_multiclasse_progresso'),
+                onPressed: personagem.podeSubirDeNivel
+                    ? () => mostrarModalProgressaoEMulticlasse(context, cubit)
+                    : null,
+                child: const Text('Multiclasse'),
               ),
               TextButton(
                 onPressed: onGerenciarPoderes,
@@ -1182,6 +1108,31 @@ class SecaoProgressaoPersonagem extends StatelessWidget {
                           ),
                         ),
                       ],
+                    ),
+                  ),
+                ],
+                if (etapa.nivelPersonagem == dist.nivelTotal &&
+                    dist.nivelTotal > 1) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      key: const Key('btn_retroceder_nivel'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFB91C1C),
+                        side: const BorderSide(color: Color(0xFFFCA5A5)),
+                        backgroundColor: const Color(0xFFFEF2F2),
+                      ),
+                      onPressed: () =>
+                          _confirmarRetrocederNivel(context, dist.nivelTotal),
+                      icon: const Icon(Icons.undo_rounded, size: 17),
+                      label: Text(
+                        'Retroceder para o Nível ${dist.nivelTotal - 1}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12.5,
+                        ),
+                      ),
                     ),
                   ),
                 ],

@@ -40,24 +40,24 @@ class AbaGeralView extends StatelessWidget {
     }
   }
 
-  Future<void> _editarRdPadrao(
+  static String _capitalizarTipo(String raw) {
+    if (raw.isEmpty) return raw;
+    return raw[0].toUpperCase() + raw.substring(1);
+  }
+
+  Future<void> _abrirDetalhesRd(
     BuildContext context,
     FichaCubit cubit,
-    int atual,
   ) async {
-    final res = await showDialog<String>(
+    await showModalBottomSheet<void>(
       context: context,
-      builder: (_) => CampoTextoDialog(
-        titulo: 'Redução de Dano (RD)',
-        valorInicial: '$atual',
-        label: 'RD padrão do personagem',
-        hint: 'Ex: 5',
-        keyboardType: TextInputType.number,
+      isScrollControlled: true,
+      backgroundColor: FichaTokens.card(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
+      builder: (_) => _SheetDetalhesRd(cubit: cubit),
     );
-    if (res != null) {
-      cubit.definirRdPadrao((int.tryParse(res) ?? 0).clamp(0, 99));
-    }
   }
 
   Future<void> _editarOutrosAtributo(
@@ -145,7 +145,7 @@ class AbaGeralView extends StatelessWidget {
                       backgroundColor: corTipo.withValues(alpha: 0.14),
                       child: Icon(
                         ehBuff
-                            ? Icons.auto_awesome_rounded
+                            ? Icons.trending_up_rounded
                             : Icons.warning_amber_rounded,
                         size: 20,
                         color: corTipo,
@@ -388,15 +388,40 @@ class AbaGeralView extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: _buildMetricaCombate(
-                    context,
-                    rotulo: 'REDUÇÃO DE DANO',
-                    valor: '${p.rdTotal}',
-                    subtitulo: 'Toque p/ editar RD',
-                    icone: Icons.security_rounded,
-                    iconeAcao: Icons.edit_outlined,
-                    gradiente: const [Color(0xFF78350F), Color(0xFFB45309)],
-                    onTap: () => _editarRdPadrao(context, cubit, p.rdPadrao),
+                  child: Builder(
+                    builder: (_) {
+                      final rdsResumo = <String>[
+                        ...hooksEval.bonusRdTipada.entries.map((e) {
+                          final tot = e.value.fold<int>(
+                            0,
+                            (s, x) => s + x.valor,
+                          );
+                          return '${_capitalizarTipo(e.key)} $tot';
+                        }),
+                        ...p.rdsEspecificasCustom.map(
+                          (r) => '${r.tipo} ${r.valor}',
+                        ),
+                      ];
+                      final temDetalheRd = rdsResumo.isNotEmpty;
+                      final subtituloRd = !temDetalheRd
+                          ? 'Toque p/ editar RD'
+                          : (rdsResumo.length == 1
+                                ? 'RD: ${rdsResumo.first}'
+                                : 'RD: ${rdsResumo.first} (+${rdsResumo.length - 1})');
+                      return _buildMetricaCombate(
+                        context,
+                        key: const Key('card_rd_topo'),
+                        rotulo: 'REDUÇÃO DE DANO',
+                        valor: '${p.rdTotal}',
+                        subtitulo: subtituloRd,
+                        icone: Icons.security_rounded,
+                        iconeAcao: temDetalheRd
+                            ? Icons.info_outline_rounded
+                            : Icons.edit_outlined,
+                        gradiente: const [Color(0xFF78350F), Color(0xFFB45309)],
+                        onTap: () => _abrirDetalhesRd(context, cubit),
+                      );
+                    },
                   ),
                 ),
               ],
@@ -889,6 +914,15 @@ class AbaGeralView extends StatelessWidget {
                 ),
               ),
             ),
+            const SizedBox(height: 10),
+
+            // 7. CARD COMPLETO DE EVOLUÇÃO: SUBIR DE NÍVEL, XP, DESCANSO & MULTICLASSE (LOGO APÓS CARGA)
+            CardEvolucaoNivel(
+              key: const Key('card_subir_nivel_inicio'),
+              personagem: p,
+              cubit: cubit,
+              keyBotaoSubirNivel: const Key('btn_subir_nivel_inicio'),
+            ),
           ],
         );
       },
@@ -906,31 +940,32 @@ class AbaGeralView extends StatelessWidget {
     required List<Color> gradiente,
     required VoidCallback onTap,
   }) {
-    return Material(
+    return Container(
       key: key,
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: gradiente,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
         borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: Ink(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: gradiente,
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(14),
-            boxShadow: [
-              BoxShadow(
-                color: gradiente.first.withValues(alpha: 0.22),
-                blurRadius: 8,
-                offset: const Offset(0, 3),
-              ),
-            ],
+        boxShadow: [
+          BoxShadow(
+            color: gradiente.first.withValues(alpha: 0.22),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
           ),
-          child: Row(
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+            child: Row(
             children: [
               Container(
                 padding: const EdgeInsets.all(8),
@@ -995,6 +1030,7 @@ class AbaGeralView extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -1122,6 +1158,294 @@ class _CardCondicaoAtiva extends StatelessWidget {
               onPressed: onRemover,
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+
+class _SheetDetalhesRd extends StatefulWidget {
+  final FichaCubit cubit;
+
+  const _SheetDetalhesRd({required this.cubit});
+
+  @override
+  State<_SheetDetalhesRd> createState() => _SheetDetalhesRdState();
+}
+
+class _SheetDetalhesRdState extends State<_SheetDetalhesRd> {
+  static const List<String> _tiposDanoRd = [
+    'Fogo',
+    'Frio',
+    'Eletricidade',
+    'Ácido',
+    'Corte',
+    'Perfuração',
+    'Impacto',
+    'Luz',
+    'Trevas',
+    'Psíquico',
+    'Essência',
+  ];
+
+  static String _capitalizarTipo(String raw) {
+    if (raw.isEmpty) return raw;
+    return raw[0].toUpperCase() + raw.substring(1);
+  }
+
+  String _tipoSelecionado = _tiposDanoRd.first;
+  int _valorNovoRd = 5;
+  late final TextEditingController _origemCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _origemCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _origemCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final insetBottom = MediaQuery.viewInsetsOf(context).bottom;
+    return AnimatedPadding(
+      padding: EdgeInsets.only(bottom: insetBottom),
+      duration: const Duration(milliseconds: 120),
+      curve: Curves.easeOut,
+      child: DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.78,
+        minChildSize: 0.45,
+        maxChildSize: 0.94,
+        builder: (sheetCtx, ctrl) => BlocBuilder<FichaCubit, FichaState>(
+          bloc: widget.cubit,
+          builder: (ctx, state) {
+            final p = state.personagem;
+            final hooks = EffectEngine.avaliar(p);
+            final customRds = p.rdsEspecificasCustom;
+            return ListView(
+              controller: ctrl,
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+              children: [
+                Text(
+                  'Redução de Dano (RD)',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: FichaTokens.textPrimary(ctx),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: FichaTokens.surface(ctx),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: FichaTokens.border(ctx)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'RD Geral (todo dano)',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                                color: FichaTokens.textPrimary(ctx),
+                              ),
+                            ),
+                            Text(
+                              'Total atual: ${p.rdTotal} (base editável: ${p.rdPadrao})',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: FichaTokens.textSecondary(ctx),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.remove_circle_outline),
+                        onPressed: p.rdPadrao > 0
+                            ? () => widget.cubit.definirRdPadrao(p.rdPadrao - 1)
+                            : null,
+                      ),
+                      Text(
+                        '${p.rdPadrao}',
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.add_circle_outline),
+                        onPressed: p.rdPadrao < 50
+                            ? () => widget.cubit.definirRdPadrao(p.rdPadrao + 1)
+                            : null,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'RDs Específicas por Tipo de Dano',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: FichaTokens.textPrimary(ctx),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                if (hooks.bonusRdTipada.isEmpty && customRds.isEmpty)
+                  Text(
+                    'Nenhuma RD específica cadastrada ainda (ex.: Feiticeiro Dracônico — RD 5 Fogo).',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: FichaTokens.textSecondary(ctx),
+                    ),
+                  ),
+                ...hooks.bonusRdTipada.entries.map((entry) {
+                  final total = entry.value.fold<int>(
+                    0,
+                    (s, x) => s + x.valor,
+                  );
+                  final origens = entry.value.map((x) => x.rotulo).join(', ');
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    color: const Color(0xFFFFFBEB),
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(
+                        Icons.verified_user_rounded,
+                        color: Color(0xFFB45309),
+                        size: 20,
+                      ),
+                      title: Text(
+                        'RD $total contra ${_capitalizarTipo(entry.key)}',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: Text('$origens (Automática)'),
+                    ),
+                  );
+                }),
+                ...customRds.asMap().entries.map((entry) {
+                  final idx = entry.key;
+                  final rd = entry.value;
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(
+                        Icons.shield_outlined,
+                        color: Color(0xFFB45309),
+                        size: 20,
+                      ),
+                      title: Text(
+                        'RD ${rd.valor} contra ${rd.tipo}',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: rd.origem.isNotEmpty ? Text(rd.origem) : null,
+                      trailing: IconButton(
+                        icon: const Icon(
+                          Icons.delete_outline,
+                          size: 20,
+                          color: Colors.red,
+                        ),
+                        onPressed: () => widget.cubit.removerRdEspecifica(idx),
+                      ),
+                    ),
+                  );
+                }),
+                const Divider(height: 24),
+                Text(
+                  'Adicionar RD por Tipo de Dano',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: FichaTokens.textPrimary(ctx),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: _tiposDanoRd.map((t) {
+                    final sel = _tipoSelecionado == t;
+                    return ChoiceChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(t, style: const TextStyle(fontSize: 12)),
+                      selected: sel,
+                      onSelected: (_) => setState(() => _tipoSelecionado = t),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Text(
+                      'Valor da RD:',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      icon: const Icon(Icons.remove_circle_outline),
+                      onPressed: _valorNovoRd > 1
+                          ? () => setState(() => _valorNovoRd--)
+                          : null,
+                    ),
+                    Text(
+                      '$_valorNovoRd',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.add_circle_outline),
+                      onPressed: _valorNovoRd < 50
+                          ? () => setState(() => _valorNovoRd++)
+                          : null,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _origemCtrl,
+                  scrollPadding: const EdgeInsets.only(bottom: 120),
+                  decoration: const InputDecoration(
+                    labelText: 'Origem / Habilidade (opcional)',
+                    hintText: 'Ex: Feiticeiro Dracônico, Anel de Proteção',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  key: const Key('btn_salvar_rd_especifica'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFB45309),
+                  ),
+                  onPressed: () async {
+                    await widget.cubit.adicionarRdEspecifica(
+                      tipo: _tipoSelecionado,
+                      valor: _valorNovoRd,
+                      origem: _origemCtrl.text,
+                    );
+                    if (mounted) _origemCtrl.clear();
+                  },
+                  icon: const Icon(Icons.add_moderator_outlined, size: 18),
+                  label: Text('Adicionar RD $_valorNovoRd ($_tipoSelecionado)'),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );

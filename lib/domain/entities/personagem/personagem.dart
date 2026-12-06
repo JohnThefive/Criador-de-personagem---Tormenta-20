@@ -450,7 +450,10 @@ class Personagem {
   }
 
   Personagem alternarModoTabletop(bool ativo) {
-    return copyWith(modoTabletopAtivo: ativo);
+    return copyWith(
+      modoTabletopAtivo: ativo,
+      permissaoMestreSubirNivel: !ativo,
+    );
   }
 
   /// Progresso detalhado da barra de XP de acordo com a tabela oficial de T20
@@ -556,6 +559,134 @@ class Personagem {
   bool get temPoderCompanheiroAnimal => classes.any(
     (c) => c.poderesEscolhidos.any((p) => p.key == 'COMPANHEIRO_ANIMAL'),
   );
+
+  /// Verdadeiro quando o personagem é um Arcanista do caminho Mago (usa Grimório).
+  bool get ehMago => classes.any(
+    (c) =>
+        c.classeDefinicao.idClasse.toLowerCase() == 'arcanista' &&
+        (c.caminhoEscolhido?.nome.toLowerCase() == 'mago'),
+  );
+
+  /// IDs das magias atualmente memorizadas do grimório do Mago (persistidas em `escolhasHooks`).
+  List<String> get magiasMemorizadasMago {
+    final raw = escolhasHooks['mago_magias_memorizadas'];
+    if (raw is! List) return const [];
+    final conhecidasSet = magiasConhecidas.toSet();
+    return raw
+        .map((e) => e.toString())
+        .where((id) => conhecidasSet.contains(id))
+        .toList();
+  }
+
+  /// Regra T20 JdA: Mago memoriza metade das magias de seu grimório por dia (mín. 1 se possuir magias).
+  int get limiteMagiasMemorizadasMago {
+    final total = magiasConhecidas.length;
+    if (total <= 0) return 0;
+    final metade = total ~/ 2;
+    return metade < 1 ? 1 : metade;
+  }
+
+  /// RDs específicas por tipo de dano registradas manualmente pelo jogador (ex.: Fogo 10).
+  List<({String tipo, int valor, String origem})> get rdsEspecificasCustom {
+    final raw = escolhasHooks['rds_especificas'];
+    if (raw is! List) return const [];
+    final res = <({String tipo, int valor, String origem})>[];
+    for (final item in raw) {
+      if (item is Map) {
+        final tipo = (item['tipo'] ?? '').toString().trim();
+        final valor = (item['valor'] as num?)?.toInt() ?? 0;
+        final origem = (item['origem'] ?? '').toString().trim();
+        if (tipo.isNotEmpty && valor > 0) {
+          res.add((tipo: tipo, valor: valor, origem: origem));
+        }
+      }
+    }
+    return res;
+  }
+
+  /// Motivo/origem registrado pelo jogador para o bônus/penalidade "Outros" em PV Máximo.
+  String? get motivoOutrosBonusPV {
+    final raw = escolhasHooks['motivo_outros_pv']?.toString().trim();
+    return (raw == null || raw.isEmpty) ? null : raw;
+  }
+
+  /// Motivo/origem registrado pelo jogador para o bônus/penalidade "Outros" em PM Máximo.
+  String? get motivoOutrosBonusPM {
+    final raw = escolhasHooks['motivo_outros_pm']?.toString().trim();
+    return (raw == null || raw.isEmpty) ? null : raw;
+  }
+
+  /// Motivo/origem registrado pelo jogador para o bônus/penalidade "Outros" de uma perícia.
+  String? obterMotivoOutrosPericia(String key) {
+    final raw = escolhasHooks['motivos_outros_pericias'];
+    if (raw is! Map) return null;
+    final upper = key.trim().toUpperCase();
+    for (final entry in raw.entries) {
+      if (entry.key.toString().trim().toUpperCase() == upper) {
+        final txt = entry.value?.toString().trim();
+        return (txt != null && txt.isNotEmpty) ? txt : null;
+      }
+    }
+    return null;
+  }
+
+  static String _normTextoSemAcento(String raw) {
+    const com = 'áàâãäéèêëíìîïóòôõöúùûüç';
+    const sem = 'aaaaaeeeeiiiiooooouuuuc';
+    var s = raw.trim().toLowerCase();
+    for (var i = 0; i < com.length; i++) {
+      s = s.replaceAll(com[i], sem[i]);
+    }
+    return s;
+  }
+
+  /// Modificadores customizados de CD de magia por escola, tradição (arcana/divina) ou magia específica.
+  List<({String categoria, String alvo, int bonus, String origem})>
+  get cdsEspecificasMagia {
+    final raw = escolhasHooks['cds_especificas_magia'];
+    if (raw is! List) return const [];
+    final res = <({String categoria, String alvo, int bonus, String origem})>[];
+    for (final item in raw) {
+      if (item is Map) {
+        final cat = (item['categoria'] ?? 'escola').toString().trim();
+        final alvo = (item['alvo'] ?? '').toString().trim();
+        final bonus = (item['bonus'] as num?)?.toInt() ?? 0;
+        final origem = (item['origem'] ?? '').toString().trim();
+        if (alvo.isNotEmpty && bonus != 0) {
+          res.add((categoria: cat, alvo: alvo, bonus: bonus, origem: origem));
+        }
+      }
+    }
+    return res;
+  }
+
+  /// Soma todos os modificadores específicos de CD aplicáveis a uma magia.
+  int bonusCdEspecificoParaMagia({
+    required String magiaId,
+    required String magiaNome,
+    required String escola,
+    required String tipo,
+  }) {
+    final escNorm = _normTextoSemAcento(escola);
+    final tipoNorm = _normTextoSemAcento(tipo);
+    final idNorm = _normTextoSemAcento(magiaId);
+    final nomeNorm = _normTextoSemAcento(magiaNome);
+    var total = 0;
+    for (final item in cdsEspecificasMagia) {
+      final alvoNorm = _normTextoSemAcento(item.alvo);
+      switch (item.categoria) {
+        case 'escola':
+          if (alvoNorm == escNorm) total += item.bonus;
+        case 'tipo':
+          if (alvoNorm == tipoNorm || tipoNorm == 'universal') {
+            total += item.bonus;
+          }
+        case 'magia':
+          if (alvoNorm == idNorm || alvoNorm == nomeNorm) total += item.bonus;
+      }
+    }
+    return total;
+  }
 
   int get nivelDruida =>
       classes

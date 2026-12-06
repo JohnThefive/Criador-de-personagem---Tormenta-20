@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../../domain/entities/combate/combatente.dart';
@@ -5,6 +7,7 @@ import '../../../../domain/entities/combate/tipo_dano.dart';
 import '../../../../domain/entities/combate/efeito_ativo_combate.dart';
 import '../../../../domain/entities/equipamento/arma.dart';
 import '../../../../domain/services/combate_services/arena_stats_collector.dart';
+import '../../../../domain/services/combate_services/calcular_stats_combatente.dart';
 import '../../../../domain/services/combate_services/calculadora_tatica_t20.dart';
 import '../../../../domain/services/combate_services/dice_roll_service.dart';
 import '../../../controllers/combate_controller/combate_cubit.dart';
@@ -29,6 +32,7 @@ class ArenaAtaqueSheet extends StatefulWidget {
   final List<EfeitoAtivoCombate> efeitosAtivos;
   final CombateCubit cubit;
   final ArenaStatsCollector stats;
+  final DiceRollService? diceService;
 
   const ArenaAtaqueSheet({
     super.key,
@@ -38,6 +42,7 @@ class ArenaAtaqueSheet extends StatefulWidget {
     required this.efeitosAtivos,
     required this.cubit,
     required this.stats,
+    this.diceService,
   });
 
   static Future<void> exibir(
@@ -72,12 +77,13 @@ class ArenaAtaqueSheet extends StatefulWidget {
 }
 
 class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
-  final DiceRollService _diceService = DiceRollService();
+  late final DiceRollService _diceService;
 
   late Combatente _alvo;
   bool _flanco = false;
   TipoVantagem _vantagem = TipoVantagem.normal;
   bool _aplicarBuffs = true;
+  int _camuflagemPercent = 0; // 0 = nenhuma, 20 = leve, 50 = total
   int _bonusManualAtaque = 0;
   int _bonusManualDano = 0;
   String? _dadoExtra;
@@ -88,6 +94,8 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
   bool _ataqueConcluido = false;
   bool _acertou = false;
   bool _ehCritico = false;
+  bool _falhouPorCamuflagem = false;
+  int? _d100Camuflagem;
 
   // Estado da Rolagem de Dano
   ResultadoDano? _resultadoDano;
@@ -95,44 +103,100 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
   @override
   void initState() {
     super.initState();
+    _diceService = widget.diceService ?? DiceRollService();
     final vivos = widget.inimigos.where((c) => c.pvAtual > 0).toList();
     _alvo = vivos.isNotEmpty ? vivos.first : widget.inimigos.first;
   }
 
-  int get _bonusBuffsAtaque {
-    if (!_aplicarBuffs) return 0;
-    return widget.efeitosAtivos
-        .where((e) => e.combatenteId == widget.heroi.id)
-        .fold<int>(0, (soma, e) => soma + e.bonusAtaque);
+  StatsCombatenteResolvido get _statsAtacante => CalcularStatsCombatente.calcular(
+    widget.heroi,
+    _aplicarBuffs ? widget.efeitosAtivos : const [],
+  );
+
+  int _defesaEfetivaPara(Combatente c) {
+    final statsC = CalcularStatsCombatente.calcular(c, widget.efeitosAtivos);
+    int def = statsC.defesa;
+    if (c.estaCaido) def += widget.arma.ehCorpoACorpo ? -5 : 5;
+    if (c.estaCego) def -= 5;
+    if (c.estaDesprevenido) def -= 5;
+    return def;
   }
 
-  int get _bonusBuffsDano {
-    if (!_aplicarBuffs) return 0;
-    return widget.efeitosAtivos
-        .where((e) => e.combatenteId == widget.heroi.id)
-        .fold<int>(0, (soma, e) => soma + e.bonusDano);
+  int get _defesaAlvoEfetiva => _defesaEfetivaPara(_alvo);
+
+  int get _chanceFalhaEfetiva {
+    int chance = _camuflagemPercent;
+    if (widget.heroi.estaCego) chance += 50;
+    if (_alvo.estaInvisivel && _camuflagemPercent < 50) chance += 50;
+    return min(75, chance);
   }
 
-  int get _modBaseAtaque => widget.arma.ehCorpoACorpo
-      ? widget.heroi.modLuta
-      : widget.heroi.modPontaria;
+  int get _bonusBuffsAtaque => _aplicarBuffs ? _statsAtacante.bonusAtaque : 0;
+
+  int get _bonusBuffsDano => _aplicarBuffs ? _statsAtacante.bonusDano : 0;
+
+  int get _modBaseAtaque =>
+      (widget.arma.ehCorpoACorpo
+          ? _statsAtacante.modLuta
+          : _statsAtacante.modPontaria) +
+      widget.arma.bonusAtaqueMelhorias;
+
+  int get _bonusForcaDano =>
+      (widget.arma.somaForcaAoDano && !widget.heroi.temForcaNula)
+      ? _statsAtacante.modForca
+      : 0;
+
+  int get _penalidadeCondicaoAtacante =>
+      (widget.heroi.estaCaido ? -5 : 0) +
+      (widget.cubit.state.ataqueNaoLetalAtivo ? -5 : 0);
 
   ({int ataque, int dano}) _hooks = (ataque: 0, dano: 0);
 
   int get _modificadorTotalAtaque =>
-      _modBaseAtaque + _hooks.ataque +
-      (_flanco ? 2 : 0) +
+      _modBaseAtaque +
+      _hooks.ataque +
+      (_flanco && widget.arma.ehCorpoACorpo ? 2 : 0) +
       _bonusBuffsAtaque +
+      _penalidadeCondicaoAtacante +
       _bonusManualAtaque;
 
-  int get _modificadorTotalDano => _hooks.dano + _bonusBuffsDano + _bonusManualDano;
+  int get _modificadorTotalDano =>
+      _bonusForcaDano +
+      widget.arma.bonusDanoMelhorias +
+      _hooks.dano +
+      _bonusBuffsDano +
+      _bonusManualDano;
+
+  bool get _temAcaoPadrao => widget.cubit.state.acoesPadraoRestantes > 0;
+
+  double? get _distanciaAlvoMetros {
+    final posH = widget.cubit.state.posicoesCombatentes[widget.heroi.id];
+    final posA = widget.cubit.state.posicoesCombatentes[_alvo.id];
+    if (posH == null || posA == null) return null;
+    return posH.distanciaMetrosAreas(
+      posA,
+      tamanhoEsta: widget.heroi.tamanhoQuadrados,
+      tamanhoOutra: _alvo.tamanhoQuadrados,
+    );
+  }
+
+  bool get _alvoDentroDoAlcance {
+    final dist = _distanciaAlvoMetros;
+    if (dist == null) return true;
+    return dist <= widget.arma.alcanceMetros + 0.001;
+  }
+
+  bool get _podeRolarAtaque => _alvoDentroDoAlcance && _temAcaoPadrao;
 
   void _executarRolagemAtaque() {
+    if (!_podeRolarAtaque) return;
     _hooks = widget.cubit.consumirHooksAtaque(widget.heroi.id, widget.arma);
     HapticFeedback.mediumImpact();
     setState(() {
       _rolandoAtaque = true;
       _ataqueConcluido = false;
+      _falhouPorCamuflagem = false;
+      _d100Camuflagem = null;
       _resultadoAtaque = _diceService.rolarD20(
         modificador: _modificadorTotalAtaque,
         nomeModificador: 'Modificadores',
@@ -144,20 +208,33 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
   void _aoConcluirAnimacaoD20() {
     if (!mounted || _resultadoAtaque == null) return;
 
+    final chanceFalha = _chanceFalhaEfetiva;
+    int? d100;
+    bool falhouCamuflagem = false;
+    if (chanceFalha > 0) {
+      d100 = _diceService.rolarD100();
+      falhouCamuflagem = d100 <= chanceFalha;
+    }
+
     final d20 = _resultadoAtaque!.d20;
     final total = _resultadoAtaque!.total;
-    final margemAmeaca = widget.arma.margemAmeaca;
+    final margemAmeaca = widget.arma.margemAmeacaEfetiva;
+    final defesaAlvo = _defesaAlvoEfetiva;
 
     final ehVinteNat = _resultadoAtaque!.ehVinteNatural;
     final ehUmNat = _resultadoAtaque!.ehUmNatural;
-    final ehCritico = ehVinteNat || (d20 >= margemAmeaca && total >= _alvo.defesa);
-    final acertou = !ehUmNat && (ehVinteNat || total >= _alvo.defesa);
+    final acertou =
+        !falhouCamuflagem && !ehUmNat && (ehVinteNat || total >= defesaAlvo);
+    final ehCritico =
+        acertou && (ehVinteNat || d20 >= margemAmeaca) && !_alvo.imuneACritico;
 
     setState(() {
       _rolandoAtaque = false;
       _ataqueConcluido = true;
       _acertou = acertou;
       _ehCritico = ehCritico;
+      _falhouPorCamuflagem = falhouCamuflagem;
+      _d100Camuflagem = d100;
     });
 
     if (ehCritico) {
@@ -170,11 +247,11 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
   void _executarRolagemDano() {
     HapticFeedback.mediumImpact();
     final res = _diceService.rolarDano(
-      expressaoDano: widget.arma.dano,
+      expressaoDano: widget.arma.danoEfetivo,
       bonusExtra: _modificadorTotalDano,
       dadoExtra: _dadoExtra,
       ehCritico: _ehCritico,
-      multiplicadorCritico: widget.arma.multiplicadorCritico,
+      multiplicadorCritico: widget.arma.multiplicadorCriticoEfetivo,
     );
 
     setState(() {
@@ -186,9 +263,12 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
     final navigator = Navigator.of(context);
 
     final danoFinal = _resultadoDano?.total ?? 0;
+    final defesaAlvo = _defesaAlvoEfetiva;
     final acaoDescricao = _acertou
-        ? '⚔️ ${widget.heroi.nome} atacou ${_alvo.nome} com ${widget.arma.nome}: ACERTOU! (${_resultadoAtaque?.total ?? 0} vs Defesa ${_alvo.defesa}) causando $danoFinal de dano${_ehCritico ? " [CRÍTICO]" : ""}.'
-        : '🛡️ ${widget.heroi.nome} atacou ${_alvo.nome} com ${widget.arma.nome}: ERROU (${_resultadoAtaque?.total ?? 0} vs Defesa ${_alvo.defesa}).';
+        ? '⚔️ ${widget.heroi.nome} atacou ${_alvo.nome} com ${widget.arma.nome}: ACERTOU! (${_resultadoAtaque?.total ?? 0} vs Defesa $defesaAlvo) causando $danoFinal de dano${_ehCritico ? " [CRÍTICO]" : ""}.'
+        : _falhouPorCamuflagem
+        ? '🌫️ ${widget.heroi.nome} atacou ${_alvo.nome} com ${widget.arma.nome}: ERROU por chance de falha ($_chanceFalhaEfetiva%, d100: $_d100Camuflagem).'
+        : '🛡️ ${widget.heroi.nome} atacou ${_alvo.nome} com ${widget.arma.nome}: ERROU (${_resultadoAtaque?.total ?? 0} vs Defesa $defesaAlvo).';
 
     widget.stats.registrarAtaque(
       acerto: _acertou,
@@ -240,7 +320,7 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
                         ),
                       ),
                       Text(
-                        'Dano: ${widget.arma.dano} (${widget.arma.criticoFormatado}) • Base: 1d20+$_modBaseAtaque',
+                        'Dano: ${widget.arma.danoEfetivo} (${widget.arma.criticoFormatado}) • Base: 1d20+$_modBaseAtaque',
                         style: textTheme.bodySmall?.copyWith(color: Colors.white70),
                       ),
                     ],
@@ -275,10 +355,11 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
               dropdownColor: const Color(0xFF0F172A),
               value: _alvo,
               items: vivos.map((c) {
+                final defEfetiva = _defesaEfetivaPara(c);
                 return DropdownMenuItem(
                   value: c,
                   child: Text(
-                    '${c.nome} (Defesa ${c.defesa} • ${c.pvAtual}/${c.pvMax} PV)',
+                    '${c.nome} (Defesa $defEfetiva • ${c.pvAtual}/${c.pvMax} PV)',
                     style: const TextStyle(color: Colors.white, fontSize: 13),
                   ),
                 );
@@ -427,6 +508,35 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
                       ? null
                       : (_) => setState(() => _vantagem = TipoVantagem.desvantagem),
                 ),
+                // Camuflagem (0% -> 20% Leve -> 50% Total)
+                FilterChip(
+                  key: const Key('chip_camuflagem_ataque'),
+                  label: Text(
+                    _camuflagemPercent == 0
+                        ? 'Camuflagem'
+                        : 'Camuflagem ($_camuflagemPercent%)',
+                  ),
+                  selected: _camuflagemPercent > 0,
+                  backgroundColor: const Color(0xFF0F172A),
+                  selectedColor: const Color(0xFF334155),
+                  checkmarkColor: Colors.cyanAccent,
+                  side: BorderSide(
+                    color: _camuflagemPercent > 0 ? Colors.cyanAccent : Colors.white24,
+                    width: 1.2,
+                  ),
+                  labelStyle: TextStyle(
+                    color: _camuflagemPercent > 0 ? Colors.cyanAccent : Colors.white,
+                    fontWeight: _camuflagemPercent > 0 ? FontWeight.bold : FontWeight.normal,
+                    fontSize: 12,
+                  ),
+                  onSelected: _ataqueConcluido
+                      ? null
+                      : (_) => setState(() {
+                          _camuflagemPercent = _camuflagemPercent == 0
+                              ? 20
+                              : (_camuflagemPercent == 20 ? 50 : 0);
+                        }),
+                ),
               ],
             ),
             const SizedBox(height: 8),
@@ -523,7 +633,9 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
                         ),
                       ),
                       child: Text(
-                        'Ataque: ${_resultadoAtaque!.total} vs Defesa: ${_alvo.defesa}',
+                        _falhouPorCamuflagem
+                            ? 'Falha por Camuflagem/Cegueira ($_chanceFalhaEfetiva%, d100: $_d100Camuflagem)'
+                            : 'Ataque: ${_resultadoAtaque!.total} vs Defesa: $_defesaAlvoEfetiva',
                         style: TextStyle(
                           color: _acertou ? Colors.greenAccent : Colors.redAccent,
                           fontWeight: FontWeight.bold,
@@ -538,13 +650,41 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
             const SizedBox(height: 12),
 
             // 5. Botão de Rolar Ataque
+            if (!_ataqueConcluido && !_temAcaoPadrao)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  '⚠️ Sem Ação Padrão disponível neste turno.',
+                  key: Key('aviso_sem_acao_padrao_ataque'),
+                  style: TextStyle(
+                    color: Colors.redAccent,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            if (!_ataqueConcluido && !_alvoDentroDoAlcance)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  '⚠️ Alvo fora de alcance (${_distanciaAlvoMetros!.toStringAsFixed(1)}m > ${widget.arma.alcanceMetros.toStringAsFixed(1)}m) para ${widget.arma.nome} (${widget.arma.alcance}).',
+                  key: const Key('aviso_alvo_fora_alcance_ataque'),
+                  style: const TextStyle(
+                    color: Colors.redAccent,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
             if (!_ataqueConcluido)
               SizedBox(
                 width: double.infinity,
                 height: 48,
                 child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFC62828),
+                    backgroundColor: _podeRolarAtaque
+                        ? const Color(0xFFC62828)
+                        : Colors.grey.shade800,
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
@@ -557,7 +697,9 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
                         : '⚔️ Rolar Ataque (1d20${_modificadorTotalAtaque >= 0 ? "+" : ""}$_modificadorTotalAtaque)',
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                   ),
-                  onPressed: _rolandoAtaque ? null : _executarRolagemAtaque,
+                  onPressed: (_rolandoAtaque || !_podeRolarAtaque)
+                      ? null
+                      : _executarRolagemAtaque,
                 ),
               ),
 
@@ -566,7 +708,7 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
               if (_acertou) ...[
                 const Divider(color: Colors.white24, height: 20),
                 Text(
-                  '💥 Rolagem de Dano (${widget.arma.dano}${_ehCritico ? " [CRÍTICO x${widget.arma.multiplicadorCritico}]" : ""}):',
+                  '💥 Rolagem de Dano (${widget.arma.danoEfetivo}${_ehCritico ? " [CRÍTICO x${widget.arma.multiplicadorCriticoEfetivo}]" : ""}):',
                   style: textTheme.labelLarge?.copyWith(
                     color: Colors.white,
                     fontWeight: FontWeight.bold,
@@ -674,13 +816,11 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
   }
 
   Widget _buildPainelAnaliseTatica() {
-    final int bonusAtributoDano =
-        widget.arma.somaForcaAoDano ? widget.heroi.modForca : 0;
     final avaliacao = CalculadoraTaticaT20.calcularAvaliacaoAtaque(
       arma: widget.arma,
       modAtaqueTotal: _modificadorTotalAtaque,
-      modDanoTotal: bonusAtributoDano + _modificadorTotalDano,
-      defesaAlvo: _alvo.defesa,
+      modDanoTotal: _modificadorTotalDano,
+      defesaAlvo: _defesaAlvoEfetiva,
       temVantagem: _vantagem == TipoVantagem.vantagem,
       temDesvantagem: _vantagem == TipoVantagem.desvantagem,
     );
@@ -720,7 +860,7 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
               ),
               const Spacer(),
               Text(
-                'vs Defesa ${_alvo.defesa}',
+                'vs Defesa $_defesaAlvoEfetiva',
                 style: const TextStyle(color: Colors.white54, fontSize: 11),
               ),
             ],
@@ -796,7 +936,7 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Margem Crítica: ${widget.arma.margemAmeaca}-20 (x${widget.arma.multiplicadorCritico}) • ${(avaliacao.probabilidadeCritico * 100).toStringAsFixed(0)}% de chance de crítico',
+            'Margem Crítica: ${widget.arma.margemAmeacaEfetiva}-20 (x${widget.arma.multiplicadorCriticoEfetivo})${_alvo.imuneACritico ? " • Imune a crítico" : ""} • ${(avaliacao.probabilidadeCritico * 100).toStringAsFixed(0)}% de chance de crítico',
             style: const TextStyle(color: Colors.white38, fontSize: 10),
           ),
         ],

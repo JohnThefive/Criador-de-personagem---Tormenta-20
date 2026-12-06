@@ -1,18 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../../domain/entities/equipamento/item_geral.dart';
-import '../../../../domain/entities/equipamento/item_vestido.dart';
 import '../../../../domain/entities/personagem/personagem.dart';
-import '../../../../domain/services/data_services/call_armaduras.dart';
-import '../../../../domain/services/data_services/call_armas.dart';
 import '../../../../domain/services/ficha_services/regras_carga_service.dart';
 import '../../../controllers/ficha_controller/ficha_cubit.dart';
 import '../../../controllers/ficha_controller/ficha_state.dart';
 import '../../../widgets/app_safe_scaffold.dart';
 import 'dialogo_rolagem_dado.dart';
-import 'dialogos_ficha.dart';
 import 'ficha_tokens.dart';
+import 'modal_loja_inventario.dart';
 
 class AbaInventarioView extends StatelessWidget {
   const AbaInventarioView({super.key});
@@ -115,58 +111,10 @@ class AbaInventarioView extends StatelessWidget {
   }
 
   Future<void> _adicionarArma(BuildContext context, FichaCubit cubit) async {
-    final armas = BancoDeArmas.todas;
-    await showModalBottomSheet<void>(
+    await abrirModalLojaInventario(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: FichaTokens.card(context),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.72,
-        maxChildSize: 0.92,
-        builder: (_, ctrl) => Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                'Adicionar Arma',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: FichaTokens.textPrimary(ctx),
-                ),
-              ),
-            ),
-            Expanded(
-              child: ListView.separated(
-                controller: ctrl,
-                itemCount: armas.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (_, i) {
-                  final a = armas[i];
-                  return ListTile(
-                    title: Text(
-                      a.nome,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(
-                      '${a.dano} (${a.criticoFormatado}) • ${a.espacos} esp. • T\$ ${a.precoTibar}',
-                    ),
-                    trailing: const Icon(Icons.add_circle_outline),
-                    onTap: () {
-                      cubit.adicionarArmaInventario(a);
-                      Navigator.pop(ctx);
-                    },
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
+      cubit: cubit,
+      modo: ModoCatalogoInventario.armas,
     );
   }
 
@@ -174,152 +122,30 @@ class AbaInventarioView extends StatelessWidget {
     BuildContext context,
     FichaCubit cubit,
   ) async {
-    final res = await showDialog<String>(
+    await abrirModalLojaInventario(
       context: context,
-      builder: (_) => const CampoTextoDialog(
-        titulo: 'Adicionar Item à Mochila',
-        valorInicial: '',
-        label: 'Nome do item (opcional: "(2 esp)" ou "(0 esp)")',
-        hint: 'Ex: Corda (1 esp)',
-      ),
+      cubit: cubit,
+      modo: ModoCatalogoInventario.mochila,
     );
-    if (res != null && res.trim().isNotEmpty) {
-      cubit.adicionarItemMochila(res.trim());
-    }
   }
 
   Future<void> _selecionarArmadura(
     BuildContext context,
     FichaCubit cubit,
   ) async {
-    if (cubit.personagem.ehGolem) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Golens (Chassi) não podem vestir armaduras comuns.'),
-        ),
-      );
-      return;
-    }
-    final armaduras = [
-      ...BancoDeArmaduras.armadurasLeves(),
-      ...BancoDeArmaduras.armadurasPesadas(),
-    ];
-    final atual = cubit.personagem.armaduraEquipada;
-    await showModalBottomSheet<void>(
+    if (cubit.personagem.ehGolem) return;
+    await abrirModalLojaInventario(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: FichaTokens.card(context),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.7,
-        maxChildSize: 0.9,
-        builder: (_, ctrl) => Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Armadura (Slot 1)',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                  ),
-                  if (atual != null)
-                    TextButton(
-                      onPressed: () {
-                        cubit.equiparArmadura(null);
-                        Navigator.pop(ctx);
-                      },
-                      child: const Text('Desequipar'),
-                    ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView.separated(
-                controller: ctrl,
-                itemCount: armaduras.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (_, i) {
-                  final arm = armaduras[i];
-                  return ListTile(
-                    title: Text(
-                      arm.nome,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(
-                      'Defesa +${arm.bonusDefesa} • Pen. -${arm.penalidadeArmadura} • ${arm.espacos} esp.',
-                    ),
-                    trailing: atual?.key == arm.key
-                        ? const Icon(Icons.check_circle, color: Color(0xFFB71C1C))
-                        : null,
-                    onTap: () {
-                      cubit.equiparArmadura(arm);
-                      Navigator.pop(ctx);
-                    },
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
+      cubit: cubit,
+      modo: ModoCatalogoInventario.armaduras,
     );
   }
 
   Future<void> _selecionarEscudo(BuildContext context, FichaCubit cubit) async {
-    final escudos = BancoDeArmaduras.escudos();
-    final atual = cubit.personagem.escudoEquipado;
-    await showModalBottomSheet<void>(
+    await abrirModalLojaInventario(
       context: context,
-      backgroundColor: FichaTokens.card(context),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => AppBottomSheetContainer(
-        scrollable: true,
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Escudo Empunhado',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                ),
-                if (atual != null)
-                  TextButton(
-                    onPressed: () {
-                      cubit.equiparEscudo(null);
-                      Navigator.pop(ctx);
-                    },
-                    child: const Text('Desequipar'),
-                  ),
-              ],
-            ),
-            ...escudos.map(
-              (esc) => ListTile(
-                title: Text(esc.nome),
-                subtitle: Text(
-                  'Defesa +${esc.bonusDefesa} • Pen. -${esc.penalidadeArmadura} • ${esc.espacos} esp.',
-                ),
-                trailing: atual?.key == esc.key
-                    ? const Icon(Icons.check_circle, color: Color(0xFFB71C1C))
-                    : null,
-                onTap: () {
-                  cubit.equiparEscudo(esc);
-                  Navigator.pop(ctx);
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
+      cubit: cubit,
+      modo: ModoCatalogoInventario.escudos,
     );
   }
 
@@ -327,91 +153,10 @@ class AbaInventarioView extends StatelessWidget {
     BuildContext context,
     FichaCubit cubit,
   ) async {
-    final opcoes = CatalogoItensGeraisEMelhorias.itensGerais
-        .where((i) => i.categoria == CategoriaItemGeral.vestuario)
-        .toList();
-    final usados = cubit.personagem.itensVestidosExtras
-        .map((e) => e.slotIndex)
-        .toSet();
-    final proximoSlot = [2, 3, 4].firstWhere(
-      (s) => !usados.contains(s),
-      orElse: () => 2,
-    );
-    final customCtrl = TextEditingController();
-    await showModalBottomSheet<void>(
+    await abrirModalLojaInventario(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: FichaTokens.card(context),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => AppBottomSheetContainer(
-        scrollable: true,
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'Equipar Item Vestido (Máx. 4 no total)',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: customCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Item vestido personalizado',
-                      hintText: 'Ex: Capa Élfica, Botas Velozes',
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: () {
-                    final nome = customCtrl.text.trim();
-                    if (nome.isEmpty) return;
-                    cubit.salvarItemVestidoExtra(
-                      ItemVestido(
-                        slotIndex: proximoSlot,
-                        nome: nome,
-                        espacos: 1,
-                      ),
-                    );
-                    Navigator.pop(ctx);
-                  },
-                  child: const Text('Add'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            ...opcoes.take(12).map(
-              (item) => ListTile(
-                dense: true,
-                title: Text(item.nome),
-                subtitle: Text('${item.espacos} esp. • T\$ ${item.precoTibar}'),
-                trailing: const Icon(Icons.add_circle_outline),
-                onTap: () {
-                  cubit.salvarItemVestidoExtra(
-                    ItemVestido(
-                      slotIndex: proximoSlot,
-                      nome: item.nome,
-                      espacos: item.espacos,
-                      bonusDefesa: item.bonusDefesa,
-                      bonusPericias: item.bonusPericias,
-                      bonusCDMagia: item.bonusCDMagia,
-                    ),
-                  );
-                  Navigator.pop(ctx);
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
+      cubit: cubit,
+      modo: ModoCatalogoInventario.vestidos,
     );
   }
 
@@ -532,31 +277,32 @@ class AbaInventarioView extends StatelessWidget {
             const SizedBox(height: 10),
 
             // 2. BOLSA DE TIBARES EXPRESSIVA (TC, T$, TO)
-            Material(
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(14),
-              child: InkWell(
-                key: const Key('card_bolsa_tibares'),
+            Container(
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF78350F), Color(0xFFB45309)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
                 borderRadius: BorderRadius.circular(14),
-                onTap: () => _abrirCarteiraTibares(context, cubit, p),
-                child: Ink(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF78350F), Color(0xFFB45309)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(14),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF78350F).withValues(alpha: 0.22),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF78350F).withValues(alpha: 0.22),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
                   ),
-                  child: Column(
+                ],
+              ),
+              child: Material(
+                color: Colors.transparent,
+                borderRadius: BorderRadius.circular(14),
+                child: InkWell(
+                  key: const Key('card_bolsa_tibares'),
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => _abrirCarteiraTibares(context, cubit, p),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(
@@ -646,6 +392,32 @@ class AbaInventarioView extends StatelessWidget {
                       ),
                     ],
                   ),
+                ),
+              ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            // 2.5 LOJA DE ARTON (COMPRA LIVRE DO CATÁLOGO T20 JdA)
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const Key('btn_abrir_loja_inventario'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFB45309),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: () => abrirModalLojaInventario(
+                  context: context,
+                  cubit: cubit,
+                ),
+                icon: const Icon(Icons.storefront_rounded, size: 20),
+                label: const Text(
+                  'Abrir Loja de Arton (Equipamentos, Armas & Itens)',
+                  style: TextStyle(fontWeight: FontWeight.w800),
                 ),
               ),
             ),
@@ -800,29 +572,28 @@ class AbaInventarioView extends StatelessWidget {
 
             // 4. PROTEÇÕES & ITENS VESTIDOS (COMPACTO — SEM 3 CARDS VAZIOS REPETIDOS)
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Text(
-                      'Proteções & Vestidos ($slotsUsados/4)',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: FichaTokens.textPrimary(context),
-                      ),
+                Expanded(
+                  child: Text(
+                    'Proteções & Vestidos ($slotsUsados/4)',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: FichaTokens.textPrimary(context),
                     ),
-                    IconButton(
-                      tooltip: 'Regra de itens vestidos T20 JdA',
-                      icon: const Icon(Icons.info_outline_rounded, size: 18),
-                      onPressed: () => FichaInfoSheet.mostrar(
-                        context,
-                        titulo: 'Limite de Itens Vestidos (T20 JdA)',
-                        resumo:
-                            'Você pode vestir até 4 itens simultaneamente (incluindo sua armadura). Itens adicionais na mochila não concedem bônus passivos.',
-                      ),
-                    ),
-                  ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Regra de itens vestidos T20 JdA',
+                  icon: const Icon(Icons.info_outline_rounded, size: 18),
+                  onPressed: () => FichaInfoSheet.mostrar(
+                    context,
+                    titulo: 'Limite de Itens Vestidos (T20 JdA)',
+                    resumo:
+                        'Você pode vestir até 4 itens simultaneamente (incluindo sua armadura). Itens adicionais na mochila não concedem bônus passivos.',
+                  ),
                 ),
               ],
             ),
@@ -927,16 +698,20 @@ class AbaInventarioView extends StatelessWidget {
     required VoidCallback onPressed,
   }) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          titulo,
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w800,
-            color: FichaTokens.textPrimary(context),
+        Expanded(
+          child: Text(
+            titulo,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: FichaTokens.textPrimary(context),
+            ),
           ),
         ),
+        const SizedBox(width: 8),
         FilledButton.tonal(
           onPressed: onPressed,
           style: FilledButton.styleFrom(

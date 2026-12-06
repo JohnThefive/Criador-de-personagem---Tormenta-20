@@ -407,33 +407,36 @@ class _PaginaSelecaoMagiasState extends State<PaginaSelecaoMagias> {
           magia.tipo.toLowerCase() != 'universal' &&
           magia.tipo.toLowerCase() != regras.tipoMagia!.toLowerCase();
 
-      return Card(
-        elevation: isMarcada ? 2 : 0.8,
-        margin: const EdgeInsets.only(bottom: 8),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(
-            color: isMarcada
-                ? const Color(0xFFB71C1C)
-                : (sugerida ? Colors.green.shade300 : Colors.grey.shade300),
-            width: isMarcada ? 1.5 : 1,
+        final podeMarcarMais = selecionadasIds.length < regras.qtdMagiasIniciais;
+        return Card(
+          elevation: isMarcada ? 2 : 0.8,
+          margin: const EdgeInsets.only(bottom: 8),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+              color: isMarcada
+                  ? const Color(0xFFB71C1C)
+                  : (sugerida ? Colors.green.shade300 : Colors.grey.shade300),
+              width: isMarcada ? 1.5 : 1,
+            ),
           ),
-        ),
-        color: isMarcada
-            ? const Color(0xFFFEF2F2)
-            : (sugerida ? const Color(0xFFF0FDF4) : Colors.white),
-        child: ListTile(
-          dense: true,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 2,
-          ),
-          leading: Checkbox(
-            value: isMarcada,
-            activeColor: const Color(0xFFB71C1C),
-            onChanged: (_) =>
-                _alternarSelecao(magia.id, selecionadasIds, regras, cubit),
-          ),
+          color: isMarcada
+              ? const Color(0xFFFEF2F2)
+              : (sugerida ? const Color(0xFFF0FDF4) : Colors.white),
+          child: ListTile(
+            dense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 2,
+            ),
+            leading: Checkbox(
+              value: isMarcada,
+              activeColor: const Color(0xFFB71C1C),
+              onChanged: (isMarcada || podeMarcarMais)
+                  ? (_) =>
+                        _alternarSelecao(magia.id, selecionadasIds, regras, cubit)
+                  : null,
+            ),
           title: Wrap(
             spacing: 6,
             runSpacing: 2,
@@ -586,32 +589,36 @@ class _PaginaSelecaoMagiasState extends State<PaginaSelecaoMagias> {
                         magia.tipo.toLowerCase() !=
                             regras.tipoMagia!.toLowerCase();
 
-                    return Card(
-                      elevation: isFocada ? 2.5 : 1,
-                      margin: const EdgeInsets.only(bottom: 8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(
-                          color: isFocada
-                              ? const Color(0xFF2563EB)
-                              : (isMarcada
-                                    ? const Color(0xFFB71C1C)
-                                    : Colors.grey.shade300),
-                          width: isFocada ? 2 : (isMarcada ? 1.5 : 1),
-                        ),
-                      ),
-                      color: isMarcada ? const Color(0xFFFEF2F2) : Colors.white,
-                      child: ListTile(
-                        leading: Checkbox(
-                          value: isMarcada,
-                          activeColor: const Color(0xFFB71C1C),
-                          onChanged: (_) => _alternarSelecao(
-                            magia.id,
-                            selecionadasIds,
-                            regras,
-                            cubit,
+                      final podeMarcarMais =
+                          selecionadasIds.length < regras.qtdMagiasIniciais;
+                      return Card(
+                        elevation: isFocada ? 2.5 : 1,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: BorderSide(
+                            color: isFocada
+                                ? const Color(0xFF2563EB)
+                                : (isMarcada
+                                      ? const Color(0xFFB71C1C)
+                                      : Colors.grey.shade300),
+                            width: isFocada ? 2 : (isMarcada ? 1.5 : 1),
                           ),
                         ),
+                        color: isMarcada ? const Color(0xFFFEF2F2) : Colors.white,
+                        child: ListTile(
+                          leading: Checkbox(
+                            value: isMarcada,
+                            activeColor: const Color(0xFFB71C1C),
+                            onChanged: (isMarcada || podeMarcarMais)
+                                ? (_) => _alternarSelecao(
+                                      magia.id,
+                                      selecionadasIds,
+                                      regras,
+                                      cubit,
+                                    )
+                                : null,
+                          ),
                         title: Wrap(
                           spacing: 6,
                           runSpacing: 2,
@@ -707,70 +714,302 @@ class _PaginaSelecaoMagiasState extends State<PaginaSelecaoMagias> {
     RegrasConjuracaoClasse regras,
     PersonagemCubit cubit,
   ) {
-    if (selecionadas.contains(id)) {
+    if (selecionadas.contains(id) ||
+        selecionadas.length < regras.qtdMagiasIniciais) {
       cubit.alternarMagia(id);
-    } else {
-      if (selecionadas.length < regras.qtdMagiasIniciais) {
-        cubit.alternarMagia(id);
-      } else {
-        ScaffoldMessenger.of(context)
-          ..clearSnackBars()
-          ..showSnackBar(
-          SnackBar(
-            content: Text(
-              'Você já selecionou o limite de ${regras.qtdMagiasIniciais} magias para o 1º nível.',
-            ),
-            duration: const Duration(seconds: 2),
-            backgroundColor: const Color(0xFFB71C1C),
-          ),
-        );
-      }
     }
   }
 
-  void _exibirDetalhesModal(Magia magia) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) {
-        return DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.65,
-          minChildSize: 0.4,
-          maxChildSize: 0.9,
-          builder: (_, controller) {
-            return ListView(
-              controller: controller,
-              padding: appListPaddingWithBottomInset(
-                context,
-                const EdgeInsets.all(20),
-              ),
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(2),
+  void _exibirDetalhesModal(Magia magia) =>
+      mostrarModalDetalheMagia(context, magia);
+
+  Widget _buildConteudoDetalheMagia(Magia magia) =>
+      DetalheMagiaConteudo(magia: magia);
+}
+
+/// Exibe um modal com todos os detalhes e aprimoramentos de uma [Magia].
+void mostrarModalDetalheMagia(BuildContext context, Magia magia) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    builder: (modalContext) {
+      return DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.68,
+        minChildSize: 0.4,
+        maxChildSize: 0.92,
+        builder: (_, controller) {
+          return ListView(
+            controller: controller,
+            padding: appListPaddingWithBottomInset(
+              modalContext,
+              const EdgeInsets.all(20),
+            ),
+            children: [
+              DetalheMagiaConteudo(magia: magia),
+            ],
+          );
+        },
+      );
+    },
+  );
+}
+
+/// Modal detalhado para seleção única de uma magia (ex.: Linhagem Feérica, Centelha Mágica),
+/// com busca, resumo técnico, botão de detalhes completos + aprimoramentos.
+Future<Magia?> mostrarModalSeletorMagiaDetalhado({
+  required BuildContext context,
+  required String titulo,
+  String? subtitulo,
+  required List<Magia> opcoes,
+  String? magiaSelecionadaId,
+}) {
+  return showModalBottomSheet<Magia>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    builder: (modalContext) {
+      var filtro = '';
+      return StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final filtradas = opcoes.where((m) {
+            if (filtro.trim().isEmpty) return true;
+            final q = filtro.toLowerCase();
+            return m.nome.toLowerCase().contains(q) ||
+                FichaTokens.formatarEscolaMagia(m.escola)
+                    .toLowerCase()
+                    .contains(q) ||
+                m.descricao.toLowerCase().contains(q);
+          }).toList();
+
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.82,
+            minChildSize: 0.5,
+            maxChildSize: 0.94,
+            builder: (_, scrollController) {
+              return Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                titulo,
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.close),
+                              onPressed: () => Navigator.pop(ctx),
+                            ),
+                          ],
+                        ),
+                        if (subtitulo != null && subtitulo.isNotEmpty) ...[
+                          Text(
+                            subtitulo,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey.shade700,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                        SizedBox(
+                          height: 38,
+                          child: TextField(
+                            style: const TextStyle(fontSize: 13),
+                            decoration: InputDecoration(
+                              hintText: 'Buscar magia...',
+                              prefixIcon: const Icon(Icons.search, size: 18),
+                              filled: true,
+                              fillColor: const Color(0xFFF8FAFC),
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: BorderSide(
+                                  color: Colors.grey.shade300,
+                                ),
+                              ),
+                            ),
+                            onChanged: (v) => setModalState(() => filtro = v),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                _buildConteudoDetalheMagia(magia),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
+                  const Divider(height: 1),
+                  Expanded(
+                    child: filtradas.isEmpty
+                        ? Center(
+                            child: Text(
+                              'Nenhuma magia encontrada.',
+                              style: TextStyle(color: Colors.grey.shade600),
+                            ),
+                          )
+                        : ListView.builder(
+                            controller: scrollController,
+                            padding: appListPaddingWithBottomInset(
+                              ctx,
+                              const EdgeInsets.fromLTRB(12, 8, 12, 20),
+                            ),
+                            itemCount: filtradas.length,
+                            itemBuilder: (_, index) {
+                              final m = filtradas[index];
+                              final sel = m.id == magiaSelecionadaId;
+                              final escolaFmt = FichaTokens.formatarEscolaMagia(
+                                m.escola,
+                              );
+                              final execFmt = FichaTokens.formatarExecucaoMagia(
+                                m.execucao.detalhes ?? m.execucao.tipo,
+                              );
+                              final alcFmt = FichaTokens.formatarAlcanceMagia(
+                                m.alcance.detalhes ?? m.alcance.tipo,
+                              );
+                              return Card(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                elevation: sel ? 2 : 0.5,
+                                color: sel
+                                    ? const Color(0xFFFEF2F2)
+                                    : Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  side: BorderSide(
+                                    color: sel
+                                        ? const Color(0xFFB71C1C)
+                                        : Colors.grey.shade300,
+                                    width: sel ? 1.6 : 1,
+                                  ),
+                                ),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: () => Navigator.pop(ctx, m),
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      12,
+                                      10,
+                                      6,
+                                      10,
+                                    ),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 2,
+                                          ),
+                                          child: Icon(
+                                            sel
+                                                ? Icons.check_circle
+                                                : Icons.radio_button_unchecked,
+                                            size: 20,
+                                            color: sel
+                                                ? const Color(0xFFB71C1C)
+                                                : Colors.grey.shade500,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                m.nome,
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 14.5,
+                                                  color: sel
+                                                      ? const Color(0xFF991B1B)
+                                                      : const Color(0xFF111827),
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                '$escolaFmt • ${m.tipo.toUpperCase()} • $execFmt • $alcFmt',
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: Colors.grey.shade700,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                m.descricao,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: Colors.grey.shade800,
+                                                  height: 1.3,
+                                                ),
+                                              ),
+                                              if (m.aprimoramentos.isNotEmpty) ...[
+                                                const SizedBox(height: 3),
+                                                Text(
+                                                  '${m.aprimoramentos.length} aprimoramento(s) — toque no ⓘ para ver tudo',
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: Color(0xFF2563EB),
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                        IconButton(
+                                          tooltip:
+                                              'Ver detalhes e aprimoramentos',
+                                          icon: const Icon(
+                                            Icons.info_outline_rounded,
+                                            color: Color(0xFF2563EB),
+                                          ),
+                                          onPressed: () =>
+                                              mostrarModalDetalheMagia(ctx, m),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+    },
+  );
+}
 
-  Widget _buildConteudoDetalheMagia(Magia magia) {
+class DetalheMagiaConteudo extends StatelessWidget {
+  final Magia magia;
+
+  const DetalheMagiaConteudo({super.key, required this.magia});
+
+  @override
+  Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -787,6 +1026,7 @@ class _PaginaSelecaoMagiasState extends State<PaginaSelecaoMagias> {
                 ),
               ),
             ),
+            const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
@@ -795,7 +1035,7 @@ class _PaginaSelecaoMagiasState extends State<PaginaSelecaoMagias> {
                 border: Border.all(color: const Color(0xFFBFDBFE)),
               ),
               child: Text(
-                '1º CÍRCULO',
+                '${magia.circulo}º CÍRCULO',
                 style: const TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.bold,
@@ -807,7 +1047,7 @@ class _PaginaSelecaoMagiasState extends State<PaginaSelecaoMagias> {
         ),
         const SizedBox(height: 4),
         Text(
-          '${magia.escola.toUpperCase()} • ${magia.tipo.toUpperCase()}',
+          '${FichaTokens.formatarEscolaMagia(magia.escola).toUpperCase()} • ${magia.tipo.toUpperCase()}',
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
@@ -818,12 +1058,16 @@ class _PaginaSelecaoMagiasState extends State<PaginaSelecaoMagias> {
         _buildInfoRow(
           Icons.timer_outlined,
           'Execução',
-          magia.execucao.detalhes ?? magia.execucao.tipo,
+          FichaTokens.formatarExecucaoMagia(
+            magia.execucao.detalhes ?? magia.execucao.tipo,
+          ),
         ),
         _buildInfoRow(
           Icons.radar_outlined,
           'Alcance',
-          magia.alcance.detalhes ?? magia.alcance.tipo,
+          FichaTokens.formatarAlcanceMagia(
+            magia.alcance.detalhes ?? magia.alcance.tipo,
+          ),
         ),
         _buildInfoRow(
           Icons.filter_center_focus_outlined,
@@ -903,8 +1147,12 @@ class _PaginaSelecaoMagiasState extends State<PaginaSelecaoMagias> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 16, color: Colors.grey.shade600),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(icon, size: 16, color: Colors.grey.shade600),
+          ),
           const SizedBox(width: 8),
           Text(
             '$label: ',

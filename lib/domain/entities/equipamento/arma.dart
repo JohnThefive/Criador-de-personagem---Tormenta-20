@@ -326,6 +326,40 @@ class Arma {
   bool get ehCorpoACorpo => proposito == PropositoArma.corpoACorpo;
   bool get ehADistancia => !ehCorpoACorpo;
 
+  /// Alcance máximo efetivo da arma em metros (T20 JdA).
+  double get alcanceMetros => calcularAlcanceMetros(
+        alcance,
+        ehCorpoACorpo: ehCorpoACorpo,
+        propriedades: propriedades,
+      );
+
+  /// Converte a string de alcance de arma/ataque de monstro para metros.
+  static double calcularAlcanceMetros(
+    String alcanceRaw, {
+    bool ehCorpoACorpo = true,
+    List<String> propriedades = const [],
+  }) {
+    final n = alcanceRaw.trim().toLowerCase();
+    final temAlongada = propriedades.any(
+      (p) => p.toLowerCase().contains('alongada'),
+    );
+    if (n.isEmpty ||
+        n.contains('corpo') ||
+        n.contains('adjacente')) {
+      if (!ehCorpoACorpo) return 9.0;
+      return temAlongada ? 3.0 : 1.5;
+    }
+    if (n.contains('curto')) return 9.0;
+    if (n.contains('medio') || n.contains('médio')) return 30.0;
+    if (n.contains('longo')) return 90.0;
+    final match = RegExp(r'(\d+(?:[.,]\d+)?)\s*m\b').firstMatch(n);
+    if (match != null) {
+      return double.tryParse(match.group(1)!.replaceAll(',', '.')) ??
+          (ehCorpoACorpo ? 1.5 : 9.0);
+    }
+    return ehCorpoACorpo ? (temAlongada ? 3.0 : 1.5) : 9.0;
+  }
+
   /// No T20: Corpo a corpo e arremesso somam FOR ao dano; disparo não soma atributo
   bool get somaForcaAoDano =>
       proposito == PropositoArma.corpoACorpo ||

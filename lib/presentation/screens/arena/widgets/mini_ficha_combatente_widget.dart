@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../domain/entities/combate/combatente.dart';
 import '../../../../domain/entities/combate/efeito_ativo_combate.dart';
+import '../../../../domain/services/combate_services/calcular_stats_combatente.dart';
 
 class MiniFichaCombatenteWidget extends StatelessWidget {
   final Combatente combatente;
@@ -19,6 +20,7 @@ class MiniFichaCombatenteWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ehHeroi = combatente.time == TimeCombatente.heroi;
+    final stats = CalcularStatsCombatente.calcular(combatente, efeitosAtivos);
     final pvPorcentagem = combatente.pvMax > 0
         ? (combatente.pvAtual / combatente.pvMax).clamp(0.0, 1.0)
         : 0.0;
@@ -224,37 +226,48 @@ class MiniFichaCombatenteWidget extends StatelessWidget {
             spacing: 10,
             runSpacing: 4,
             children: [
-              _buildBadge('Defesa', '${combatente.defesa}', Icons.shield),
+              _buildBadge(
+                'Defesa',
+                '${stats.defesa}',
+                Icons.shield,
+                detalhe: stats.detalhe('defesa'),
+              ),
               _buildBadge(
                 'Desloc.',
-                '${combatente.deslocamentoMetros.toStringAsFixed(1)}m',
+                '${stats.deslocamentoMetros.toStringAsFixed(1)}m',
                 Icons.directions_walk,
+                detalhe: stats.detalhe('deslocamento'),
               ),
               _buildBadge(
                 'Luta',
-                '+${combatente.modLuta}',
+                '${stats.modLuta >= 0 ? "+" : ""}${stats.modLuta}',
                 Icons.sports_kabaddi,
+                detalhe: stats.detalhe('luta'),
               ),
               _buildBadge(
                 'Pontaria',
-                '+${combatente.modPontaria}',
+                '${stats.modPontaria >= 0 ? "+" : ""}${stats.modPontaria}',
                 Icons.gps_fixed,
+                detalhe: stats.detalhe('pontaria'),
               ),
               if (combatente is CombatenteMonstro) ...[
                 _buildBadge(
                   'Fort',
-                  '${combatente.modFortitude >= 0 ? "+" : ""}${combatente.modFortitude}',
+                  '${stats.modFortitude >= 0 ? "+" : ""}${stats.modFortitude}',
                   Icons.favorite_border,
+                  detalhe: stats.detalhe('fortitude'),
                 ),
                 _buildBadge(
                   'Ref',
-                  '${combatente.modReflexos >= 0 ? "+" : ""}${combatente.modReflexos}',
+                  '${stats.modReflexos >= 0 ? "+" : ""}${stats.modReflexos}',
                   Icons.flash_on,
+                  detalhe: stats.detalhe('reflexos'),
                 ),
                 _buildBadge(
                   'Von',
-                  '${combatente.modVontade >= 0 ? "+" : ""}${combatente.modVontade}',
+                  '${stats.modVontade >= 0 ? "+" : ""}${stats.modVontade}',
                   Icons.psychology,
+                  detalhe: stats.detalhe('vontade'),
                 ),
               ],
             ],
@@ -297,10 +310,9 @@ class MiniFichaCombatenteWidget extends StatelessWidget {
               spacing: 6,
               runSpacing: 4,
               children: efeitosAtivos.map((e) {
-                final bonusStr = [
-                  if (e.bonusAtaque != 0) '${e.bonusAtaque > 0 ? "+" : ""}${e.bonusAtaque} Atq',
-                  if (e.bonusDano != 0) '${e.bonusDano > 0 ? "+" : ""}${e.bonusDano} Dano',
-                ].join(', ');
+                final bonusStr = e.todosModificadores
+                    .map((m) => m.rotuloCurto)
+                    .join(', ');
 
                 return Chip(
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -309,7 +321,7 @@ class MiniFichaCombatenteWidget extends StatelessWidget {
                   side: BorderSide(color: Colors.purpleAccent.withValues(alpha: 0.5)),
                   avatar: const Icon(Icons.auto_awesome, size: 12, color: Colors.purpleAccent),
                   label: Text(
-                    '${e.nome}${bonusStr.isNotEmpty ? " ($bonusStr)" : ""} • ${e.rodadasRestantes}r',
+                    '${e.nome}${bonusStr.isNotEmpty ? " ($bonusStr)" : ""} • ${e.rotuloDuracao}',
                     style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
                   ),
                   deleteIcon: onRemoverEfeito != null
@@ -413,8 +425,19 @@ class MiniFichaCombatenteWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildBadge(String label, String valor, IconData icone) {
-    return Row(
+  Widget _buildBadge(
+    String label,
+    String valor,
+    IconData icone, {
+    DetalheStatAlterado? detalhe,
+  }) {
+    final alterado = detalhe?.alterado == true;
+    final ehBuff = detalhe?.ehBuff == true;
+    final corValor = alterado
+        ? (ehBuff ? Colors.greenAccent : Colors.redAccent)
+        : Colors.white;
+    final sufixo = alterado ? (ehBuff ? ' ▲' : ' ▼') : '';
+    final row = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(icone, size: 12, color: Colors.white54),
@@ -424,14 +447,20 @@ class MiniFichaCombatenteWidget extends StatelessWidget {
           style: const TextStyle(color: Colors.white54, fontSize: 10),
         ),
         Text(
-          valor,
-          style: const TextStyle(
-            color: Colors.white,
+          '$valor$sufixo',
+          style: TextStyle(
+            color: corValor,
             fontWeight: FontWeight.bold,
             fontSize: 10,
           ),
         ),
       ],
+    );
+    if (!alterado || detalhe!.fontes.isEmpty) return row;
+    return Tooltip(
+      message:
+          'Base ${detalhe.valorBase} → ${detalhe.valorFinal} (${detalhe.fontes.join(', ')})',
+      child: row,
     );
   }
 }

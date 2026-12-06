@@ -8,7 +8,6 @@ import '../../../../domain/services/powers_service/aprendizado_magia_service.dar
 import '../../../controllers/ficha_controller/ficha_cubit.dart';
 import '../../../controllers/ficha_controller/ficha_state.dart';
 import '../../../widgets/app_safe_scaffold.dart';
-import 'dialogos_ficha.dart';
 import 'ficha_tokens.dart';
 import 'modal_catalogo_magias.dart';
 
@@ -22,6 +21,7 @@ class AbaMagiasView extends StatefulWidget {
 class _AbaMagiasViewState extends State<AbaMagiasView> {
   int _circuloFiltro = 0; // 0 = Todos
   String _termoBusca = '';
+  bool _somenteMemorizadasMago = false;
   final TextEditingController _buscaCtrl = TextEditingController();
 
   @override
@@ -30,24 +30,23 @@ class _AbaMagiasViewState extends State<AbaMagiasView> {
     super.dispose();
   }
 
-  Future<void> _editarBonusCD(
+  Future<void> _abrirDetalhesCdMagia(
     BuildContext context,
     FichaCubit cubit,
-    int atual,
+    List<Magia> magiasConhecidas,
   ) async {
-    final res = await showDialog<String>(
+    await showModalBottomSheet<void>(
       context: context,
-      builder: (_) => CampoTextoDialog(
-        titulo: 'Bônus "Outros" na CD de Magia',
-        valorInicial: '$atual',
-        label: 'Bônus de itens esotéricos, poderes ou parceiros',
-        hint: 'Ex: 2',
-        keyboardType: const TextInputType.numberWithOptions(signed: true),
+      isScrollControlled: true,
+      backgroundColor: FichaTokens.card(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => _SheetCdMagias(
+        cubit: cubit,
+        magiasConhecidas: magiasConhecidas,
       ),
     );
-    if (res != null) {
-      cubit.definirOutrosBonusCDMagia(int.tryParse(res) ?? 0);
-    }
   }
 
   Future<void> _lancarMagia(
@@ -56,30 +55,25 @@ class _AbaMagiasViewState extends State<AbaMagiasView> {
     Magia magia,
     int custoFinal,
   ) async {
-    final ok = await cubit.tentarAtivarComPM(custoFinal, nomeAcao: magia.nome);
-    if (!context.mounted) return;
-    final texto = ok
-        ? (custoFinal == 0
-              ? '✨ ${magia.nome} conjurada como Truque (0 PM)!'
-              : '✨ ${magia.nome} conjurada (-$custoFinal PM)!')
-        : (cubit.state.mensagemErro ?? 'PM insuficiente para conjurar!');
+    await cubit.tentarAtivarComPM(custoFinal, nomeAcao: magia.nome);
+  }
 
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.clearSnackBars();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(texto),
-        backgroundColor: ok ? const Color(0xFF1D4ED8) : const Color(0xFFB91C1C),
-      ),
-    );
+  Future<void> _alternarMemorizacaoMago(
+    BuildContext context,
+    FichaCubit cubit,
+    Magia magia,
+  ) async {
+    await cubit.alternarMagiaMemorizadaMago(magia.id);
   }
 
   void _abrirDetalhesConjuracao(
     BuildContext context,
     FichaCubit cubit,
     Magia magia,
-    int cdTotal,
-  ) {
+    int cdTotal, {
+    bool ehMago = false,
+    bool memorizada = false,
+  }) {
     final custoBase = CalculoFichaService.custoBaseMagiaPorCirculo(magia.circulo);
     final escolaFormatada = FichaTokens.formatarEscolaMagia(magia.escola);
 
@@ -152,6 +146,29 @@ class _AbaMagiasViewState extends State<AbaMagiasView> {
                 color: FichaTokens.textPrimary(ctx),
               ),
             ),
+            if (ehMago) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _alternarMemorizacaoMago(context, cubit, magia);
+                  },
+                  icon: Icon(
+                    memorizada
+                        ? Icons.bookmark_remove_outlined
+                        : Icons.bookmark_add_outlined,
+                    size: 18,
+                  ),
+                  label: Text(
+                    memorizada
+                        ? 'Remover da Memorização de Hoje'
+                        : 'Memorizar do Grimório para Hoje',
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             SizedBox(
               width: double.infinity,
@@ -278,7 +295,18 @@ class _AbaMagiasViewState extends State<AbaMagiasView> {
             .toList()
           ..sort();
 
+        final ehMago = p.ehMago;
+        final memorizadasSet = ehMago
+            ? p.magiasMemorizadasMago.toSet()
+            : const <String>{};
+        final limiteMem = ehMago ? p.limiteMagiasMemorizadasMago : 0;
+
         final magiasFiltradas = todasConhecidas.where((m) {
+          if (ehMago &&
+              _somenteMemorizadasMago &&
+              !memorizadasSet.contains(m.id)) {
+            return false;
+          }
           if (_circuloFiltro > 0 && m.circulo != _circuloFiltro) return false;
           if (_termoBusca.trim().isNotEmpty) {
             final q = _termoBusca.toLowerCase();
@@ -296,97 +324,261 @@ class _AbaMagiasViewState extends State<AbaMagiasView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // 1. CARD DE CD DE MAGIA (PRESERVADO + ⓘ)
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF1E1B4B), Color(0xFF312E81)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Column(
-                              children: [
-                                const Text(
-                                  'CD MAGIA',
-                                  style: TextStyle(
-                                    color: Color(0xFFC7D2FE),
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                Text(
-                                  '${cdInfo.cdTotal}',
-                                  key: const Key('valor_cd_magia'),
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.w900,
-                                    height: 1.05,
-                                  ),
-                                ),
+                    // 1. CARD DE CD DE MAGIA (CUSTOMIZÁVEL POR ESCOLA / TIPO / MAGIA)
+                    Builder(
+                      builder: (_) {
+                        final cdsResumo = p.cdsEspecificasMagia
+                            .map(
+                              (c) =>
+                                  '${c.alvo} ${c.bonus >= 0 ? "+${c.bonus}" : "${c.bonus}"}',
+                            )
+                            .toList();
+                        final lembreteCd = cdsResumo.isEmpty
+                            ? null
+                            : (cdsResumo.length == 1
+                                  ? '✦ ${cdsResumo.first}'
+                                  : '✦ ${cdsResumo.first} (+${cdsResumo.length - 1})');
+                        return Container(
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [
+                                Color(0xFF1E1B4B),
+                                Color(0xFF312E81),
                               ],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Material(
+                            color: Colors.transparent,
+                            borderRadius: BorderRadius.circular(14),
+                            child: InkWell(
+                              key: const Key('card_cd_magia_topo'),
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: () => _abrirDetalhesCdMagia(
+                                context,
+                                cubit,
+                                todasConhecidas,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.14,
+                                      ),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        const Text(
+                                          'CD MAGIA',
+                                          style: TextStyle(
+                                            color: Color(0xFFC7D2FE),
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${cdInfo.cdTotal}',
+                                          key: const Key('valor_cd_magia'),
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 26,
+                                            fontWeight: FontWeight.w900,
+                                            height: 1.05,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'Teste de Resistência',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 14,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          cdInfo.formulaFormatada,
+                                          style: const TextStyle(
+                                            color: Color(0xFFE0E7FF),
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          lembreteCd ??
+                                              'Mana: ${p.pmAtual}/${p.pmTotal} PM • Até ${circuloMax > 0 ? circuloMax : 1}º Círculo',
+                                          style: TextStyle(
+                                            color: lembreteCd != null
+                                                ? const Color(0xFFFDE68A)
+                                                : const Color(0xFF38BDF8),
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    key: const Key('btn_editar_cd_magia'),
+                                    tooltip: 'Customizar CD de Magia',
+                                    icon: Icon(
+                                      lembreteCd != null
+                                          ? Icons.auto_awesome_rounded
+                                          : Icons.tune_rounded,
+                                      color: Colors.white,
+                                    ),
+                                    onPressed: () => _abrirDetalhesCdMagia(
+                                      context,
+                                      cubit,
+                                      todasConhecidas,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Teste de Resistência',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  cdInfo.formulaFormatada,
-                                  style: const TextStyle(
-                                    color: Color(0xFFE0E7FF),
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  'Mana: ${p.pmAtual}/${p.pmTotal} PM • Até ${circuloMax > 0 ? circuloMax : 1}º Círculo',
-                                  style: const TextStyle(
-                                    color: Color(0xFF38BDF8),
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
                           ),
-                          IconButton(
-                            tooltip: 'Editar Outros na CD',
-                            icon: const Icon(
-                              Icons.edit_outlined,
-                              color: Colors.white,
-                            ),
-                            onPressed: () =>
-                                _editarBonusCD(context, cubit, p.outrosBonusCDMagia),
-                          ),
-                        ],
-                      ),
+                        );
+                      },
                     ),
                     const SizedBox(height: 10),
+
+                    // 1.5 GRIMÓRIO DO MAGO (Arcanista — Caminho Mago)
+                    if (ehMago) ...[
+                      Container(
+                        key: const Key('painel_grimorio_mago'),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: FichaTokens.card(context),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: FichaTokens.mana(context).withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.menu_book_rounded,
+                                  size: 20,
+                                  color: FichaTokens.mana(context),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Grimório do Mago',
+                                    style: TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: FichaTokens.textPrimary(context),
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        memorizadasSet.length == limiteMem &&
+                                            limiteMem > 0
+                                        ? const Color(0xFFDCFCE7)
+                                        : FichaTokens.surface(context),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: FichaTokens.border(context),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    'Memorizadas: ${memorizadasSet.length}/$limiteMem',
+                                    key: const Key('contador_grimorio_mago'),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color:
+                                          memorizadasSet.length == limiteMem &&
+                                              limiteMem > 0
+                                          ? const Color(0xFF166534)
+                                          : FichaTokens.textPrimary(context),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Memorize metade das magias do grimório por dia (mín. 1). Toque no marcador de cada magia para preparar.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: FichaTokens.textSecondary(context),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                ChoiceChip(
+                                  key: const Key('chip_grimorio_todos'),
+                                  label: Text(
+                                    'Grimório (${todasConhecidas.length})',
+                                  ),
+                                  selected: !_somenteMemorizadasMago,
+                                  onSelected: (_) => setState(
+                                    () => _somenteMemorizadasMago = false,
+                                  ),
+                                ),
+                                ChoiceChip(
+                                  key: const Key('chip_grimorio_memorizadas'),
+                                  label: Text(
+                                    'Memorizadas (${memorizadasSet.length})',
+                                  ),
+                                  selected: _somenteMemorizadasMago,
+                                  onSelected: (_) => setState(
+                                    () => _somenteMemorizadasMago = true,
+                                  ),
+                                ),
+                                if (memorizadasSet.isNotEmpty)
+                                  TextButton.icon(
+                                    onPressed: cubit.limparMemorizacaoMago,
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.refresh_rounded,
+                                      size: 16,
+                                    ),
+                                    label: const Text('Novo dia'),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
 
                     // 2. BUSCA + BOTÃO APRENDER MAGIA
                     Row(
@@ -473,7 +665,9 @@ class _AbaMagiasViewState extends State<AbaMagiasView> {
                         Text(
                           todasConhecidas.isEmpty
                               ? 'Nenhuma magia no grimório.'
-                              : 'Nenhuma magia corresponde ao filtro.',
+                              : (ehMago && _somenteMemorizadasMago
+                                    ? 'Nenhuma magia memorizada para hoje.'
+                                    : 'Nenhuma magia corresponde ao filtro.'),
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
@@ -481,15 +675,26 @@ class _AbaMagiasViewState extends State<AbaMagiasView> {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        FilledButton.tonalIcon(
-                          onPressed: () => abrirModalCatalogoMagias(
-                            context: context,
-                            personagem: p,
-                            cubit: cubit,
+                        if (ehMago &&
+                            _somenteMemorizadasMago &&
+                            todasConhecidas.isNotEmpty)
+                          FilledButton.tonalIcon(
+                            onPressed: () => setState(
+                              () => _somenteMemorizadasMago = false,
+                            ),
+                            icon: const Icon(Icons.menu_book_rounded),
+                            label: const Text('Ver Grimório Completo'),
+                          )
+                        else
+                          FilledButton.tonalIcon(
+                            onPressed: () => abrirModalCatalogoMagias(
+                              context: context,
+                              personagem: p,
+                              cubit: cubit,
+                            ),
+                            icon: const Icon(Icons.auto_stories_rounded),
+                            label: const Text('Abrir Catálogo de Magias'),
                           ),
-                          icon: const Icon(Icons.auto_stories_rounded),
-                          label: const Text('Abrir Catálogo de Magias'),
-                        ),
                       ],
                     ),
                   ),
@@ -513,13 +718,29 @@ class _AbaMagiasViewState extends State<AbaMagiasView> {
                     final escolaFmt = FichaTokens.formatarEscolaMagia(
                       magia.escola,
                     );
+                    final isMemorizada =
+                        ehMago && memorizadasSet.contains(magia.id);
+                    final podeMemorizar =
+                        isMemorizada || memorizadasSet.length < limiteMem;
+                    final bonusCdEsp = p.bonusCdEspecificoParaMagia(
+                      magiaId: magia.id,
+                      magiaNome: magia.nome,
+                      escola: magia.escola,
+                      tipo: magia.tipo,
+                    );
+                    final cdEfetivaMagia = cdInfo.cdTotal + bonusCdEsp;
 
                     return Card(
                       margin: EdgeInsets.zero,
                       color: FichaTokens.card(context),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
-                        side: BorderSide(color: FichaTokens.border(context)),
+                        side: BorderSide(
+                          color: isMemorizada
+                              ? FichaTokens.mana(context)
+                              : FichaTokens.border(context),
+                          width: isMemorizada ? 1.5 : 1,
+                        ),
                       ),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(14),
@@ -527,7 +748,9 @@ class _AbaMagiasViewState extends State<AbaMagiasView> {
                           context,
                           cubit,
                           magia,
-                          cdInfo.cdTotal,
+                          cdEfetivaMagia,
+                          ehMago: ehMago,
+                          memorizada: isMemorizada,
                         ),
                         child: Padding(
                           padding: const EdgeInsets.all(12),
@@ -537,24 +760,131 @@ class _AbaMagiasViewState extends State<AbaMagiasView> {
                               Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
+                                  if (ehMago) ...[
+                                    IconButton(
+                                      key: Key(
+                                        'btn_memorizar_magia_${magia.id}',
+                                      ),
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(
+                                        minWidth: 32,
+                                        minHeight: 32,
+                                      ),
+                                      tooltip: isMemorizada
+                                          ? 'Desmemorizar'
+                                          : 'Memorizar no dia',
+                                      icon: Icon(
+                                        isMemorizada
+                                            ? Icons.bookmark_rounded
+                                            : Icons.bookmark_border_rounded,
+                                        color: isMemorizada
+                                            ? FichaTokens.mana(context)
+                                            : FichaTokens.textSecondary(
+                                                context,
+                                              ),
+                                      ),
+                                      onPressed: podeMemorizar
+                                          ? () => _alternarMemorizacaoMago(
+                                              context,
+                                              cubit,
+                                              magia,
+                                            )
+                                          : null,
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                          magia.nome,
-                                          style: TextStyle(
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w800,
-                                            color: FichaTokens.textPrimary(
-                                              context,
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 2,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            Text(
+                                              magia.nome,
+                                              style: TextStyle(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w800,
+                                                color: FichaTokens.textPrimary(
+                                                  context,
+                                                ),
+                                              ),
                                             ),
-                                          ),
+                                            if (bonusCdEsp != 0)
+                                              Container(
+                                                key: Key(
+                                                  'badge_cd_magia_${magia.id}',
+                                                ),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 1.5,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(
+                                                    0xFFEEF2FF,
+                                                  ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                  border: Border.all(
+                                                    color: const Color(
+                                                      0xFFC7D2FE,
+                                                    ),
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  '✦ CD $cdEfetivaMagia (${bonusCdEsp > 0 ? "+$bonusCdEsp" : "$bonusCdEsp"})',
+                                                  style: const TextStyle(
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: Color(0xFF4338CA),
+                                                  ),
+                                                ),
+                                              ),
+                                            if (ehMago)
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 1.5,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: isMemorizada
+                                                      ? FichaTokens.mana(
+                                                          context,
+                                                        ).withValues(alpha: 0.14)
+                                                      : FichaTokens.surface(
+                                                          context,
+                                                        ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                ),
+                                                child: Text(
+                                                  isMemorizada
+                                                      ? 'Memorizada'
+                                                      : 'Grimório',
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: isMemorizada
+                                                        ? FichaTokens.mana(
+                                                            context,
+                                                          )
+                                                        : FichaTokens.textSecondary(
+                                                            context,
+                                                          ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          '${magia.circulo}º Círculo • $escolaFmt • Execução: ${magia.execucao.detalhes ?? magia.execucao.tipo} • Alcance: ${magia.alcance.detalhes ?? magia.alcance.tipo}',
+                                          '${magia.circulo}º Círculo • $escolaFmt • Execução: ${FichaTokens.formatarExecucaoMagia(magia.execucao.detalhes ?? magia.execucao.tipo)} • Alcance: ${FichaTokens.formatarAlcanceMagia(magia.alcance.detalhes ?? magia.alcance.tipo)}',
                                           style: TextStyle(
                                             fontSize: 12,
                                             color: FichaTokens.textSecondary(
@@ -580,8 +910,14 @@ class _AbaMagiasViewState extends State<AbaMagiasView> {
                                         vertical: 8,
                                       ),
                                     ),
-                                    onPressed: () =>
-                                        _lancarMagia(context, cubit, magia, custo),
+                                    onPressed: temPm
+                                        ? () => _lancarMagia(
+                                            context,
+                                            cubit,
+                                            magia,
+                                            custo,
+                                          )
+                                        : null,
                                     child: Text(
                                       temPm
                                           ? 'Lançar (-$custo PM)'
@@ -627,6 +963,449 @@ class _AbaMagiasViewState extends State<AbaMagiasView> {
           ],
         );
       },
+    );
+  }
+}
+
+
+class _SheetCdMagias extends StatefulWidget {
+  final FichaCubit cubit;
+  final List<Magia> magiasConhecidas;
+
+  const _SheetCdMagias({
+    required this.cubit,
+    required this.magiasConhecidas,
+  });
+
+  @override
+  State<_SheetCdMagias> createState() => _SheetCdMagiasState();
+}
+
+class _SheetCdMagiasState extends State<_SheetCdMagias> {
+  static const List<String> _escolasMagia = [
+    'Abjuração',
+    'Adivinhação',
+    'Convocação',
+    'Encantamento',
+    'Evocação',
+    'Ilusão',
+    'Necromancia',
+    'Transmutação',
+  ];
+
+  static const List<String> _tradicoesMagia = [
+    'Arcana',
+    'Divina',
+    'Universal',
+  ];
+
+  String _escopoSelecionado = 'escola';
+  String _escolaSel = _escolasMagia[3];
+  String _tradicaoSel = _tradicoesMagia.first;
+  String _magiaAlvoSel = '';
+  int _valorNovo = 2;
+  late final TextEditingController _magiaNomeCtrl;
+  late final TextEditingController _origemCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _magiaAlvoSel = widget.magiasConhecidas.isNotEmpty
+        ? widget.magiasConhecidas.first.nome
+        : '';
+    _magiaNomeCtrl = TextEditingController(text: _magiaAlvoSel);
+    _origemCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _magiaNomeCtrl.dispose();
+    _origemCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final insetBottom = MediaQuery.viewInsetsOf(context).bottom;
+    return AnimatedPadding(
+      padding: EdgeInsets.only(bottom: insetBottom),
+      duration: const Duration(milliseconds: 120),
+      curve: Curves.easeOut,
+      child: DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.82,
+        minChildSize: 0.45,
+        maxChildSize: 0.95,
+        builder: (sheetCtx, ctrl) => BlocBuilder<FichaCubit, FichaState>(
+          bloc: widget.cubit,
+          builder: (ctx, state) {
+            final p = state.personagem;
+            final cdInfo = CalculoFichaService.detalharCDMagia(p);
+            final cdsEsp = p.cdsEspecificasMagia;
+
+            return ListView(
+              controller: ctrl,
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.auto_awesome_rounded,
+                      color: Color(0xFF4338CA),
+                      size: 22,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'CD de Magias (Base: ${cdInfo.cdTotal})',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: FichaTokens.textPrimary(ctx),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+                Text(
+                  cdInfo.formulaFormatada,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: FichaTokens.textSecondary(ctx),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // Bônus Geral (todas as magias)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: FichaTokens.surface(ctx),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: FichaTokens.border(ctx)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Bônus Geral (Todas as Magias)',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            Text(
+                              'Itens esotéricos gerais, parceiros ou condições',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: FichaTokens.textSecondary(ctx),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        key: const Key('btn_cd_geral_menos'),
+                        onPressed: () => widget.cubit.definirOutrosBonusCDMagia(
+                          p.outrosBonusCDMagia - 1,
+                        ),
+                        icon: const Icon(Icons.remove_circle_outline),
+                      ),
+                      Text(
+                        p.outrosBonusCDMagia >= 0
+                            ? '+${p.outrosBonusCDMagia}'
+                            : '${p.outrosBonusCDMagia}',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      IconButton(
+                        key: const Key('btn_cd_geral_mais'),
+                        onPressed: () => widget.cubit.definirOutrosBonusCDMagia(
+                          p.outrosBonusCDMagia + 1,
+                        ),
+                        icon: const Icon(Icons.add_circle_outline),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                const Text(
+                  'CDs Customizadas (por Escola, Tradição ou Magia)',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                ),
+                const SizedBox(height: 6),
+                if (cdsEsp.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      'Nenhum modificador específico cadastrado (ex.: +2 em Encantamento, +2 em Bola de Fogo).',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: FichaTokens.textSecondary(ctx),
+                      ),
+                    ),
+                  )
+                else
+                  ...cdsEsp.asMap().entries.map((entry) {
+                    final idx = entry.key;
+                    final cd = entry.value;
+                    final sinal = cd.bonus >= 0 ? '+${cd.bonus}' : '${cd.bonus}';
+                    final escopoLabel = switch (cd.categoria) {
+                      'escola' => 'Escola',
+                      'tipo' => 'Tradição',
+                      _ => 'Magia',
+                    };
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      color: const Color(0xFFEEF2FF),
+                      child: ListTile(
+                        dense: true,
+                        leading: const Icon(
+                          Icons.auto_awesome_rounded,
+                          color: Color(0xFF4338CA),
+                          size: 19,
+                        ),
+                        title: Text(
+                          '${cd.alvo}: $sinal na CD',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        subtitle: Text(
+                          cd.origem.isNotEmpty
+                              ? '$escopoLabel • ${cd.origem}'
+                              : escopoLabel,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        trailing: IconButton(
+                          key: Key('btn_remover_cd_especifica_$idx'),
+                          icon: const Icon(Icons.delete_outline, size: 20),
+                          onPressed: () =>
+                              widget.cubit.removerCdEspecificaMagia(idx),
+                        ),
+                      ),
+                    );
+                  }),
+
+                const Divider(height: 24),
+                const Text(
+                  'Adicionar Modificador de CD',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      key: const Key('chip_cd_escopo_escola'),
+                      label: const Text('Por Escola'),
+                      selected: _escopoSelecionado == 'escola',
+                      onSelected: (_) =>
+                          setState(() => _escopoSelecionado = 'escola'),
+                    ),
+                    ChoiceChip(
+                      key: const Key('chip_cd_escopo_tipo'),
+                      label: const Text('Arcana / Divina'),
+                      selected: _escopoSelecionado == 'tipo',
+                      onSelected: (_) =>
+                          setState(() => _escopoSelecionado = 'tipo'),
+                    ),
+                    ChoiceChip(
+                      key: const Key('chip_cd_escopo_magia'),
+                      label: const Text('Magia Específica'),
+                      selected: _escopoSelecionado == 'magia',
+                      onSelected: (_) =>
+                          setState(() => _escopoSelecionado = 'magia'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+
+                if (_escopoSelecionado == 'escola')
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _escolasMagia
+                        .map(
+                          (esc) => ChoiceChip(
+                            key: Key('chip_cd_escola_$esc'),
+                            visualDensity: VisualDensity.compact,
+                            label: Text(
+                              esc,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            selected: _escolaSel == esc,
+                            onSelected: (_) => setState(() => _escolaSel = esc),
+                          ),
+                        )
+                        .toList(),
+                  )
+                else if (_escopoSelecionado == 'tipo')
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _tradicoesMagia
+                        .map(
+                          (tr) => ChoiceChip(
+                            key: Key('chip_cd_tipo_$tr'),
+                            visualDensity: VisualDensity.compact,
+                            label: Text(
+                              tr,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            selected: _tradicaoSel == tr,
+                            onSelected: (_) =>
+                                setState(() => _tradicaoSel = tr),
+                          ),
+                        )
+                        .toList(),
+                  )
+                else ...[
+                  if (widget.magiasConhecidas.isNotEmpty) ...[
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: widget.magiasConhecidas
+                          .map(
+                            (m) => ChoiceChip(
+                              key: Key('chip_cd_magia_${m.id}'),
+                              visualDensity: VisualDensity.compact,
+                              label: Text(
+                                m.nome,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              selected: _magiaAlvoSel == m.nome,
+                              onSelected: (_) => setState(() {
+                                _magiaAlvoSel = m.nome;
+                                _magiaNomeCtrl.text = m.nome;
+                              }),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  TextField(
+                    key: const Key('input_cd_magia_nome'),
+                    controller: _magiaNomeCtrl,
+                    scrollPadding: const EdgeInsets.only(bottom: 120),
+                    decoration: const InputDecoration(
+                      labelText: 'Nome da magia',
+                      hintText: 'Ex: Bola de Fogo, Adaga Mental',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    const Text(
+                      'Modificador na CD:',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(38, 34),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () => setState(
+                            () => _valorNovo = (_valorNovo - 1).clamp(-10, 20),
+                          ),
+                          child: const Text('-1'),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Text(
+                            _valorNovo >= 0 ? '+$_valorNovo' : '$_valorNovo',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                        OutlinedButton(
+                          key: const Key('btn_cd_especifica_mais_1'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(38, 34),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () => setState(
+                            () => _valorNovo = (_valorNovo + 1).clamp(-10, 20),
+                          ),
+                          child: const Text('+1'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('input_cd_especifica_origem'),
+                  controller: _origemCtrl,
+                  scrollPadding: const EdgeInsets.only(bottom: 120),
+                  decoration: const InputDecoration(
+                    labelText: 'Origem / Habilidade (opcional)',
+                    hintText: 'Ex: Foco em Magia, Linhagem Feérica, Esotérico',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  key: const Key('btn_salvar_cd_especifica'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF4338CA),
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: _valorNovo == 0
+                      ? null
+                      : () async {
+                          final alvo = switch (_escopoSelecionado) {
+                            'escola' => _escolaSel,
+                            'tipo' => _tradicaoSel,
+                            _ => _magiaNomeCtrl.text.trim(),
+                          };
+                          if (alvo.isEmpty) return;
+                          await widget.cubit.adicionarCdEspecificaMagia(
+                            categoria: _escopoSelecionado,
+                            alvo: alvo,
+                            bonus: _valorNovo,
+                            origem: _origemCtrl.text.trim(),
+                          );
+                          if (mounted) _origemCtrl.clear();
+                        },
+                  icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                  label: const Text('Adicionar Modificador de CD'),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
 }

@@ -80,16 +80,21 @@ class ClasseDoPersonagem {
   /// Indica se há poderes a serem escolhidos pelo jogador.
   bool get temPoderPendente => poderesPendentes > 0;
 
-  ClasseDoPersonagem adicionarPoder(Poder poder) {
-    if (poderesEscolhidos.any((p) => p.key == poder.key)) return this;
+  ClasseDoPersonagem adicionarPoder(
+    Poder poder, {
+    bool permitirDuplicado = false,
+  }) {
+    if (!permitirDuplicado && poderesEscolhidos.any((p) => p.key == poder.key)) {
+      return this;
+    }
     return copyWith(poderesEscolhidos: [...poderesEscolhidos, poder]);
   }
 
   ClasseDoPersonagem removerPoder(String poderKey) {
-    return copyWith(
-      poderesEscolhidos: poderesEscolhidos
-          .where((p) => p.key != poderKey)
-          .toList(),
-    );
+    final lista = List<Poder>.from(poderesEscolhidos);
+    final idx = lista.lastIndexWhere((p) => p.key == poderKey);
+    if (idx < 0) return this;
+    lista.removeAt(idx);
+    return copyWith(poderesEscolhidos: lista);
   }
 }

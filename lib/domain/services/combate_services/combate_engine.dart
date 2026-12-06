@@ -331,6 +331,7 @@ class CombateEngine {
     bool terrenoDificil = false,
     int bonusAtaqueExtra = 0,
     int bonusDanoExtra = 0,
+    int bonusDefesaDefensorExtra = 0,
     int? d20Teste,
   }) {
     if (terrenoDificil) {
@@ -353,6 +354,7 @@ class CombateEngine {
       d20Teste: d20Teste,
       bonusAtaqueExtra: 2 + bonusAtaqueExtra,
       bonusDanoExtra: bonusDanoExtra,
+      bonusDefesaDefensorExtra: bonusDefesaDefensorExtra,
     );
 
     return ResultadoInvestida(
@@ -503,6 +505,7 @@ class CombateEngine {
     int? d100ChanceFalha,
     int bonusAtaqueExtra = 0,
     int bonusDanoExtra = 0,
+    int bonusDefesaDefensorExtra = 0,
   }) {
     final ataqueMonstro = atacante is CombatenteMonstro
         ? atacante.fichaMonstro.ataques.where((a) => a.toArma(atacante.id).key == arma.key).firstOrNull
@@ -618,7 +621,7 @@ class CombateEngine {
     }
 
     // Modificadores na Defesa do Alvo (R74)
-    int defesaEfetiva = defensor.defesa;
+    int defesaEfetiva = defensor.defesa + bonusDefesaDefensorExtra;
     if (defensor.estaCaido) {
       defesaEfetiva += ehCorpoACorpo ? -5 : 5; // R74
     }

@@ -30,6 +30,25 @@ class ResultadoElegibilidade {
 }
 
 class PoderValidadorService {
+  static final RegExp _regexMultiplasEscolhas = RegExp(
+    r'pode escolher este poder\s+(?:outras|v[áa]rias|mais|diversas)\s+vezes'
+    r'|pode ser escolhido\s+(?:outras|v[áa]rias|mais|diversas)\s+vezes'
+    r'|pode pegar este poder\s+(?:outras|v[áa]rias|mais|diversas)\s+vezes',
+    caseSensitive: false,
+  );
+
+  /// Indica se um poder pode ser escolhido múltiplas vezes (ex.: Aumento de Atributo,
+  /// Conhecimento Mágico, Foco em Magia, Proficiência, etc.).
+  static bool permiteMultiplasEscolhas(Poder poder) {
+    if (poder.regrasCustomizacao?.permiteMultiplasInstancias == true) {
+      return true;
+    }
+    if (poder.key.toUpperCase() == 'AUMENTO_DE_ATRIBUTO') {
+      return true;
+    }
+    return _regexMultiplasEscolhas.hasMatch(poder.descricao);
+  }
+
   /// Valida se um personagem em uma classe específica é elegível para aprender um poder
   /// (seja poder de classe ou poder geral/Tormenta).
   static ResultadoElegibilidade validar({
@@ -37,9 +56,7 @@ class PoderValidadorService {
     required ClasseDoPersonagem classeDoPersonagem,
     required Poder poder,
   }) {
-    final permiteMultiplas =
-        poder.regrasCustomizacao?.permiteMultiplasInstancias == true ||
-        poder.key.toUpperCase() == 'AUMENTO_DE_ATRIBUTO';
+    final permiteMultiplas = permiteMultiplasEscolhas(poder);
 
     // 1. Checa se o personagem já possui este poder (em qualquer classe, geral ou Deformidade)
     final bool jaPossui =

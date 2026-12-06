@@ -436,6 +436,7 @@ void main() {
           expressaoDano: '1d8+4',
           valorDano: 9,
           alvosIds: [inimigos.first.id],
+          alcanceMetros: 30.0,
         );
         await tester.pumpAndSettle();
         final alvoPosAtaque = mestre.state.mapaAtual!.tokens

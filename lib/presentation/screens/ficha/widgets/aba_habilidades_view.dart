@@ -11,7 +11,9 @@ import '../../../../domain/services/data_services/call_montaria_sagrada.dart';
 import 'modal_escolha_companheiro.dart';
 import '../../../controllers/ficha_controller/ficha_cubit.dart';
 import '../../../controllers/ficha_controller/ficha_state.dart';
+import '../../../../helpers/deuses_jpeg.dart';
 import '../../../widgets/app_safe_scaffold.dart';
+import '../../../widgets/rpg_icon.dart';
 import '../../wizard_personagem/selecao_poderes_screen.dart';
 import 'secoes_habilidades_progressao.dart';
 
@@ -24,12 +26,15 @@ class AbaHabilidadesView extends StatefulWidget {
 
 class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
   static final _regexGastarPM = RegExp(
-    r'gastar\s+\d+\s+PM',
+    r'(?:gastar|gasta|pagar|paga|custa|gastando)\s+(?:\d+|X)\s*PM',
     caseSensitive: false,
   );
 
+  static bool _ehAtivaPorPM(String descricao) =>
+      _regexGastarPM.hasMatch(descricao);
+
   int _secaoSelecionada =
-      0; // 0: Iniciais & Classe | 1: Proficiências | 2: Progressão
+      0; // 0: Poderes | 1: Inatas | 2: Resumo | 3: Progresso
 
   Future<void> _abrirSelecaoPoderes(
     BuildContext context,
@@ -133,15 +138,6 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
                         classe_do_personagem: novasClasses,
                       );
                       await cubit.atualizarPersonagem(novoP);
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Caminho "${cam.nome}" escolhido com sucesso!',
-                          ),
-                          backgroundColor: const Color(0xFFD32F2F),
-                        ),
-                      );
                     },
                   ),
                 );
@@ -332,18 +328,6 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
                                           cubit.atualizarPersonagem(
                                             p.assumirFormaSelvagem(forma),
                                           );
-                                          ScaffoldMessenger.of(
-                                            context,
-                                          ).showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                'Você assumiu a ${forma.nome}!',
-                                              ),
-                                              backgroundColor: const Color(
-                                                0xFF2E7D32,
-                                              ),
-                                            ),
-                                          );
                                         }
                                       : null,
                                   child: Text(
@@ -382,9 +366,6 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
       nivelDruida: p.nivelDruida,
       onSelecionado: (comp) {
         cubit.atualizarPersonagem(p.copyWith(tipoCompanheiroAnimal: comp.key));
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Companheiro "${comp.nome}" selecionado!')),
-        );
       },
     );
   }
@@ -394,76 +375,13 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
     FichaCubit cubit,
     MontariaSagrada montariaAtual,
   ) {
-    final p = cubit.personagem;
-    final nomeController = TextEditingController(
-      text: montariaAtual.nomeCustomizado,
-    );
-    final especieController = TextEditingController(
-      text: montariaAtual.especie,
-    );
-
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Personalizar Montaria Sagrada'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nomeController,
-              decoration: const InputDecoration(
-                labelText: 'Nome da Montaria',
-                hintText: 'Ex: Brioso, Relâmpago',
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: especieController,
-              decoration: const InputDecoration(
-                labelText: 'Espécie / Tipo de Animal',
-                hintText: 'Ex: Cavalo de Guerra, Pônei, Grifo',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.brown,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () {
-              final novoNome = nomeController.text.trim().isEmpty
-                  ? 'Cavalo de Guerra'
-                  : nomeController.text.trim();
-              final novaEspecie = especieController.text.trim().isEmpty
-                  ? 'Cavalo de Guerra'
-                  : especieController.text.trim();
-              cubit.atualizarPersonagem(
-                p.atualizarMontariaSagrada(
-                  montariaAtual.copyWith(
-                    nomeCustomizado: novoNome,
-                    especie: novaEspecie,
-                  ),
-                ),
-              );
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Montaria sagrada atualizada!')),
-              );
-            },
-            child: const Text('Salvar'),
-          ),
-        ],
+      builder: (_) => _DialogoEditarMontaria(
+        cubit: cubit,
+        montariaAtual: montariaAtual,
       ),
-    ).whenComplete(() {
-      nomeController.dispose();
-      especieController.dispose();
-    });
+    );
   }
 
   Widget _buildBannerFormaSelvagemAtiva(
@@ -543,11 +461,6 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
               ),
               onPressed: () {
                 cubit.atualizarPersonagem(p.reverterFormaSelvagem());
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Você reverteu à sua forma normal.'),
-                  ),
-                );
               },
               icon: const Icon(Icons.undo, size: 16),
               label: const Text(
@@ -889,11 +802,6 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
                       ),
                       onPressed: () {
                         cubit.atualizarPersonagem(p.dispensarMontariaSagrada());
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Montaria sagrada dispensada.'),
-                          ),
-                        );
                       },
                       icon: const Icon(Icons.close, size: 14),
                       label: const Text(
@@ -911,30 +819,14 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
                           vertical: 6,
                         ),
                       ),
-                      onPressed: () {
-                        const custo = 2;
-                        if (p.pmAtual < custo) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'PM insuficiente para invocar a montaria sagrada (custa 2 PM).',
-                              ),
-                              backgroundColor: Colors.red,
-                            ),
-                          );
-                          return;
-                        }
-                        cubit.atualizarPersonagem(p.invocarMontariaSagrada());
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              '${montaria.nomeCustomizado} invocada! (-2 PM)',
-                            ),
-                            backgroundColor: Colors.green.shade700,
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.auto_awesome, size: 14),
+                      onPressed: p.pmAtual >= 2
+                          ? () {
+                              cubit.atualizarPersonagem(
+                                p.invocarMontariaSagrada(),
+                              );
+                            }
+                          : null,
+                      icon: const Icon(Icons.bolt_rounded, size: 14),
                       label: const Text(
                         'Invocar (2 PM)',
                         style: TextStyle(fontSize: 11),
@@ -1014,29 +906,147 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
   }
 
   Widget _buildSeletorSecao() {
-    return SegmentedButton<int>(
-      showSelectedIcon: false,
-      segments: const [
-        ButtonSegment<int>(
-          value: 0,
-          label: Text('Habilidades'),
-          icon: Icon(Icons.military_tech_outlined, size: 15),
+    const abas = [
+      (id: 0, label: 'Poderes', icon: Icons.bolt_rounded),
+      (id: 1, label: 'Inatas', icon: Icons.fingerprint_rounded),
+      (id: 2, label: 'Resumo', icon: Icons.shield_outlined),
+      (id: 3, label: 'Progresso', icon: Icons.timeline_rounded),
+    ];
+
+    return Container(
+      key: const Key('seletor_subabas_poderes'),
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE2E8F0),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: abas.map((aba) {
+          final sel = _secaoSelecionada == aba.id;
+          return Expanded(
+            child: InkWell(
+              key: Key('subaba_poderes_${aba.label.toLowerCase()}'),
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => setState(() => _secaoSelecionada = aba.id),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                decoration: BoxDecoration(
+                  color: sel ? Colors.white : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: sel
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.08),
+                            blurRadius: 4,
+                            offset: const Offset(0, 1),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        aba.icon,
+                        size: 15,
+                        color: sel
+                            ? const Color(0xFFB71C1C)
+                            : const Color(0xFF475569),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        aba.label,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
+                          color: sel
+                              ? const Color(0xFFB71C1C)
+                              : const Color(0xFF334155),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildAcordeaoOrigemFonte({
+    required Key key,
+    required String tag,
+    required String titulo,
+    required Color cor,
+    required IconData icone,
+    required List<Widget> children,
+    Widget? leadingWidget,
+    bool initiallyExpanded = false,
+  }) {
+    return Container(
+      key: key,
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: cor.withValues(alpha: 0.35)),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          initiallyExpanded: initiallyExpanded,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          leading:
+              leadingWidget ??
+              CircleAvatar(
+                radius: 17,
+                backgroundColor: cor.withValues(alpha: 0.12),
+                child: Icon(icone, size: 17, color: cor),
+              ),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: cor,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  tag,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  titulo,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14.5,
+                    color: cor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          children: children,
         ),
-        ButtonSegment<int>(
-          value: 1,
-          label: Text('Resumo'),
-          icon: Icon(Icons.shield_moon_outlined, size: 15),
-        ),
-        ButtonSegment<int>(
-          value: 2,
-          label: Text('Progressão'),
-          icon: Icon(Icons.timeline_rounded, size: 15),
-        ),
-      ],
-      selected: {_secaoSelecionada},
-      onSelectionChanged: (novaSelecao) {
-        setState(() => _secaoSelecionada = novaSelecao.first);
-      },
+      ),
     );
   }
 
@@ -1054,17 +1064,17 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
           slivers: [
             appNestedOverlapInjector(context),
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
               sliver: SliverToBoxAdapter(child: _buildSeletorSecao()),
             ),
-            if (_secaoSelecionada == 1)
+            if (_secaoSelecionada == 2)
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 28),
                 sliver: SliverToBoxAdapter(
                   child: SecaoProficienciasEGerais(personagem: p, cubit: cubit),
                 ),
               )
-            else if (_secaoSelecionada == 2)
+            else if (_secaoSelecionada == 3)
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 28),
                 sliver: SliverToBoxAdapter(
@@ -1076,268 +1086,427 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
                   ),
                 ),
               )
-            else ...[
-              // --- BLOCO 1: HABILIDADES INICIAIS (RAÇA, ORIGEM E DEVOÇÃO) ---
+            else if (_secaoSelecionada == 0) ...[
+              // --- SUB-ABA 0: PODERES (CLASSE, GERAIS & CONCEDIDOS) ---
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 28),
                 sliver: SliverToBoxAdapter(
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Padding(
-                        padding: EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          'Habilidades Iniciais (Raça, Origem & Devoção)',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w900,
-                            fontSize: 15,
-                            color: Color(0xFF0F172A),
+                      // Poderes de Classe por classe
+                      for (int idxCl = 0; idxCl < p.classes.length; idxCl++)
+                        Builder(
+                          builder: (_) {
+                            final cl = p.classes[idxCl];
+                            final def = cl.classeDefinicao;
+                            final poderesEscolhidos = cl.poderesEscolhidos;
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(12),
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: cl.temPoderPendente
+                                          ? const Color(0xFFB71C1C)
+                                          : const Color(0xFFE2E8F0),
+                                      width: cl.temPoderPendente ? 1.5 : 1,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          CircleAvatar(
+                                            radius: 15,
+                                            backgroundColor: const Color(
+                                              0xFFB71C1C,
+                                            ).withValues(alpha: 0.1),
+                                            child: RpgIcon(
+                                              iconName: def.iconeSvg,
+                                              size: 16,
+                                              color: const Color(0xFFB71C1C),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              'Poderes de ${def.nome} (Nv ${cl.nivel})',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w900,
+                                                fontSize: 15,
+                                                color: Color(0xFFB71C1C),
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          FilledButton.tonalIcon(
+                                            key: Key(
+                                              'btn_gerenciar_poderes_$idxCl',
+                                            ),
+                                            onPressed: () =>
+                                                _abrirSelecaoPoderes(
+                                                  context,
+                                                  cubit,
+                                                  indiceClasse: idxCl,
+                                                ),
+                                            style: FilledButton.styleFrom(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              backgroundColor:
+                                                  cl.temPoderPendente
+                                                  ? const Color(0xFFB71C1C)
+                                                  : const Color(0xFFFEE2E2),
+                                              foregroundColor:
+                                                  cl.temPoderPendente
+                                                  ? Colors.white
+                                                  : const Color(0xFF991B1B),
+                                            ),
+                                            icon: Icon(
+                                              cl.temPoderPendente
+                                                  ? Icons.add_circle_outline
+                                                  : Icons.tune,
+                                              size: 16,
+                                            ),
+                                            label: Text(
+                                              cl.temPoderPendente
+                                                  ? 'Escolher (${cl.poderesPendentes})'
+                                                  : 'Gerenciar',
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      if (idxCl == 0 && p.temPoderFormaSelvagem)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 8,
+                                          ),
+                                          child: _buildCardFormaSelvagem(
+                                            context,
+                                            cubit,
+                                          ),
+                                        ),
+                                      if (idxCl == 0 &&
+                                          p.temPoderCompanheiroAnimal)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 8,
+                                          ),
+                                          child: _buildCardCompanheiroAnimal(
+                                            context,
+                                            cubit,
+                                          ),
+                                        ),
+                                      if (idxCl == 0 && p.temMontariaSagrada)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 8,
+                                          ),
+                                          child: _buildCardMontariaSagrada(
+                                            context,
+                                            cubit,
+                                          ),
+                                        ),
+                                      const SizedBox(height: 8),
+                                      if (poderesEscolhidos.isEmpty)
+                                        Text(
+                                          cl.nivel >= 2
+                                              ? 'Nenhum poder de classe escolhido ainda. Toque em "Escolher" acima.'
+                                              : 'Poderes de classe são escolhidos a partir do 2º nível.',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: Colors.grey.shade700,
+                                          ),
+                                        )
+                                      else
+                                        ...poderesEscolhidos.map(
+                                          (poder) => _CardHabilidadeItem(
+                                            titulo: poder.nome,
+                                            descricao: poder.descricao,
+                                            consomePM: _ehAtivaPorPM(
+                                              poder.descricao,
+                                            ),
+                                            badgeTextoPassiva:
+                                                poder.ehPoderTormenta
+                                                ? 'Tormenta • Passiva'
+                                                : 'Passiva',
+                                            corTitulo: const Color(0xFFB71C1C),
+                                            cubit: cubit,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+
+                      // Poderes Gerais (Combate, Destino, Magia, Tormenta, Origem)
+                      if (p.poderesGerais.isNotEmpty) ...[
+                        const Padding(
+                          padding: EdgeInsets.only(top: 4, bottom: 8),
+                          child: Text(
+                            'Poderes Gerais & de Origem',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 15,
+                              color: Color(0xFF0F172A),
+                            ),
                           ),
                         ),
-                      ),
-                      if (p.raca != null) ...[
-                        Text(
-                          'Raça: ${p.raca!.nome}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14.5,
-                            color: Color(0xFFD32F2F),
+                        ...p.poderesGerais.map(
+                          (pg) => _CardHabilidadeItem(
+                            titulo: pg.nome,
+                            descricao: pg.descricao,
+                            consomePM: _ehAtivaPorPM(pg.descricao),
+                            badgeTextoPassiva: 'Passiva',
+                            corTitulo: const Color(0xFF1D4ED8),
+                            cubit: cubit,
                           ),
                         ),
-                        const SizedBox(height: 6),
+                      ],
+
+                      // Poderes Concedidos (Devoção)
+                      if (p.poderesConcedidos.isNotEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8, bottom: 8),
+                          child: Row(
+                            children: [
+                              if (p.divindade != null) ...[
+                                SimboloDivindade(
+                                  idDivindade: p.divindade!.id,
+                                  tamanho: 28,
+                                ),
+                                const SizedBox(width: 8),
+                              ],
+                              const Expanded(
+                                child: Text(
+                                  'Poderes Concedidos (Devoção)',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 15,
+                                    color: Color(0xFF92400E),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        ...p.poderesConcedidos.map(
+                          (pc) => _CardHabilidadeItem(
+                            titulo: pc.nome,
+                            descricao: pc.descricao,
+                            consomePM:
+                                !p.punicaoDivinaAtiva &&
+                                _ehAtivaPorPM(pc.descricao),
+                            badgeTextoPassiva: p.punicaoDivinaAtiva
+                                ? 'Bloqueado (Punição)'
+                                : 'Passiva • Concedido',
+                            corTitulo: p.punicaoDivinaAtiva
+                                ? Colors.grey
+                                : const Color(0xFFB45309),
+                            cubit: cubit,
+                          ),
+                        ),
                       ],
                     ],
                   ),
                 ),
               ),
-
-              if (p.raca != null)
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  sliver: SliverList.builder(
-                    itemCount: habRaca.length,
-                    itemBuilder: (context, i) {
-                      final e = habRaca[i];
-                      return _CardHabilidadeItem(
-                        titulo: e.key,
-                        descricao: e.value,
-                        consomePM: _regexGastarPM.hasMatch(e.value),
-                        badgeTextoPassiva: 'Passiva • Inata',
-                        cubit: cubit,
-                      );
-                    },
-                  ),
-                ),
-
-              if (p.poderTormentaDeformidade != null)
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  sliver: SliverToBoxAdapter(
-                    child: _CardHabilidadeItem(
-                      titulo:
-                          'Deformidade (Tormenta): ${p.poderTormentaDeformidade!.nome}',
-                      descricao: p.poderTormentaDeformidade!.descricao,
-                      consomePM: _regexGastarPM.hasMatch(
-                        p.poderTormentaDeformidade!.descricao,
-                      ),
-                      badgeTextoPassiva: 'Tormenta • Sem perda de CAR',
-                      corTitulo: const Color(0xFFB91C1C),
-                      cubit: cubit,
-                    ),
-                  ),
-                ),
-
-              if (p.origem != null) ...[
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  sliver: SliverToBoxAdapter(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SizedBox(height: 6),
-                        Text(
-                          'Origem: ${p.origem!.nome}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14.5,
-                            color: Color(0xFFD32F2F),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          p.origem!.descricao,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: Color(0xFF475569),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                    ),
-                  ),
-                ),
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  sliver: SliverList.builder(
-                    itemCount: p.poderesGerais.length,
-                    itemBuilder: (context, i) {
-                      final pg = p.poderesGerais[i];
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        child: ListTile(
-                          title: Text(
-                            pg.nome,
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          subtitle: Text(pg.descricao),
-                          trailing: BotaoAtivarPoderPM(
-                            nomePoder: pg.nome,
-                            cubit: cubit,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-
-              if (p.divindade != null) ...[
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  sliver: SliverToBoxAdapter(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SizedBox(height: 8),
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: p.punicaoDivinaAtiva
-                                  ? Colors.red.shade700
-                                  : Colors.red.shade200,
-                              width: p.punicaoDivinaAtiva ? 2 : 1,
+            ] else ...[
+              // --- SUB-ABA 1: INATAS (ACORDEÕES DE RAÇA, ORIGEM, DEVOÇÃO E CLASSE) ---
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 28),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (p.raca != null)
+                        _buildAcordeaoOrigemFonte(
+                          key: const Key('acordeao_inatas_raca'),
+                          tag: 'RAÇA',
+                          titulo: p.raca!.nome,
+                          cor: const Color(0xFFB71C1C),
+                          icone: Icons.face_retouching_natural,
+                          leadingWidget: CircleAvatar(
+                            radius: 17,
+                            key: const Key('icone_inata_raca'),
+                            backgroundColor: const Color(
+                              0xFFB71C1C,
+                            ).withValues(alpha: 0.12),
+                            child: RpgIcon(
+                              iconName: p.raca!.icone,
+                              size: 19,
+                              color: const Color(0xFFB71C1C),
                             ),
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'Divindade: ${p.divindade!.nome}',
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 16,
-                                            color: Color(0xFFD32F2F),
-                                          ),
-                                        ),
-                                        Text(
-                                          p.divindade!.titulo,
-                                          style: TextStyle(
-                                            fontSize: 12.5,
-                                            color: Colors.grey.shade700,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  if (p.ehDevotoFiel)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 4,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.amber.shade100,
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(
-                                          color: Colors.amber.shade700,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        'Devoto Fiel',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.amber.shade900,
-                                        ),
-                                      ),
-                                    ),
-                                ],
+                          initiallyExpanded: true,
+                          children: [
+                            ...habRaca.map(
+                              (e) => _CardHabilidadeItem(
+                                titulo: e.key,
+                                descricao: e.value,
+                                consomePM: _ehAtivaPorPM(e.value),
+                                badgeTextoPassiva: 'Passiva • Inata',
+                                cubit: cubit,
                               ),
+                            ),
+                            if (p.poderTormentaDeformidade != null)
+                              _CardHabilidadeItem(
+                                titulo:
+                                    'Deformidade (Tormenta): ${p.poderTormentaDeformidade!.nome}',
+                                descricao:
+                                    p.poderTormentaDeformidade!.descricao,
+                                consomePM: _ehAtivaPorPM(
+                                  p.poderTormentaDeformidade!.descricao,
+                                ),
+                                badgeTextoPassiva:
+                                    'Tormenta • Sem perda de CAR',
+                                corTitulo: const Color(0xFFB91C1C),
+                                cubit: cubit,
+                              ),
+                          ],
+                        ),
+
+                      if (p.origem != null)
+                        _buildAcordeaoOrigemFonte(
+                          key: const Key('acordeao_inatas_origem'),
+                          tag: 'ORIGEM',
+                          titulo: p.origem!.nome,
+                          cor: const Color(0xFF0F766E),
+                          icone: Icons.history_edu_rounded,
+                          children: [
+                            Text(
+                              p.origem!.descricao,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: Color(0xFF475569),
+                                height: 1.35,
+                              ),
+                            ),
+                            if (p.origem!.poderUnico.key.isNotEmpty) ...[
                               const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children: [
+                              _CardHabilidadeItem(
+                                titulo: p.origem!.poderUnico.nome,
+                                descricao: p.origem!.poderUnico.descricao,
+                                consomePM: _ehAtivaPorPM(
+                                  p.origem!.poderUnico.descricao,
+                                ),
+                                badgeTextoPassiva: 'Benefício de Origem',
+                                corTitulo: const Color(0xFF0F766E),
+                                cubit: cubit,
+                              ),
+                            ],
+                          ],
+                        ),
+
+                      if (p.divindade != null)
+                        _buildAcordeaoOrigemFonte(
+                          key: const Key('acordeao_inatas_devocao'),
+                          tag: 'DEVOÇÃO',
+                          titulo: p.divindade!.nome,
+                          cor: const Color(0xFFB45309),
+                          icone: Icons.wb_sunny_rounded,
+                          leadingWidget: SimboloDivindade(
+                            key: const Key('icone_inata_divindade'),
+                            idDivindade: p.divindade!.id,
+                            tamanho: 34,
+                          ),
+                          children: [
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                p.divindade!.titulo,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: Colors.grey.shade700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                if (p.ehDevotoFiel)
                                   Chip(
-                                    materialTapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    padding: EdgeInsets.zero,
-                                    labelPadding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    backgroundColor: Colors.grey.shade100,
-                                    avatar: const Icon(
-                                      Icons.colorize,
-                                      size: 14,
-                                      color: Colors.brown,
-                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                    backgroundColor: Colors.amber.shade100,
                                     label: Text(
-                                      'Arma: ${p.divindade!.armaPreferida}',
-                                      style: const TextStyle(fontSize: 11),
+                                      'Devoto Fiel',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.amber.shade900,
+                                      ),
                                     ),
                                   ),
-                                  if (p.canalizacaoEnergia != null)
-                                    Chip(
-                                      materialTapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                      padding: EdgeInsets.zero,
-                                      labelPadding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                      ),
-                                      backgroundColor:
-                                          p.canalizacaoEnergia ==
-                                              TipoEnergia.positiva
-                                          ? Colors.green.shade50
-                                          : Colors.purple.shade50,
-                                      label: Text(
-                                        'Energia ${p.canalizacaoEnergia == TipoEnergia.positiva ? "Positiva" : "Negativa"}',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color:
-                                              p.canalizacaoEnergia ==
-                                                  TipoEnergia.positiva
-                                              ? Colors.green.shade900
-                                              : Colors.purple.shade900,
-                                        ),
+                                Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  backgroundColor: Colors.grey.shade100,
+                                  avatar: const Icon(
+                                    Icons.colorize,
+                                    size: 14,
+                                    color: Colors.brown,
+                                  ),
+                                  label: Text(
+                                    'Arma: ${p.divindade!.armaPreferida}',
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                ),
+                                if (p.canalizacaoEnergia != null)
+                                  Chip(
+                                    visualDensity: VisualDensity.compact,
+                                    backgroundColor:
+                                        p.canalizacaoEnergia ==
+                                            TipoEnergia.positiva
+                                        ? Colors.amber.shade50
+                                        : Colors.deepPurple.shade50,
+                                    label: Text(
+                                      'Energia ${p.canalizacaoEnergia == TipoEnergia.positiva ? "Positiva" : "Negativa"}',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color:
+                                            p.canalizacaoEnergia ==
+                                                TipoEnergia.positiva
+                                            ? Colors.amber.shade900
+                                            : Colors.deepPurple.shade900,
                                       ),
                                     ),
-                                ],
-                              ),
-                              const Divider(height: 18),
-                              const Text(
+                                  ),
+                              ],
+                            ),
+                            const Divider(height: 16),
+                            const Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
                                 'Obrigações & Restrições:',
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 12.5,
                                 ),
                               ),
-                              const SizedBox(height: 4),
-                              ...p.divindade!.obrigacoesERestricoes.map(
-                                (regra) => Padding(
-                                  padding: const EdgeInsets.only(bottom: 3),
+                            ),
+                            const SizedBox(height: 4),
+                            ...p.divindade!.obrigacoesERestricoes.map(
+                              (regra) => Padding(
+                                padding: const EdgeInsets.only(bottom: 3),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
                                   child: Text(
                                     '• $regra',
                                     style: TextStyle(
@@ -1347,329 +1516,140 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
                                   ),
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'Poderes Concedidos:',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        if (p.poderesConcedidos.isEmpty)
-                          Text(
-                            'Nenhum poder concedido associado.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey.shade600,
                             ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (p.poderesConcedidos.isNotEmpty)
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    sliver: SliverList.builder(
-                      itemCount: p.poderesConcedidos.length,
-                      itemBuilder: (context, i) {
-                        final poderConcedido = p.poderesConcedidos[i];
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          color: p.punicaoDivinaAtiva
-                              ? Colors.red.shade50.withValues(alpha: 0.5)
-                              : Colors.white,
-                          child: ListTile(
-                            dense: true,
-                            leading: Icon(
-                              p.punicaoDivinaAtiva
-                                  ? Icons.block
-                                  : Icons.auto_awesome,
-                              color: p.punicaoDivinaAtiva
-                                  ? Colors.red.shade800
-                                  : Colors.amber.shade800,
-                            ),
-                            title: Text(
-                              poderConcedido.nome,
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                decoration: p.punicaoDivinaAtiva
-                                    ? TextDecoration.lineThrough
-                                    : null,
+                          ],
+                        ),
+
+                      // Habilidades Fixas de cada Classe
+                      for (int idxCl = 0; idxCl < p.classes.length; idxCl++)
+                        Builder(
+                          builder: (_) {
+                            final classeDoPersonagem = p.classes[idxCl];
+                            final classe = classeDoPersonagem.classeDefinicao;
+                            final nivel = classeDoPersonagem.nivel;
+                            final ehArcanista =
+                                classe.idClasse.toLowerCase() == 'arcanista';
+                            final podeAlterarCaminho =
+                                !ehArcanista &&
+                                classe.caminhosParaNivel(nivel).length > 1;
+                            final habClasse = classe.habilidadesFixas.entries
+                                .toList();
+
+                            return _buildAcordeaoOrigemFonte(
+                              key: Key('acordeao_inatas_classe_$idxCl'),
+                              tag: 'CLASSE',
+                              titulo: '${classe.nome} (Nível $nivel)',
+                              cor: const Color(0xFF1E3A8A),
+                              icone: Icons.school_outlined,
+                              leadingWidget: CircleAvatar(
+                                radius: 17,
+                                key: Key('icone_inata_classe_$idxCl'),
+                                backgroundColor: const Color(
+                                  0xFF1E3A8A,
+                                ).withValues(alpha: 0.12),
+                                child: RpgIcon(
+                                  iconName: classe.iconeSvg,
+                                  size: 19,
+                                  color: const Color(0xFF1E3A8A),
+                                ),
                               ),
-                            ),
-                            subtitle: Text(poderConcedido.descricao),
-                            trailing: p.punicaoDivinaAtiva
-                                ? null
-                                : BotaoAtivarPoderPM(
-                                    nomePoder: poderConcedido.nome,
-                                    cubit: cubit,
-                                  ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-              ],
-
-              // --- BLOCO 2: CLASSES E PODERES ESCOLHIDOS (SUPORTE A MULTICLASSE) ---
-              for (int idxCl = 0; idxCl < p.classes.length; idxCl++)
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    12,
-                    0,
-                    12,
-                    idxCl == p.classes.length - 1 ? 28 : 8,
-                  ),
-                  sliver: SliverToBoxAdapter(
-                    child: Builder(
-                      builder: (_) {
-                        final classeDoPersonagem = p.classes[idxCl];
-                        final classe = classeDoPersonagem.classeDefinicao;
-                        final nivel = classeDoPersonagem.nivel;
-                        final habClasse = classe.habilidadesFixas.entries
-                            .toList();
-                        final poderesEscolhidos =
-                            classeDoPersonagem.poderesEscolhidos;
-
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Divider(height: 28),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  'Classe: ${classe.nome}${p.classes.length > 1 ? (idxCl == 0 ? " (Inicial)" : " (Multiclasse)") : ""}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 16,
-                                    color: Color(0xFFD32F2F),
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFD32F2F),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    'Nível $nivel',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            if (classeDoPersonagem.caminhoEscolhido !=
-                                null) ...[
-                              Card(
-                                color: Colors.amber.shade50,
-                                margin: const EdgeInsets.only(bottom: 8),
-                                child: ListTile(
-                                  leading: const Icon(
-                                    Icons.star,
-                                    color: Colors.amber,
-                                  ),
-                                  title: Text(
-                                    'Caminho: ${classeDoPersonagem.caminhoEscolhido!.nome}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    classeDoPersonagem
-                                        .caminhoEscolhido!
-                                        .descricao,
-                                  ),
-                                  trailing:
-                                      classe.caminhosParaNivel(nivel).length > 1
-                                      ? IconButton(
-                                          icon: const Icon(
-                                            Icons.edit,
-                                            size: 18,
-                                            color: Colors.brown,
-                                          ),
-                                          tooltip: 'Alterar caminho',
-                                          onPressed: () =>
-                                              _mostrarModalEscolhaCaminho(
-                                                context,
-                                                cubit,
-                                                classeDoPersonagem,
-                                                classe.caminhosParaNivel(nivel),
+                                if (classeDoPersonagem.caminhoEscolhido != null)
+                                  Card(
+                                    color: Colors.amber.shade50,
+                                    margin: const EdgeInsets.only(bottom: 8),
+                                    child: ListTile(
+                                      leading: const Icon(
+                                        Icons.star,
+                                        color: Colors.amber,
+                                      ),
+                                      title: Text(
+                                        'Caminho: ${classeDoPersonagem.caminhoEscolhido!.nome}',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      subtitle: Text(
+                                        ehArcanista
+                                            ? '${classeDoPersonagem.caminhoEscolhido!.descricao}\n(Escolha permanente definida na criação)'
+                                            : classeDoPersonagem
+                                                  .caminhoEscolhido!
+                                                  .descricao,
+                                      ),
+                                      trailing: podeAlterarCaminho
+                                          ? IconButton(
+                                              icon: const Icon(
+                                                Icons.edit,
+                                                size: 18,
+                                                color: Colors.brown,
                                               ),
-                                        )
-                                      : null,
-                                ),
-                              ),
-                            ] else if (classe
-                                .caminhosParaNivel(nivel)
-                                .isNotEmpty) ...[
-                              Card(
-                                color: Colors.red.shade50,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  side: BorderSide(color: Colors.red.shade300),
-                                ),
-                                margin: const EdgeInsets.only(bottom: 8),
-                                child: ListTile(
-                                  leading: const Icon(
-                                    Icons.stars,
-                                    color: Color(0xFFD32F2F),
-                                  ),
-                                  title: Text(
-                                    classe.idClasse == 'cavaleiro'
-                                        ? 'Caminho do Cavaleiro (5º Nível)'
-                                        : 'Especialização / Caminho Disponível',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFFD32F2F),
+                                              tooltip: 'Alterar caminho',
+                                              onPressed: () =>
+                                                  _mostrarModalEscolhaCaminho(
+                                                    context,
+                                                    cubit,
+                                                    classeDoPersonagem,
+                                                    classe.caminhosParaNivel(
+                                                      nivel,
+                                                    ),
+                                                  ),
+                                            )
+                                          : null,
                                     ),
-                                  ),
-                                  subtitle: const Text(
-                                    'Toque para escolher seu caminho!',
-                                  ),
-                                  trailing: const Icon(
-                                    Icons.chevron_right,
-                                    color: Color(0xFFD32F2F),
-                                  ),
-                                  onTap: () => _mostrarModalEscolhaCaminho(
-                                    context,
-                                    cubit,
-                                    classeDoPersonagem,
-                                    classe.caminhosParaNivel(nivel),
-                                  ),
-                                ),
-                              ),
-                            ],
-                            ...habClasse.map((e) {
-                              return _CardHabilidadeItem(
-                                titulo: e.key,
-                                descricao: e.value,
-                                consomePM: _regexGastarPM.hasMatch(e.value),
-                                badgeTextoPassiva: 'Passiva',
-                                corTitulo: const Color(0xFFD32F2F),
-                                cubit: cubit,
-                              );
-                            }),
-                            if (idxCl == 0 && p.temPoderFormaSelvagem)
-                              _buildCardFormaSelvagem(context, cubit),
-                            if (idxCl == 0 && p.temPoderCompanheiroAnimal)
-                              _buildCardCompanheiroAnimal(context, cubit),
-                            if (idxCl == 0 && p.temMontariaSagrada)
-                              _buildCardMontariaSagrada(context, cubit),
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                const Expanded(
-                                  child: Text(
-                                    'Poderes de Classe Escolhidos:',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 15,
-                                    ),
-                                  ),
-                                ),
-                                TextButton.icon(
-                                  onPressed: () => _abrirSelecaoPoderes(
-                                    context,
-                                    cubit,
-                                    indiceClasse: idxCl,
-                                  ),
-                                  icon: Icon(
-                                    classeDoPersonagem.temPoderPendente
-                                        ? Icons.add_circle
-                                        : Icons.tune,
-                                    size: 18,
-                                  ),
-                                  label: Text(
-                                    classeDoPersonagem.temPoderPendente
-                                        ? 'Escolher (${classeDoPersonagem.poderesPendentes})'
-                                        : 'Gerenciar',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  style: TextButton.styleFrom(
-                                    foregroundColor:
-                                        classeDoPersonagem.temPoderPendente
-                                        ? const Color(0xFFD32F2F)
-                                        : Colors.blueGrey,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            if (poderesEscolhidos.isEmpty)
-                              Card(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                color: Colors.amber.shade50,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  side: BorderSide(
-                                    color: Colors.amber.shade300,
-                                  ),
-                                ),
-                                child: ListTile(
-                                  leading: const Icon(
-                                    Icons.info_outline,
-                                    color: Colors.amber,
-                                  ),
-                                  title: Text(
-                                    classeDoPersonagem.nivel >= 2
-                                        ? 'Nenhum poder de classe escolhido ainda.'
-                                        : 'Poderes de classe começam a ser escolhidos no 2º nível.',
-                                    style: const TextStyle(fontSize: 13),
-                                  ),
-                                  onTap: () => _abrirSelecaoPoderes(
-                                    context,
-                                    cubit,
-                                    indiceClasse: idxCl,
-                                  ),
-                                ),
-                              )
-                            else
-                              ...poderesEscolhidos.map((poder) {
-                                return Card(
-                                  margin: const EdgeInsets.only(bottom: 8),
-                                  child: ListTile(
-                                    leading: Icon(
-                                      poder.ehPoderTormenta
-                                          ? Icons.coronavirus
-                                          : Icons.bolt,
-                                      color: const Color(0xFFD32F2F),
-                                    ),
-                                    title: Text(
-                                      poder.nome,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
+                                  )
+                                else if (classe
+                                    .caminhosParaNivel(nivel)
+                                    .isNotEmpty)
+                                  Card(
+                                    color: Colors.red.shade50,
+                                    margin: const EdgeInsets.only(bottom: 8),
+                                    child: ListTile(
+                                      leading: const Icon(
+                                        Icons.stars,
+                                        color: Color(0xFFD32F2F),
+                                      ),
+                                      title: Text(
+                                        classe.idClasse == 'cavaleiro'
+                                            ? 'Caminho do Cavaleiro (5º Nível)'
+                                            : 'Especialização / Caminho Disponível',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFFD32F2F),
+                                        ),
+                                      ),
+                                      subtitle: const Text(
+                                        'Toque para escolher seu caminho!',
+                                      ),
+                                      trailing: const Icon(
+                                        Icons.chevron_right,
+                                        color: Color(0xFFD32F2F),
+                                      ),
+                                      onTap: () => _mostrarModalEscolhaCaminho(
+                                        context,
+                                        cubit,
+                                        classeDoPersonagem,
+                                        classe.caminhosParaNivel(nivel),
                                       ),
                                     ),
-                                    subtitle: Text(poder.descricao),
-                                    trailing: BotaoAtivarPoderPM(
-                                      nomePoder: poder.nome,
-                                      cubit: cubit,
-                                    ),
                                   ),
-                                );
-                              }),
-                          ],
-                        );
-                      },
-                    ),
+                                ...habClasse.map(
+                                  (e) => _CardHabilidadeItem(
+                                    titulo: e.key,
+                                    descricao: e.value,
+                                    consomePM: _ehAtivaPorPM(e.value),
+                                    badgeTextoPassiva: 'Passiva',
+                                    corTitulo: const Color(0xFF1E3A8A),
+                                    cubit: cubit,
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                    ],
                   ),
                 ),
+              ),
             ],
             appBottomSafeSliver(context, extra: 0),
           ],
@@ -1761,6 +1741,101 @@ class _CardHabilidadeItem extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+class _DialogoEditarMontaria extends StatefulWidget {
+  final FichaCubit cubit;
+  final MontariaSagrada montariaAtual;
+
+  const _DialogoEditarMontaria({
+    required this.cubit,
+    required this.montariaAtual,
+  });
+
+  @override
+  State<_DialogoEditarMontaria> createState() => _DialogoEditarMontariaState();
+}
+
+class _DialogoEditarMontariaState extends State<_DialogoEditarMontaria> {
+  late final TextEditingController _nomeController;
+  late final TextEditingController _especieController;
+
+  @override
+  void initState() {
+    super.initState();
+    _nomeController = TextEditingController(
+      text: widget.montariaAtual.nomeCustomizado,
+    );
+    _especieController = TextEditingController(
+      text: widget.montariaAtual.especie,
+    );
+  }
+
+  @override
+  void dispose() {
+    _nomeController.dispose();
+    _especieController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.cubit.personagem;
+    return AlertDialog(
+      title: const Text('Personalizar Montaria Sagrada'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _nomeController,
+            decoration: const InputDecoration(
+              labelText: 'Nome da Montaria',
+              hintText: 'Ex: Brioso, Relâmpago',
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _especieController,
+            decoration: const InputDecoration(
+              labelText: 'Espécie / Tipo de Animal',
+              hintText: 'Ex: Cavalo de Guerra, Pônei, Grifo',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.brown,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: () {
+            final novoNome = _nomeController.text.trim().isEmpty
+                ? 'Cavalo de Guerra'
+                : _nomeController.text.trim();
+            final novaEspecie = _especieController.text.trim().isEmpty
+                ? 'Cavalo de Guerra'
+                : _especieController.text.trim();
+            widget.cubit.atualizarPersonagem(
+              p.atualizarMontariaSagrada(
+                widget.montariaAtual.copyWith(
+                  nomeCustomizado: novoNome,
+                  especie: novaEspecie,
+                ),
+              ),
+            );
+            Navigator.pop(context);
+          },
+          child: const Text('Salvar'),
+        ),
+      ],
     );
   }
 }

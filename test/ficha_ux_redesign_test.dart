@@ -266,12 +266,13 @@ void main() {
         await tester.pump();
         expect(find.textContaining('500 /'), findsOneWidget);
 
-        // Aba Poderes exibe sub-abas Habilidades, Resumo e Progressão + seletor oficial de Proficiências
+        // Aba Poderes exibe sub-abas Poderes, Inatas, Resumo e Progresso + seletor oficial de Proficiências
         await tester.tap(find.byKey(const Key('nav_aba_poderes')));
         await tester.pumpAndSettle();
-        expect(find.text('Habilidades'), findsOneWidget);
-        expect(find.text('Resumo'), findsOneWidget);
-        expect(find.text('Progressão'), findsOneWidget);
+        expect(find.byKey(const Key('subaba_poderes_poderes')), findsOneWidget);
+        expect(find.byKey(const Key('subaba_poderes_inatas')), findsOneWidget);
+        expect(find.byKey(const Key('subaba_poderes_resumo')), findsOneWidget);
+        expect(find.byKey(const Key('subaba_poderes_progresso')), findsOneWidget);
 
         await tester.tap(find.text('Resumo'));
         await tester.pumpAndSettle();

@@ -16,6 +16,7 @@ class ModalCatalogoMagias extends StatefulWidget {
   final int circuloMaximoDesbloqueado;
   final int circuloInicial;
   final String? filtroTipoInicial;
+  final bool modoEstritoLevelUp;
   final void Function(String magiaId, bool validarClasse) onAdicionar;
 
   const ModalCatalogoMagias({
@@ -26,6 +27,7 @@ class ModalCatalogoMagias extends StatefulWidget {
     this.circuloMaximoDesbloqueado = 1,
     this.circuloInicial = 0,
     this.filtroTipoInicial,
+    this.modoEstritoLevelUp = false,
     required this.onAdicionar,
   });
 
@@ -58,6 +60,13 @@ class _ModalCatalogoMagiasState extends State<ModalCatalogoMagias> {
     );
 
     final filtradas = widget.todasMagias.where((m) {
+      if (widget.modoEstritoLevelUp &&
+          !AprendizadoMagiaService.podeAprenderMagiaNoPersonagem(
+            widget.personagem,
+            m,
+          )) {
+        return false;
+      }
       if (_circulo > 0 && m.circulo != _circulo) return false;
       if (_filtroTipo != null && _filtroTipo!.isNotEmpty) {
         if (m.tipo.toLowerCase() != _filtroTipo!.toLowerCase() &&
@@ -72,7 +81,18 @@ class _ModalCatalogoMagiasState extends State<ModalCatalogoMagias> {
       return true;
     }).toList();
 
-    return DraggableScrollableSheet(
+    final circulosChips = widget.modoEstritoLevelUp
+        ? [
+            if (widget.circuloMaximoDesbloqueado > 1) 0,
+            for (int c = 1; c <= widget.circuloMaximoDesbloqueado; c++) c,
+          ]
+        : const [0, 1, 2, 3, 4, 5];
+
+    return AnimatedPadding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      duration: const Duration(milliseconds: 120),
+      curve: Curves.easeOut,
+      child: DraggableScrollableSheet(
       initialChildSize: 0.85,
       minChildSize: 0.5,
       maxChildSize: 0.95,
@@ -132,7 +152,7 @@ class _ModalCatalogoMagiasState extends State<ModalCatalogoMagias> {
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
-                  children: [0, 1, 2, 3, 4, 5].map((c) {
+                  children: circulosChips.map((c) {
                     final acimaDoLimite =
                         c > 0 && c > widget.circuloMaximoDesbloqueado;
                     return Padding(
@@ -151,47 +171,49 @@ class _ModalCatalogoMagiasState extends State<ModalCatalogoMagias> {
                 ),
               ),
             ),
-            const SizedBox(height: 8),
-            // Opção separada e explicada para magias extras (Poder / Mestre)
-            Container(
-              decoration: BoxDecoration(
-                color: _liberarExtraOuRacial
-                    ? FichaTokens.manaSurface(context)
-                    : FichaTokens.surface(context),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
+            if (!widget.modoEstritoLevelUp) ...[
+              const SizedBox(height: 8),
+              // Opção separada e explicada para magias extras (Poder / Mestre)
+              Container(
+                decoration: BoxDecoration(
                   color: _liberarExtraOuRacial
-                      ? FichaTokens.mana(context).withValues(alpha: 0.45)
-                      : FichaTokens.border(context),
-                ),
-              ),
-              child: SwitchListTile.adaptive(
-                key: const Key('switch_magia_extra_poder'),
-                dense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 2,
-                ),
-                value: _liberarExtraOuRacial,
-                onChanged: (v) => setState(() => _liberarExtraOuRacial = v),
-                title: Text(
-                  'Liberar magia extra (Poder ou Mestre)',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: FichaTokens.textPrimary(context),
+                      ? FichaTokens.manaSurface(context)
+                      : FichaTokens.surface(context),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: _liberarExtraOuRacial
+                        ? FichaTokens.mana(context).withValues(alpha: 0.45)
+                        : FichaTokens.border(context),
                   ),
                 ),
-                subtitle: Text(
-                  'Ative se um poder concedeu uma magia fora da classe, o criador não adicionou automaticamente ou o mestre liberou uma magia extra.',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: FichaTokens.textSecondary(context),
-                    height: 1.3,
+                child: SwitchListTile.adaptive(
+                  key: const Key('switch_magia_extra_poder'),
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 2,
+                  ),
+                  value: _liberarExtraOuRacial,
+                  onChanged: (v) => setState(() => _liberarExtraOuRacial = v),
+                  title: Text(
+                    'Liberar magia extra (Poder ou Mestre)',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: FichaTokens.textPrimary(context),
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Ative se um poder concedeu uma magia fora da classe, o criador não adicionou automaticamente ou o mestre liberou uma magia extra.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: FichaTokens.textSecondary(context),
+                      height: 1.3,
+                    ),
                   ),
                 ),
               ),
-            ),
+            ],
             const SizedBox(height: 8),
             Expanded(
               child: ListView.separated(
@@ -211,7 +233,10 @@ class _ModalCatalogoMagiasState extends State<ModalCatalogoMagias> {
                         m,
                       );
                   final podeSelecionar =
-                      !jaConhece && (liberadaNaClasse || _liberarExtraOuRacial);
+                      !jaConhece &&
+                      (liberadaNaClasse ||
+                          (!widget.modoEstritoLevelUp &&
+                              _liberarExtraOuRacial));
 
                   return ListTile(
                     dense: true,
@@ -240,7 +265,11 @@ class _ModalCatalogoMagiasState extends State<ModalCatalogoMagias> {
                     onTap: !podeSelecionar
                         ? null
                         : () {
-                            widget.onAdicionar(m.id, !_liberarExtraOuRacial);
+                            widget.onAdicionar(
+                              m.id,
+                              widget.modoEstritoLevelUp ||
+                                  !_liberarExtraOuRacial,
+                            );
                             Navigator.pop(context, m);
                           },
                   );
@@ -250,6 +279,7 @@ class _ModalCatalogoMagiasState extends State<ModalCatalogoMagias> {
           ],
         ),
       ),
+    ),
     );
   }
 }
@@ -261,6 +291,7 @@ Future<Magia?> abrirModalCatalogoMagias({
   required FichaCubit cubit,
   int circuloInicial = 0,
   String? filtroTipoInicial,
+  bool modoEstritoLevelUp = false,
 }) async {
   final todas = BancoDeMagias.todas;
   final circuloMax = AprendizadoMagiaService.obterCirculoMaximoPersonagem(
@@ -281,6 +312,7 @@ Future<Magia?> abrirModalCatalogoMagias({
       circuloMaximoDesbloqueado: circuloMax,
       circuloInicial: circuloInicial,
       filtroTipoInicial: filtroTipoInicial,
+      modoEstritoLevelUp: modoEstritoLevelUp,
       onAdicionar: (id, validarClasse) => cubit.adicionarMagiaConhecida(
         id,
         validarCirculoClasse: validarClasse,

@@ -108,25 +108,32 @@ class PaginaAtributos extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      children: [
-                        const Text(
-                          "Pontos Restantes:",
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
+                    Expanded(
+                      child: Row(
+                        children: [
+                          const Flexible(
+                            child: Text(
+                              "Pontos Restantes:",
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          "${state.pontosRestantesCompra}",
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                            color: zerado ? Colors.green[800] : Colors.blue[800],
+                          const SizedBox(width: 8),
+                          Text(
+                            "${state.pontosRestantesCompra}",
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                              color: zerado
+                                  ? Colors.green[800]
+                                  : Colors.blue[800],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                     TextButton.icon(
                       onPressed: () => context
@@ -371,6 +378,15 @@ class TelaRolagemAtributos extends StatelessWidget {
                 ),
                 onPressed: () => context.read<PersonagemCubit>().rolarDados(),
               ),
+              const SizedBox(height: 12),
+              TextButton.icon(
+                key: const Key('btn_trocar_metodo_rolagem_vazia'),
+                onPressed: () => context
+                    .read<PersonagemCubit>()
+                    .escolherMetodoAtributos(MetodoAtributos.nenhum),
+                icon: const Icon(Icons.swap_horiz, size: 18),
+                label: const Text('Trocar método'),
+              ),
             ],
           ),
         ),
@@ -389,9 +405,12 @@ class TelaRolagemAtributos extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    "Valores Disponíveis:",
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                  const Expanded(
+                    child: Text(
+                      "Valores Disponíveis:",
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
                   ),
                   TextButton.icon(
                     onPressed: () => context
@@ -454,14 +473,16 @@ class TelaRolagemAtributos extends StatelessWidget {
                   ),
                 ),
                 child: ListTile(
-                  title: Row(
+                  title: Wrap(
+                    spacing: 6,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         '$sigla (${entry.value.nome})',
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
-                      if (bonusRacial != 0) ...[
-                        const SizedBox(width: 6),
+                      if (bonusRacial != 0)
                         Text(
                           'Raça ${_fmt(bonusRacial)}',
                           style: TextStyle(
@@ -472,7 +493,6 @@ class TelaRolagemAtributos extends StatelessWidget {
                                 : Colors.red[800],
                           ),
                         ),
-                      ],
                     ],
                   ),
                   subtitle: Text(

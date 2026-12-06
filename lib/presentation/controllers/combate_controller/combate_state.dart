@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import '../../../domain/entities/combate/area_persistente_combate.dart';
 import '../../../domain/entities/combate/combatente.dart';
 import '../../../domain/entities/combate/efeito_ativo_combate.dart';
 import '../../../domain/entities/combate/grid_tatico.dart';
@@ -27,6 +28,7 @@ class CombateState extends Equatable {
   final Set<Posicao2D> celulasAlcanceMagia;
   final Set<Posicao2D> celulasAreaMagia;
   final VerticeGrid? centroAreaMagia;
+  final List<AreaPersistenteCombate> areasPersistentes;
 
   const CombateState({
     this.filaIniciativa = const [],
@@ -49,6 +51,7 @@ class CombateState extends Equatable {
     this.celulasAlcanceMagia = const {},
     this.celulasAreaMagia = const {},
     this.centroAreaMagia,
+    this.areasPersistentes = const [],
   });
 
   Combatente? get combatenteAtual =>
@@ -88,6 +91,7 @@ class CombateState extends Equatable {
     Set<Posicao2D>? celulasAreaMagia,
     VerticeGrid? centroAreaMagia,
     bool limparCentroAreaMagia = false,
+    List<AreaPersistenteCombate>? areasPersistentes,
   }) {
     return CombateState(
       filaIniciativa: filaIniciativa ?? this.filaIniciativa,
@@ -116,6 +120,7 @@ class CombateState extends Equatable {
       centroAreaMagia: limparCentroAreaMagia
           ? null
           : (centroAreaMagia ?? this.centroAreaMagia),
+      areasPersistentes: areasPersistentes ?? this.areasPersistentes,
     );
   }
 
@@ -141,5 +146,6 @@ class CombateState extends Equatable {
     celulasAlcanceMagia,
     celulasAreaMagia,
     centroAreaMagia,
+    areasPersistentes,
   ];
 }

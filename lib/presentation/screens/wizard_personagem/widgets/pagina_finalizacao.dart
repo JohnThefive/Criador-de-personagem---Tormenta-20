@@ -789,7 +789,7 @@ class _PaginaFinalizacaoState extends State<PaginaFinalizacao> {
                         // PM Total
                         Expanded(
                           child: _buildCombatStatItem(
-                            icon: Icons.auto_awesome_rounded,
+                            icon: Icons.bolt_rounded,
                             label: "Pontos de Mana",
                             sigla: "PM TOTAL",
                             valor: "${p.pmTotal}",
@@ -919,26 +919,30 @@ class _PaginaFinalizacaoState extends State<PaginaFinalizacao> {
                                   size: 20,
                                 ),
                                 const SizedBox(width: 8),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text(
-                                      "TIBARES",
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: Color(0xFF92400E),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        "TIBARES",
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF92400E),
+                                        ),
                                       ),
-                                    ),
-                                    Text(
-                                      "T\$ ${p.tibares}",
-                                      style: const TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.bold,
-                                        color: Color(0xFFB45309),
+                                      Text(
+                                        "T\$ ${p.tibares}",
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFFB45309),
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),
@@ -1148,37 +1152,6 @@ class _PaginaFinalizacaoState extends State<PaginaFinalizacao> {
                             context
                                 .read<HomeCubit>()
                                 .carregarPersonagensReais();
-
-                            ScaffoldMessenger.of(context)
-                              ..clearSnackBars()
-                              ..showSnackBar(
-                              SnackBar(
-                                backgroundColor: const Color(0xFF1F2937),
-                                behavior: SnackBarBehavior.floating,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                content: Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.check_circle,
-                                      color: Color(0xFF4ADE80),
-                                      size: 20,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        'Personagem "${cubit.state.personagem.nome}" salvo com sucesso!',
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
 
                             // Limpa o wizard e fecha
                             cubit.resetarCriacao();

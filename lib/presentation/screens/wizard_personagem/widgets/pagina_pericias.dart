@@ -1,13 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../domain/entities/personagem/pericias.dart';
 import '../../../../domain/services/data_services/call_pericias.dart';
-import '../../../../domain/entities/personagem/pericias.dart'; // Importe a entidade Pericia
 import '../../../controllers/ficha_controller/personagem_cubit.dart';
+import '../../../widgets/app_safe_scaffold.dart';
+
+const List<({String sigla, String nome, Color cor})> _ordemAtributosPericia = [
+  (sigla: 'FOR', nome: 'Força', cor: Color(0xFFB91C1C)),
+  (sigla: 'DES', nome: 'Destreza', cor: Color(0xFF047857)),
+  (sigla: 'CON', nome: 'Constituição', cor: Color(0xFFB45309)),
+  (sigla: 'INT', nome: 'Inteligência', cor: Color(0xFF1D4ED8)),
+  (sigla: 'SAB', nome: 'Sabedoria', cor: Color(0xFF6D28D9)),
+  (sigla: 'CAR', nome: 'Carisma', cor: Color(0xFFBE185D)),
+];
 
 class PaginaSelecaoPericias extends StatelessWidget {
   final PersonagemState state;
 
   const PaginaSelecaoPericias({super.key, required this.state});
+
+  static const _gridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
+    maxCrossAxisExtent: 230,
+    mainAxisExtent: 56,
+    crossAxisSpacing: 8,
+    mainAxisSpacing: 8,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -15,13 +32,30 @@ class PaginaSelecaoPericias extends StatelessWidget {
       return const Center(child: Text("Escolha uma classe primeiro"));
     }
 
-    final classeDef = state.personagem.classes[0].classeDefinicao;
+    final classeAtual = state.personagem.classes[0];
+    final classeDef = classeAtual.classeDefinicao;
 
-    // Calcula quantas perícias de Inteligência o jogador tem direito
     final modInt = state.personagem.getValorFinal('INT');
     final limiteInteligencia = modInt > 0 ? modInt : 0;
 
+    final fixasUpper = classeDef.periciasFixas
+        .map((e) => e.toUpperCase())
+        .toSet();
+    final exclusivasUpper = classeAtual.periciasExclusivasEscolhidas.values
+        .map((e) => e.toUpperCase())
+        .toSet();
+    final treinadasPreviasUpper = state.personagem.periciasTreinadas
+        .map((e) => e.toUpperCase())
+        .toSet();
+
     final periciasFixas = classeDef.periciasFixas
+        .map(_safeGetPericia)
+        .whereType<Pericia>()
+        .toList();
+
+    // Perícias já treinadas em etapas anteriores (Raça, Linhagem Feérica, Origem, Divindade)
+    final periciasPreviasExtras = state.personagem.periciasTreinadas
+        .where((k) => !fixasUpper.contains(k.toUpperCase()))
         .map(_safeGetPericia)
         .whereType<Pericia>()
         .toList();
@@ -32,22 +66,20 @@ class PaginaSelecaoPericias extends StatelessWidget {
         .toList();
 
     final periciasExtrasDisponiveis = BancoDePericias.todas
-        .where((p) => !classeDef.periciasFixas.contains(p.key))
+        .where((p) => !fixasUpper.contains(p.key.toUpperCase()))
         .toList();
 
-    const gridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
-      maxCrossAxisExtent: 190,
-      mainAxisExtent: 132,
-      crossAxisSpacing: 12,
-      mainAxisSpacing: 12,
-    );
+    final classeCompleta =
+        state.selecoesPericiaClasse.length == classeDef.qtdPericiasEscolha;
+    final intCompleta =
+        state.selecoesPericiaInteligencia.length == limiteInteligencia;
 
     return CustomScrollView(
       slivers: [
         if (classeDef.idClasse.toLowerCase() == 'ladino')
           SliverToBoxAdapter(
             child: Container(
-              margin: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: const Color(0xFFFFFBEB),
@@ -81,17 +113,22 @@ class PaginaSelecaoPericias extends StatelessWidget {
         // --- 1. PERÍCIAS FIXAS DA CLASSE ---
         const SliverToBoxAdapter(
           child: Padding(
-            padding: EdgeInsets.fromLTRB(16, 16, 16, 12),
+            padding: EdgeInsets.fromLTRB(16, 14, 16, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   "Perícias Fixas da Classe",
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                    color: Color(0xFF111827),
+                  ),
                 ),
+                SizedBox(height: 2),
                 Text(
-                  "Você já recebe treinamento nestas perícias automaticamente:",
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                  "Treinadas automaticamente. Toque no ⓘ em qualquer perícia para ver detalhes.",
+                  style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                 ),
               ],
             ),
@@ -100,29 +137,107 @@ class PaginaSelecaoPericias extends StatelessWidget {
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           sliver: SliverGrid(
-            gridDelegate: gridDelegate,
+            gridDelegate: _gridDelegate,
             delegate: SliverChildBuilderDelegate((context, index) {
               final pericia = periciasFixas[index];
               return _PericiaCard(
                 pericia: pericia,
                 isFixed: true,
                 isSelected: true,
-                activeColor: const Color.fromARGB(255, 238, 255, 1),
+                activeColor: const Color(0xFF15803D),
+                onInfoTap: () => _mostrarDetalhePericia(context, pericia),
               );
             }, childCount: periciasFixas.length),
           ),
         ),
 
+        // Perícias já treinadas de Raça / Linhagem / Origem / Divindade
+        if (periciasPreviasExtras.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0FDF4),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFBBF7D0)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.verified_rounded,
+                          size: 16,
+                          color: Color(0xFF15803D),
+                        ),
+                        SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Já treinadas (Raça / Linhagem / Origem / Divindade)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF166534),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: periciasPreviasExtras
+                          .map(
+                            (p) => ActionChip(
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              backgroundColor: Colors.white,
+                              side: const BorderSide(color: Color(0xFF86EFAC)),
+                              avatar: const Icon(
+                                Icons.check_circle,
+                                size: 15,
+                                color: Color(0xFF15803D),
+                              ),
+                              label: Text(
+                                '${p.label} (${p.atributoChave})',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF14532D),
+                                ),
+                              ),
+                              onPressed: () =>
+                                  _mostrarDetalhePericia(context, p),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+        // Escolha obrigatória exclusiva da classe (ex.: Luta ou Pontaria)
         if (classeDef.periciasEscolhaExclusiva.isNotEmpty)
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 18, 16, 4),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
                     'Escolha Obrigatória da Classe',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15.5,
+                      color: Color(0xFF111827),
+                    ),
                   ),
                   const SizedBox(height: 6),
                   ...classeDef.periciasEscolhaExclusiva.asMap().entries.map((
@@ -130,17 +245,15 @@ class PaginaSelecaoPericias extends StatelessWidget {
                   ) {
                     final idx = entry.key;
                     final opcoes = entry.value;
-                    final escolhida = state
-                        .personagem
-                        .classes[0]
-                        .periciasExclusivasEscolhidas['grupo_$idx'];
+                    final escolhida =
+                        classeAtual.periciasExclusivasEscolhidas['grupo_$idx'];
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: GridView.builder(
                         padding: EdgeInsets.zero,
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
-                        gridDelegate: gridDelegate,
+                        gridDelegate: _gridDelegate,
                         itemCount: opcoes.length,
                         itemBuilder: (context, opIdx) {
                           final sigla = opcoes[opIdx];
@@ -149,10 +262,12 @@ class PaginaSelecaoPericias extends StatelessWidget {
                           return _PericiaCard(
                             pericia: per,
                             isSelected: sel,
-                            activeColor: Colors.red.shade700,
+                            activeColor: const Color(0xFFB71C1C),
                             onTap: () => context
                                 .read<PersonagemCubit>()
                                 .selecionarPericiaExclusiva(idx, sigla),
+                            onInfoTap: () =>
+                                _mostrarDetalhePericia(context, per),
                           );
                         },
                       ),
@@ -163,170 +278,390 @@ class PaginaSelecaoPericias extends StatelessWidget {
             ),
           ),
 
-        // --- 2. ESCOLHAS DA CLASSE ---
+        // --- 2. ESCOLHAS DA CLASSE (AGRUPADAS POR ATRIBUTO) ---
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Divider(height: 24),
+                const Divider(height: 16),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      "Escolhas da Classe",
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 18,
+                    const Expanded(
+                      child: Text(
+                        "Escolhas da Classe",
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16.5,
+                          color: Color(0xFF111827),
+                        ),
                       ),
                     ),
-                    Text(
-                      "${state.selecoesPericiaClasse.length} / ${classeDef.qtdPericiasEscolha}",
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color:
-                            state.selecoesPericiaClasse.length ==
-                                classeDef.qtdPericiasEscolha
-                            ? Colors.green
-                            : const Color.fromARGB(255, 255, 230, 0),
-                      ),
+                    const SizedBox(width: 8),
+                    _ContadorPill(
+                      atual: state.selecoesPericiaClasse.length,
+                      meta: classeDef.qtdPericiasEscolha,
+                      completo: classeCompleta,
                     ),
                   ],
                 ),
+                const SizedBox(height: 2),
                 const Text(
-                  "Escolha entre as opções fornecidas pela sua classe:",
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                  "Opções da sua classe separadas por atributo-chave:",
+                  style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                 ),
               ],
             ),
           ),
         ),
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          sliver: SliverGrid(
-            gridDelegate: gridDelegate,
-            delegate: SliverChildBuilderDelegate((context, index) {
-              final pericia = periciasOpcoes[index];
-              final key = pericia.key;
-              final isSelected = state.selecoesPericiaClasse.contains(key);
-              final jaTreinadaAntes =
-                  state.personagem.periciasTreinadas.any(
-                    (p) => p.toUpperCase() == key.toUpperCase(),
-                  ) ||
-                  state.personagem.classes[0].periciasExclusivasEscolhidas.values
-                      .any((p) => p.toUpperCase() == key.toUpperCase());
-              final isBlocked =
-                  state.selecoesPericiaInteligencia.contains(key) ||
-                  (!isSelected && jaTreinadaAntes);
-
-              return _PericiaCard(
-                pericia: pericia,
-                isSelected: isSelected,
-                isBlocked: isBlocked,
-                activeColor: const Color.fromARGB(255, 255, 251, 0),
-                onTap: isBlocked
-                    ? null
-                    : () => context.read<PersonagemCubit>().togglePericiaClasse(
-                        key,
-                      ),
-              );
-            }, childCount: periciasOpcoes.length),
-          ),
+        ..._buildSliversPorAtributo(
+          context: context,
+          pericias: periciasOpcoes,
+          activeColor: const Color(0xFFB71C1C),
+          isSelectedFn: (key) => state.selecoesPericiaClasse.contains(key),
+          isAlreadyTrainedFn: (key) {
+            final up = key.toUpperCase();
+            return (!state.selecoesPericiaClasse.contains(key) &&
+                    (treinadasPreviasUpper.contains(up) ||
+                        exclusivasUpper.contains(up))) ||
+                state.selecoesPericiaInteligencia.contains(key);
+          },
+          onToggle: (key) =>
+              context.read<PersonagemCubit>().togglePericiaClasse(key),
         ),
 
-        // --- 3. ESCOLHAS DE INTELIGÊNCIA ---
+        // --- 3. ESCOLHAS DE INTELIGÊNCIA (AGRUPADAS POR ATRIBUTO) ---
         if (limiteInteligencia > 0) ...[
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Divider(height: 24),
+                  const Divider(height: 16),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        "Perícias Extras (Inteligência)",
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
+                      const Expanded(
+                        child: Text(
+                          "Perícias Extras (Inteligência)",
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16.5,
+                            color: Color(0xFF111827),
+                          ),
                         ),
                       ),
-                      Text(
-                        "${state.selecoesPericiaInteligencia.length} / $limiteInteligencia",
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color:
-                              state.selecoesPericiaInteligencia.length ==
-                                  limiteInteligencia
-                              ? Colors.green
-                              : const Color.fromARGB(255, 255, 230, 0),
-                        ),
+                      const SizedBox(width: 8),
+                      _ContadorPill(
+                        atual: state.selecoesPericiaInteligencia.length,
+                        meta: limiteInteligencia,
+                        completo: intCompleta,
+                        corPendente: const Color(0xFF1D4ED8),
+                        corFundoPendente: const Color(0xFFEFF6FF),
+                        corBordaPendente: const Color(0xFF93C5FD),
                       ),
                     ],
                   ),
+                  const SizedBox(height: 2),
                   const Text(
-                    "Graças a sua Inteligência, escolha perícias adicionais livres:",
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                    "Bônus do modificador de INT — qualquer perícia livre separada por atributo:",
+                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                   ),
                 ],
               ),
             ),
           ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-            sliver: SliverGrid(
-              gridDelegate: gridDelegate,
-              delegate: SliverChildBuilderDelegate((context, index) {
-                final pericia = periciasExtrasDisponiveis[index];
-                final key = pericia.key;
-                final isSelected = state.selecoesPericiaInteligencia.contains(
-                  key,
-                );
-                final jaTreinadaAntes =
-                    state.personagem.periciasTreinadas.any(
-                      (p) => p.toUpperCase() == key.toUpperCase(),
-                    ) ||
-                    state.personagem.classes[0].periciasExclusivasEscolhidas
-                        .values
-                        .any((p) => p.toUpperCase() == key.toUpperCase());
-                final isBlocked =
-                    state.selecoesPericiaClasse.contains(key) ||
-                    (!isSelected && jaTreinadaAntes);
-
-                return _PericiaCard(
-                  pericia: pericia,
-                  isSelected: isSelected,
-                  isBlocked: isBlocked,
-                  activeColor: const Color.fromARGB(255, 255, 255, 0),
-                  onTap: isBlocked
-                      ? null
-                      : () => context
-                            .read<PersonagemCubit>()
-                            .togglePericiaInteligencia(key),
-                );
-              }, childCount: periciasExtrasDisponiveis.length),
-            ),
+          ..._buildSliversPorAtributo(
+            context: context,
+            pericias: periciasExtrasDisponiveis,
+            activeColor: const Color(0xFF1D4ED8),
+            isSelectedFn: (key) =>
+                state.selecoesPericiaInteligencia.contains(key),
+            isAlreadyTrainedFn: (key) {
+              final up = key.toUpperCase();
+              return (!state.selecoesPericiaInteligencia.contains(key) &&
+                      (treinadasPreviasUpper.contains(up) ||
+                          exclusivasUpper.contains(up))) ||
+                  state.selecoesPericiaClasse.contains(key);
+            },
+            onToggle: (key) =>
+                context.read<PersonagemCubit>().togglePericiaInteligencia(key),
           ),
-        ] else ...[
-          const SliverToBoxAdapter(child: SizedBox(height: 32)),
         ],
+
+        const SliverToBoxAdapter(child: SizedBox(height: 28)),
       ],
     );
   }
 
+  List<Widget> _buildSliversPorAtributo({
+    required BuildContext context,
+    required List<Pericia> pericias,
+    required Color activeColor,
+    required bool Function(String key) isSelectedFn,
+    required bool Function(String key) isAlreadyTrainedFn,
+    required void Function(String key) onToggle,
+  }) {
+    final slivers = <Widget>[];
+    final porAtributo = <String, List<Pericia>>{};
+    for (final p in pericias) {
+      final attr = p.atributoChave.toUpperCase();
+      porAtributo.putIfAbsent(attr, () => []).add(p);
+    }
+
+    for (final grupo in _ordemAtributosPericia) {
+      final lista = porAtributo[grupo.sigla];
+      if (lista == null || lista.isEmpty) continue;
+
+      slivers.add(
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: grupo.cor,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    grupo.sigla,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    grupo.nome,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: grupo.cor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      slivers.add(
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverGrid(
+            gridDelegate: _gridDelegate,
+            delegate: SliverChildBuilderDelegate((context, index) {
+              final pericia = lista[index];
+              final key = pericia.key;
+              final isSelected = isSelectedFn(key);
+              final isAlreadyTrained = isAlreadyTrainedFn(key);
+              return _PericiaCard(
+                pericia: pericia,
+                isSelected: isSelected,
+                isBlocked: isAlreadyTrained,
+                activeColor: activeColor,
+                onTap: isAlreadyTrained ? null : () => onToggle(key),
+                onInfoTap: () => _mostrarDetalhePericia(context, pericia),
+              );
+            }, childCount: lista.length),
+          ),
+        ),
+      );
+    }
+
+    return slivers;
+  }
+
   Pericia? _safeGetPericia(String key) {
     try {
-      return BancoDePericias.getByKey(key);
-    } catch (e) {
+      final p = BancoDePericias.getByKey(key);
+      return p.key == 'UNKNOWN' ? null : p;
+    } catch (_) {
       return null;
     }
   }
 }
 
-// --- NOVO WIDGET: O Card da Perícia ---
+void _mostrarDetalhePericia(BuildContext context, Pericia pericia) {
+  final attrInfo = _ordemAtributosPericia
+      .where((a) => a.sigla == pericia.atributoChave.toUpperCase())
+      .firstOrNull;
+  final corAttr = attrInfo?.cor ?? const Color(0xFF334155);
+
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    builder: (ctx) => AppBottomSheetContainer(
+      scrollable: true,
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  pericia.label,
+                  style: const TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF111827),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: corAttr,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  attrInfo != null
+                      ? '${attrInfo.sigla} • ${attrInfo.nome}'
+                      : pericia.atributoChave,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              if (pericia.somenteTreinada)
+                _tagPericia(
+                  'Somente treinada',
+                  const Color(0xFFFEF3C7),
+                  const Color(0xFF92400E),
+                ),
+              if (pericia.penalidadeArmadura)
+                _tagPericia(
+                  'Penalidade de armadura',
+                  const Color(0xFFFEE2E2),
+                  const Color(0xFF991B1B),
+                ),
+              if (pericia.exigeFerramenta)
+                _tagPericia(
+                  'Exige ferramentas',
+                  const Color(0xFFE0E7FF),
+                  const Color(0xFF3730A3),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            pericia.descricao,
+            style: const TextStyle(
+              fontSize: 14,
+              height: 1.45,
+              color: Color(0xFF1F2937),
+            ),
+          ),
+          if (pericia.acoesExecutadas.trim().isNotEmpty) ...[
+            const SizedBox(height: 14),
+            const Text(
+              'Usos comuns:',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                color: Color(0xFF374151),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              pericia.acoesExecutadas,
+              style: TextStyle(
+                fontSize: 13,
+                color: Colors.grey.shade700,
+                height: 1.35,
+              ),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+Widget _tagPericia(String texto, Color bg, Color fg) {
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: bg,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Text(
+      texto,
+      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg),
+    ),
+  );
+}
+
+class _ContadorPill extends StatelessWidget {
+  final int atual;
+  final int meta;
+  final bool completo;
+  final Color corPendente;
+  final Color corFundoPendente;
+  final Color corBordaPendente;
+
+  const _ContadorPill({
+    required this.atual,
+    required this.meta,
+    required this.completo,
+    this.corPendente = const Color(0xFF991B1B),
+    this.corFundoPendente = const Color(0xFFFEF2F2),
+    this.corBordaPendente = const Color(0xFFFCA5A5),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: completo ? const Color(0xFFDCFCE7) : corFundoPendente,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: completo ? const Color(0xFF86EFAC) : corBordaPendente,
+        ),
+      ),
+      child: Text(
+        '$atual / $meta',
+        style: TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w900,
+          color: completo ? const Color(0xFF166534) : corPendente,
+        ),
+      ),
+    );
+  }
+}
+
 class _PericiaCard extends StatelessWidget {
   final Pericia pericia;
   final bool isSelected;
@@ -334,6 +669,7 @@ class _PericiaCard extends StatelessWidget {
   final bool isFixed;
   final Color activeColor;
   final VoidCallback? onTap;
+  final VoidCallback onInfoTap;
 
   const _PericiaCard({
     required this.pericia,
@@ -342,98 +678,105 @@ class _PericiaCard extends StatelessWidget {
     this.isFixed = false,
     required this.activeColor,
     this.onTap,
+    required this.onInfoTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    // Define o fundo do card com base no estado
     final bgColor = isFixed
-        ? activeColor.withValues(alpha: 0.05)
+        ? const Color(0xFFF0FDF4)
         : isSelected
         ? activeColor.withValues(alpha: 0.1)
         : isBlocked
-        ? Colors.grey[200]
+        ? const Color(0xFFF1F5F9)
         : Colors.white;
 
-    final borderColor = (isFixed || isSelected)
+    final borderColor = isFixed
+        ? const Color(0xFF86EFAC)
+        : isSelected
         ? activeColor
-        : Colors.grey[300]!;
+        : const Color(0xFFCBD5E1);
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: bgColor,
-          border: Border.all(
-            color: borderColor,
-            width: isSelected || isFixed ? 2 : 1,
+    return Material(
+      color: bgColor,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(10, 4, 2, 4),
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: borderColor,
+              width: (isSelected || isFixed) ? 1.6 : 1,
+            ),
+            borderRadius: BorderRadius.circular(10),
           ),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Linha do Título e Ícone
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    pericia.label,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                      color: isBlocked ? Colors.grey : Colors.black,
-                      decoration: isBlocked ? TextDecoration.lineThrough : null,
+          child: Row(
+            children: [
+              Icon(
+                isFixed
+                    ? Icons.lock_rounded
+                    : isSelected
+                    ? Icons.check_circle_rounded
+                    : isBlocked
+                    ? Icons.check_circle_outline_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                size: 18,
+                color: isFixed
+                    ? const Color(0xFF15803D)
+                    : isSelected
+                    ? activeColor
+                    : isBlocked
+                    ? const Color(0xFF15803D)
+                    : const Color(0xFF94A3B8),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      pericia.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        color: isBlocked
+                            ? const Color(0xFF475569)
+                            : const Color(0xFF0F172A),
+                      ),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (isFixed)
-                  Icon(Icons.lock, size: 16, color: activeColor)
-                else if (isSelected)
-                  Icon(Icons.check_circle, size: 18, color: activeColor),
-              ],
-            ),
-
-            const SizedBox(height: 6),
-
-            // Badge do Atributo Chave (ex: INT, DES)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: isBlocked ? Colors.grey[300] : Colors.grey[800],
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                pericia.atributoChave,
-                style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
+                    if (isBlocked)
+                      const Text(
+                        'Já treinada',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF15803D),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-            ),
-
-            const SizedBox(height: 8),
-
-            // Descrição (Limitada a 3 linhas para o card não esticar muito)
-            Expanded(
-              child: Text(
-                pericia.descricao,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: isBlocked ? Colors.grey : Colors.black87,
-                  height: 1.2,
+              IconButton(
+                key: Key('btn_info_pericia_${pericia.key}'),
+                tooltip: 'Detalhes de ${pericia.label}',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                icon: Icon(
+                  Icons.info_outline_rounded,
+                  size: 18,
+                  color: Colors.blueGrey.shade500,
                 ),
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
+                onPressed: onInfoTap,
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

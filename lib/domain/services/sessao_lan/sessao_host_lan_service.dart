@@ -286,6 +286,7 @@ class SessaoHostLanService implements SessaoHostService {
       'rotulo',
       'rotuloArea',
       'armaNome',
+      'alcanceArma',
       'magiaNome',
       'expressaoDados',
       'expressaoDano',

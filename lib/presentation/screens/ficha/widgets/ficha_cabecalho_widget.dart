@@ -132,12 +132,8 @@ Future<void> _processarImagemPersonagem(
         await cubit.atualizarFoto(caminhoPermanente);
       }
     }
-  } catch (e) {
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Não foi possível carregar a imagem: $e')),
-      );
-    }
+  } catch (_) {
+    // Falha silenciosa ao cancelar/carregar imagem.
   }
 }
 
@@ -160,23 +156,23 @@ Future<void> mostrarDialogoAjustePV(
       labelAumento: 'CURA (+)',
       corAumento: Colors.green.shade700,
       bonusMaximoAtual: p.outrosBonusPV,
+      motivoBonusMaximo: p.motivoOutrosBonusPV,
       onEditarBonusMaximo: () => abrirEditorMax = true,
     ),
   );
 
   if (abrirEditorMax && context.mounted) {
-    final res = await showDialog<String>(
+    final res = await showDialog<({int valor, String motivo})>(
       context: context,
-      builder: (_) => CampoTextoDialog(
+      builder: (_) => DialogoOutrosRecurso(
         titulo: 'Bônus "Outros" em PV Máximo',
-        valorInicial: '${p.outrosBonusPV}',
-        label: 'Bônus/penalidade extra (itens, bênçãos, regras)',
-        hint: 'Ex: 5 ou -2',
-        keyboardType: const TextInputType.numberWithOptions(signed: true),
+        valorInicial: p.outrosBonusPV,
+        motivoInicial: p.motivoOutrosBonusPV,
+        hintMotivo: 'Ex: Vitalidade, Amuleto de Robustez, Bênção',
       ),
     );
     if (res != null) {
-      await cubit.definirOutrosBonusPV(int.tryParse(res) ?? 0);
+      await cubit.definirOutrosBonusPV(res.valor, motivo: res.motivo);
     }
     return;
   }
@@ -209,23 +205,23 @@ Future<void> mostrarDialogoAjustePM(
       labelAumento: 'RECUPERAR (+)',
       corAumento: Colors.blue.shade700,
       bonusMaximoAtual: p.outrosBonusPM,
+      motivoBonusMaximo: p.motivoOutrosBonusPM,
       onEditarBonusMaximo: () => abrirEditorMax = true,
     ),
   );
 
   if (abrirEditorMax && context.mounted) {
-    final res = await showDialog<String>(
+    final res = await showDialog<({int valor, String motivo})>(
       context: context,
-      builder: (_) => CampoTextoDialog(
+      builder: (_) => DialogoOutrosRecurso(
         titulo: 'Bônus "Outros" em PM Máximo',
-        valorInicial: '${p.outrosBonusPM}',
-        label: 'Bônus/penalidade extra (itens, bênçãos, regras)',
-        hint: 'Ex: 3 ou -1',
-        keyboardType: const TextInputType.numberWithOptions(signed: true),
+        valorInicial: p.outrosBonusPM,
+        motivoInicial: p.motivoOutrosBonusPM,
+        hintMotivo: 'Ex: Bênção do Mana, Item Esotérico, Regra da Mesa',
       ),
     );
     if (res != null) {
-      await cubit.definirOutrosBonusPM(int.tryParse(res) ?? 0);
+      await cubit.definirOutrosBonusPM(res.valor, motivo: res.motivo);
     }
     return;
   }

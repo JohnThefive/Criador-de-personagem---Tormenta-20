@@ -65,6 +65,12 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
         canPop: false,
         onPopInvokedWithResult: (didPop, result) {
           if (didPop) return;
+          final cubit = context.read<PersonagemCubit>();
+          if (cubit.state.etapaAtual == 2 &&
+              cubit.state.metodoAtributos != MetodoAtributos.nenhum) {
+            cubit.escolherMetodoAtributos(MetodoAtributos.nenhum);
+            return;
+          }
           mostrarDialogoDesistencia(context);
         },
         child: Scaffold(
@@ -303,22 +309,29 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Etapa ${etapaAtual + 1} de $_totalEtapas',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFFB71C1C),
+                  Flexible(
+                    child: Text(
+                      'Etapa ${etapaAtual + 1} de $_totalEtapas',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFFB71C1C),
+                      ),
                     ),
                   ),
-                  Text(
-                    etapaAtual == 0
-                        ? 'Iniciando criação'
-                        : '$etapaAtual concluída${etapaAtual == 1 ? "" : "s"}',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF64748B),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      etapaAtual == 0
+                          ? 'Iniciando criação'
+                          : '$etapaAtual concluída${etapaAtual == 1 ? "" : "s"}',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF64748B),
+                      ),
                     ),
                   ),
                 ],

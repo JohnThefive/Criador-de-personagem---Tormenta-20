@@ -70,13 +70,13 @@ class SimboloDivindade extends StatelessWidget {
                 fit: BoxFit.cover,
                 cacheWidth: (tamanho * 3).round(),
                 errorBuilder: (_, _, _) => Icon(
-                  Icons.auto_awesome,
+                  Icons.wb_sunny_rounded,
                   size: tamanho * 0.5,
                   color: Colors.amber[800],
                 ),
               )
             : Icon(
-                Icons.auto_awesome,
+                Icons.wb_sunny_rounded,
                 size: tamanho * 0.5,
                 color: Colors.amber[800],
               ),

@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../domain/entities/entidade_sessao_lan/sessao_lan_modelos.dart';
 import '../../../domain/entities/personagem/personagem.dart';
+import '../../../helpers/deuses_jpeg.dart';
 import '../../../domain/repositories/i_personagem_repository.dart';
 import '../../../domain/services/powers_service/aprendizado_magia_service.dart';
 import '../../../domain/services/sessao_lan/sessao_cliente_lan_service.dart';
@@ -36,6 +37,7 @@ class FichaScreen extends StatelessWidget {
   final SessaoClienteService? sessaoClienteService;
   final bool usarTransporteLan;
   final VoidCallback? onAbrirMapaMesa;
+  final bool forcarAvisoInicial;
 
   const FichaScreen({
     super.key,
@@ -44,6 +46,7 @@ class FichaScreen extends StatelessWidget {
     this.sessaoClienteService,
     this.usarTransporteLan = false,
     this.onAbrirMapaMesa,
+    this.forcarAvisoInicial = false,
   });
 
   @override
@@ -121,7 +124,10 @@ class FichaScreen extends StatelessWidget {
             },
           ),
         ],
-        child: _FichaView(onAbrirMapaMesa: onAbrirMapaMesa),
+        child: _FichaView(
+          onAbrirMapaMesa: onAbrirMapaMesa,
+          forcarAvisoInicial: forcarAvisoInicial,
+        ),
       ),
     );
   }
@@ -131,8 +137,12 @@ typedef PainelJogadorScreen = FichaScreen;
 
 class _FichaView extends StatefulWidget {
   final VoidCallback? onAbrirMapaMesa;
+  final bool forcarAvisoInicial;
 
-  const _FichaView({this.onAbrirMapaMesa});
+  const _FichaView({
+    this.onAbrirMapaMesa,
+    this.forcarAvisoInicial = false,
+  });
 
   @override
   State<_FichaView> createState() => _FichaViewState();
@@ -150,7 +160,88 @@ class _FichaViewState extends State<_FichaView> {
     _navScrollCtrl.addListener(_atualizarIndicadoresNav);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _atualizarIndicadoresNav();
+      _verificarAvisoInicialFicha();
     });
+  }
+
+  Future<void> _verificarAvisoInicialFicha() async {
+    if (!mounted) return;
+    final cubit = context.read<FichaCubit>();
+    if (cubit.personagem.escolhasHooks['aviso_inicial_ficha_visto'] == true) {
+      return;
+    }
+    if (!widget.forcarAvisoInicial && !Navigator.of(context).canPop()) {
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.shield_outlined, color: Color(0xFFB71C1C)),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Bem-vindo à sua Ficha!',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+              ),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Habilidades inatas e passivas (como Sentidos Élficos, bônus raciais e atributos) já são aplicadas automaticamente onde possível.\n\n'
+          'Porém, esta ficha é livremente editável e personalizável — lembre-se sempre de acompanhar os poderes, custos de PM e condições do seu personagem.\n\n'
+          'Seu mestre confia em você para manter sua ficha honesta e atualizada durante o jogo!',
+          style: TextStyle(fontSize: 13.5, height: 1.4),
+        ),
+        actions: [
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFB71C1C),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () {
+              cubit.marcarAvisoInicialFichaVisto();
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('Entendi!'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmarSaidaFicha(BuildContext context) async {
+    final sair = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'Voltar para a Home?',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        content: const Text(
+          'Tem certeza que deseja sair da ficha e voltar para a tela inicial?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Ficar na Ficha'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFB71C1C),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Voltar para Home'),
+          ),
+        ],
+      ),
+    );
+    if (sair == true && context.mounted) {
+      Navigator.of(context).pop();
+    }
   }
 
   @override
@@ -248,25 +339,52 @@ class _FichaViewState extends State<_FichaView> {
           '${p.raca?.nome ?? "Sem raça"} • $resumoClasses\n'
           'Origem: ${p.origem?.nome ?? "Nenhuma"} • Devoção: ${p.divindade?.nome ?? "Não devoto"}\n'
           '${p.alinhamento} • ${p.idade} anos • Porte: ${p.tamanho}',
-      acaoExtra: SizedBox(
-        width: double.infinity,
-        child: FilledButton.tonalIcon(
-          onPressed: () {
-            Navigator.pop(context);
-            mostrarDialogoIdentidade(context, cubit);
-          },
-          icon: const Icon(Icons.edit_outlined, size: 18),
-          label: const Text('Editar Identidade'),
-        ),
+      acaoExtra: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (p.divindade != null) ...[
+            Row(
+              children: [
+                SimboloDivindade(idDivindade: p.divindade!.id, tamanho: 38),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Devoto de ${p.divindade!.nome} — ${p.divindade!.titulo}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      color: FichaTokens.brandPrimary(context),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+          ],
+          FilledButton.tonalIcon(
+            onPressed: () {
+              Navigator.pop(context);
+              mostrarDialogoIdentidade(context, cubit);
+            },
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            label: const Text('Editar Identidade'),
+          ),
+        ],
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: T20SystemUi.estiloFicha,
-      child: Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _confirmarSaidaFicha(context);
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: T20SystemUi.estiloFicha,
+        child: Scaffold(
         backgroundColor: FichaTokens.surface(context),
         body: Column(
           children: [
@@ -319,6 +437,7 @@ class _FichaViewState extends State<_FichaView> {
         ),
         bottomNavigationBar: _buildBarraNavegacao(context),
       ),
+    ),
     );
   }
 
@@ -557,12 +676,13 @@ class _FichaViewState extends State<_FichaView> {
                   Row(
                     children: [
                       IconButton(
-                        tooltip: 'Voltar',
+                        key: const Key('btn_ficha_sair'),
+                        tooltip: 'Sair da ficha',
                         icon: const Icon(
-                          Icons.arrow_back_rounded,
+                          Icons.close_rounded,
                           color: Colors.white,
                         ),
-                        onPressed: () => Navigator.maybePop(context),
+                        onPressed: () => _confirmarSaidaFicha(context),
                       ),
                       Expanded(
                         child: InkWell(
@@ -600,6 +720,16 @@ class _FichaViewState extends State<_FichaView> {
                           ),
                         ),
                       ),
+                      if (p.divindade != null) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: SimboloDivindade(
+                            key: const Key('icone_divindade_cabecalho'),
+                            idDivindade: p.divindade!.id,
+                            tamanho: 30,
+                          ),
+                        ),
+                      ],
                       IconButton(
                         tooltip: 'Buscar regras',
                         icon: const Icon(
@@ -644,7 +774,7 @@ class _FichaViewState extends State<_FichaView> {
                           child: _buildBarraRecurso(
                             key: const Key('barra_pm_topo'),
                             rotulo: 'PM',
-                            icone: Icons.auto_awesome_rounded,
+                            icone: Icons.bolt_rounded,
                             texto: p.punicaoDivinaAtiva
                                 ? '0/${p.pmTotal} (Pun.)'
                                 : '${p.pmAtual}/${p.pmTotal}',
@@ -760,12 +890,18 @@ class _FichaViewState extends State<_FichaView> {
                       ),
                     ),
                     const Spacer(),
-                    Text(
-                      texto,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w900,
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          texto,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 5),

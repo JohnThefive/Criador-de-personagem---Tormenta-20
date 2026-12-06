@@ -38,6 +38,7 @@ class ResultadoD20 {
 
 class ResultadoDano {
   final int total;
+  final int? _totalSemCritico;
   final List<int> dadosRolados;
   final int bonusFixo;
   final bool ehCritico;
@@ -45,11 +46,15 @@ class ResultadoDano {
 
   const ResultadoDano({
     required this.total,
+    int? totalSemCritico,
     required this.dadosRolados,
     required this.bonusFixo,
     this.ehCritico = false,
     required this.decomposicao,
-  });
+  }) : _totalSemCritico = totalSemCritico;
+
+  /// Dano sem o multiplicador de acerto crítico (para alvos imunes a crítico).
+  int get totalSemCritico => _totalSemCritico ?? total;
 
   @override
   String toString() => 'ResultadoDano(total: $total, $decomposicao)';
@@ -60,6 +65,9 @@ class DiceRollService {
   final Random _random;
 
   DiceRollService({Random? random}) : _random = random ?? Random();
+
+  /// Rola 1d100 (1 a 100) para chance de falha (camuflagem/cegueira).
+  int rolarD100() => 1 + _random.nextInt(100);
 
   /// Executa rolagem de d20 (1 a 20) com suporte a modificador e vantagem/desvantagem
   ResultadoD20 rolarD20({
@@ -118,6 +126,7 @@ class DiceRollService {
       }
     }
 
+    final qtdDadosBase = qtdDados;
     if (ehCritico) {
       qtdDados *= multiplicadorCritico;
     }
@@ -128,13 +137,16 @@ class DiceRollService {
     }
 
     // Processa dado extra opcional (ex: "+1d6")
+    final dadosExtrasRolados = <int>[];
     if (dadoExtra != null && dadoExtra.trim().isNotEmpty) {
       final extraMatch = RegExp(r'(\d+)\s*d\s*(\d+)', caseSensitive: false).firstMatch(dadoExtra.trim());
       if (extraMatch != null) {
         final extraQtd = int.tryParse(extraMatch.group(1) ?? '1') ?? 1;
         final extraFaces = int.tryParse(extraMatch.group(2) ?? '6') ?? 6;
         for (int i = 0; i < extraQtd; i++) {
-          dadosRolados.add(1 + _random.nextInt(extraFaces));
+          final v = 1 + _random.nextInt(extraFaces);
+          dadosRolados.add(v);
+          dadosExtrasRolados.add(v);
         }
       }
     }
@@ -142,6 +154,13 @@ class DiceRollService {
     final somaDados = dadosRolados.fold<int>(0, (a, b) => a + b);
     final totalBonus = bonusBase + bonusExtra;
     final total = max(1, somaDados + totalBonus);
+    final somaDadosBase = dadosRolados
+            .take(qtdDadosBase)
+            .fold<int>(0, (a, b) => a + b) +
+        dadosExtrasRolados.fold<int>(0, (a, b) => a + b);
+    final totalSemCritico = ehCritico
+        ? max(1, somaDadosBase + totalBonus)
+        : total;
 
     final prefixoCritico = ehCritico ? ' [CRÍTICO x$multiplicadorCritico]' : '';
     final extraStr = dadoExtra != null && dadoExtra.isNotEmpty ? ' + $dadoExtra' : '';
@@ -151,6 +170,7 @@ class DiceRollService {
 
     return ResultadoDano(
       total: total,
+      totalSemCritico: totalSemCritico,
       dadosRolados: dadosRolados,
       bonusFixo: totalBonus,
       ehCritico: ehCritico,

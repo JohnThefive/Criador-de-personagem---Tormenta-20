@@ -28,11 +28,18 @@ enum CategoriaEvolucaoPoder {
 class ItemPoderEvolucao {
   final Poder poder;
   final ResultadoElegibilidade elegibilidade;
+  final int quantidadeAdquirida;
+  final bool permiteMultiplas;
 
-  const ItemPoderEvolucao({required this.poder, required this.elegibilidade});
+  const ItemPoderEvolucao({
+    required this.poder,
+    required this.elegibilidade,
+    this.quantidadeAdquirida = 0,
+    this.permiteMultiplas = false,
+  });
 
   bool get podeAprender => elegibilidade.ehElegivel;
-  bool get jaAdquirido => elegibilidade.jaPossui;
+  bool get jaAdquirido => elegibilidade.jaPossui || quantidadeAdquirida > 0;
   bool get bloqueado => !podeAprender && !jaAdquirido;
 }
 
@@ -207,7 +214,18 @@ class EvolucaoCubit extends Cubit<EvolucaoState> {
         classeDoPersonagem: classeAtual,
         poder: poder,
       );
-      return ItemPoderEvolucao(poder: poder, elegibilidade: resultado);
+      final keyLower = poder.key.toLowerCase();
+      final qtd =
+          classeAtual.poderesEscolhidos
+              .where((x) => x.key.toLowerCase() == keyLower)
+              .length +
+          p.poderesGerais.where((x) => x.key.toLowerCase() == keyLower).length;
+      return ItemPoderEvolucao(
+        poder: poder,
+        elegibilidade: resultado,
+        quantidadeAdquirida: qtd,
+        permiteMultiplas: PoderValidadorService.permiteMultiplasEscolhas(poder),
+      );
     }).toList();
 
     // Ordenação amigável:
@@ -273,7 +291,12 @@ class EvolucaoCubit extends Cubit<EvolucaoState> {
     emit(state.copyWith(salvando: true, anularErro: true, anularSucesso: true));
 
     try {
-      final novaClasse = classe.adicionarPoder(poder);
+      final novaClasse = classe.adicionarPoder(
+        poder,
+        permitirDuplicado: PoderValidadorService.permiteMultiplasEscolhas(
+          poder,
+        ),
+      );
       final novasClasses = List<ClasseDoPersonagem>.from(
         state.personagem.classes,
       );

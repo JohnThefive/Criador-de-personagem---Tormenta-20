@@ -7,6 +7,7 @@ import 'call_companheiros.dart';
 import 'call_divindades.dart';
 import 'call_efeitos_golpe_pessoal.dart';
 import 'call_formas_selvagens.dart';
+import 'call_itens.dart';
 import 'call_magias.dart';
 import 'call_montaria_sagrada.dart';
 import 'call_origens.dart';
@@ -30,6 +31,7 @@ class CatalogoService {
       BancoDePoderes.carregar(),
       BancoDeArmas.carregar(),
       BancoDeArmaduras.carregar(),
+      BancoDeItens.carregar(),
       BancoDeFormasSelvagens.carregar(),
       BancoDeCompanheiros.carregar(),
       BancoDeEfeitosGolpePessoal.carregar(),

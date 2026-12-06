@@ -6,7 +6,6 @@ import '../../../controllers/ficha_controller/ficha_cubit.dart';
 import '../../../controllers/ficha_controller/ficha_state.dart';
 import '../../../widgets/app_safe_scaffold.dart';
 import 'dialogo_rolagem_dado.dart';
-import 'dialogos_ficha.dart';
 import 'ficha_tokens.dart';
 
 class AbaPericiasView extends StatefulWidget {
@@ -27,11 +26,40 @@ class _AbaPericiasViewState extends State<AbaPericiasView> {
     super.dispose();
   }
 
+  static const int _minOutrosPericia = -20;
+  static const int _maxOutrosPericia = 30;
+
+  Future<void> _abrirEditorOutrosPericia(
+    BuildContext context,
+    FichaCubit cubit,
+    ComposicaoPericia comp,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _DialogEditorOutrosPericia(
+        cubit: cubit,
+        comp: comp,
+        minValor: _minOutrosPericia,
+        maxValor: _maxOutrosPericia,
+      ),
+    );
+  }
+
   Future<void> _abrirDetalheEEdicaoPericia(
     BuildContext context,
     FichaCubit cubit,
     ComposicaoPericia comp,
   ) async {
+    final motivoOutros = cubit.personagem.obterMotivoOutrosPericia(
+      comp.pericia.key,
+    );
+    final notas = <String>[
+      if (comp.bonusOutros != 0 && motivoOutros != null)
+        'Motivo de Outros (${comp.bonusOutros > 0 ? "+${comp.bonusOutros}" : "${comp.bonusOutros}"}): $motivoOutros',
+      if (comp.sofrePenalidadeArmadura)
+        '🛡 Sofre penalidade de armadura/sobrecarga.',
+    ];
+
     await FichaInfoSheet.mostrar(
       context,
       titulo: '${comp.pericia.label} (${comp.pericia.atributoChave})',
@@ -40,9 +68,7 @@ class _AbaPericiasViewState extends State<AbaPericiasView> {
           ? 'Perícia marcada com ✱ exige treinamento para ser usada.'
           : 'Toque na linha da perícia para rolar 1d20 ${comp.totalFormatado}.',
       parcelas: comp.parcelas,
-      notaRegra: comp.sofrePenalidadeArmadura
-          ? '🛡 Sofre penalidade de armadura/sobrecarga.'
-          : null,
+      notaRegra: notas.isEmpty ? null : notas.join('\n'),
       acaoExtra: Wrap(
         spacing: 8,
         runSpacing: 8,
@@ -64,30 +90,14 @@ class _AbaPericiasViewState extends State<AbaPericiasView> {
               ),
             ),
           FilledButton.tonalIcon(
-            onPressed: () async {
+            key: const Key('btn_editar_outros_pericia'),
+            onPressed: () {
               Navigator.pop(context);
-              final res = await showDialog<String>(
-                context: context,
-                builder: (_) => CampoTextoDialog(
-                  titulo: 'Outros — ${comp.pericia.label}',
-                  valorInicial: '${comp.bonusOutros}',
-                  label: 'Bônus/penalidade extra nesta perícia',
-                  hint: 'Ex: 2',
-                  keyboardType: const TextInputType.numberWithOptions(
-                    signed: true,
-                  ),
-                ),
-              );
-              if (res != null) {
-                cubit.definirOutrosBonusPericia(
-                  comp.pericia.key,
-                  int.tryParse(res) ?? 0,
-                );
-              }
+              _abrirEditorOutrosPericia(context, cubit, comp);
             },
-            icon: const Icon(Icons.edit_outlined, size: 18),
+            icon: const Icon(Icons.tune_rounded, size: 18),
             label: Text(
-              'Outros (${comp.bonusOutros >= 0 ? "+${comp.bonusOutros}" : "${comp.bonusOutros}"})',
+              'Buff / Debuff (${comp.bonusOutros >= 0 ? "+${comp.bonusOutros}" : "${comp.bonusOutros}"})',
             ),
           ),
         ],
@@ -434,6 +444,42 @@ class _AbaPericiasViewState extends State<AbaPericiasView> {
                                                             ),
                                                       ),
                                                     ),
+                                                  if (comp.bonusOutros != 0)
+                                                    Builder(
+                                                      builder: (_) {
+                                                        final motivo = personagem
+                                                            .obterMotivoOutrosPericia(
+                                                              keyPer,
+                                                            );
+                                                        final sinal =
+                                                            comp.bonusOutros > 0
+                                                            ? '+${comp.bonusOutros}'
+                                                            : '${comp.bonusOutros}';
+                                                        return Text(
+                                                          motivo != null
+                                                              ? 'Outros $sinal • $motivo'
+                                                              : 'Outros $sinal',
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: TextStyle(
+                                                            fontSize: 11,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            color:
+                                                                comp.bonusOutros >
+                                                                    0
+                                                                ? FichaTokens
+                                                                      .trained(
+                                                                        context,
+                                                                      )
+                                                                : const Color(
+                                                                    0xFFB91C1C,
+                                                                  ),
+                                                          ),
+                                                        );
+                                                      },
+                                                    ),
                                                 ],
                                               ),
                                             ),
@@ -526,6 +572,245 @@ class _AbaPericiasViewState extends State<AbaPericiasView> {
           ],
         );
       },
+    );
+  }
+}
+
+
+class _DialogEditorOutrosPericia extends StatefulWidget {
+  final FichaCubit cubit;
+  final ComposicaoPericia comp;
+  final int minValor;
+  final int maxValor;
+
+  const _DialogEditorOutrosPericia({
+    required this.cubit,
+    required this.comp,
+    required this.minValor,
+    required this.maxValor,
+  });
+
+  @override
+  State<_DialogEditorOutrosPericia> createState() =>
+      _DialogEditorOutrosPericiaState();
+}
+
+class _DialogEditorOutrosPericiaState
+    extends State<_DialogEditorOutrosPericia> {
+  late int _valorAtual;
+  late final TextEditingController _valorCtrl;
+  late final TextEditingController _motivoCtrl;
+  String? _erroValor;
+
+  @override
+  void initState() {
+    super.initState();
+    _valorAtual = widget.comp.bonusOutros.clamp(
+      widget.minValor,
+      widget.maxValor,
+    );
+    _valorCtrl = TextEditingController(text: '$_valorAtual');
+    _motivoCtrl = TextEditingController(
+      text:
+          widget.cubit.personagem.obterMotivoOutrosPericia(
+            widget.comp.pericia.key,
+          ) ??
+          '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _valorCtrl.dispose();
+    _motivoCtrl.dispose();
+    super.dispose();
+  }
+
+  void _ajustar(int delta) {
+    final novo = (_valorAtual + delta).clamp(widget.minValor, widget.maxValor);
+    setState(() {
+      _valorAtual = novo;
+      _valorCtrl.text = '$novo';
+      _erroValor = null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(
+        'Outros — ${widget.comp.pericia.label}',
+        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Ajuste Buff (+) ou Debuff (−) (limite lógico: ${widget.minValor} a +${widget.maxValor}):',
+              style: const TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                OutlinedButton(
+                  key: const Key('btn_pericia_debuff_5'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFB91C1C),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(38, 36),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () => _ajustar(-5),
+                  child: const Text('-5'),
+                ),
+                FilledButton.tonal(
+                  key: const Key('btn_pericia_debuff_1'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFFEE2E2),
+                    foregroundColor: const Color(0xFFB91C1C),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    minimumSize: const Size(40, 36),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () => _ajustar(-1),
+                  child: const Text('-1'),
+                ),
+                SizedBox(
+                  width: 64,
+                  child: TextField(
+                    key: const Key('input_pericia_outros_valor'),
+                    controller: _valorCtrl,
+                    textAlign: TextAlign.center,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      signed: true,
+                    ),
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 8,
+                      ),
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (txt) {
+                      final parsed = int.tryParse(txt.trim());
+                      setState(() {
+                        if (parsed == null) {
+                          _erroValor = 'Digite um número inteiro válido.';
+                        } else if (parsed < widget.minValor ||
+                            parsed > widget.maxValor) {
+                          _erroValor =
+                              'Valor fora do limite lógico (${widget.minValor} a +${widget.maxValor}).';
+                        } else {
+                          _valorAtual = parsed;
+                          _erroValor = null;
+                        }
+                      });
+                    },
+                  ),
+                ),
+                FilledButton.tonal(
+                  key: const Key('btn_pericia_buff_1'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFDCFCE7),
+                    foregroundColor: const Color(0xFF15803D),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    minimumSize: const Size(40, 36),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () => _ajustar(1),
+                  child: const Text('+1'),
+                ),
+                OutlinedButton(
+                  key: const Key('btn_pericia_buff_5'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF15803D),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(38, 36),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () => _ajustar(5),
+                  child: const Text('+5'),
+                ),
+              ],
+            ),
+            if (_erroValor != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                _erroValor!,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFFB91C1C),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            TextField(
+              key: const Key('input_pericia_outros_motivo'),
+              controller: _motivoCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Motivo do Buff / Debuff',
+                hintText: 'Ex: Item - Coleção de Livros, Magia, Condição',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        if (widget.comp.bonusOutros != 0)
+          TextButton(
+            onPressed: () {
+              widget.cubit.definirOutrosBonusPericia(
+                widget.comp.pericia.key,
+                0,
+                motivo: '',
+              );
+              Navigator.pop(context);
+            },
+            child: const Text('Zerar'),
+          ),
+        FilledButton(
+          key: const Key('btn_salvar_pericia_outros'),
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFFB71C1C),
+            foregroundColor: Colors.white,
+          ),
+          onPressed: _erroValor != null
+              ? null
+              : () {
+                  final parsed = int.tryParse(_valorCtrl.text.trim());
+                  if (parsed == null ||
+                      parsed < widget.minValor ||
+                      parsed > widget.maxValor) {
+                    setState(() {
+                      _erroValor =
+                          'Informe um valor entre ${widget.minValor} e +${widget.maxValor}.';
+                    });
+                    return;
+                  }
+                  widget.cubit.definirOutrosBonusPericia(
+                    widget.comp.pericia.key,
+                    parsed,
+                    motivo: _motivoCtrl.text.trim(),
+                  );
+                  Navigator.pop(context);
+                },
+          child: const Text('Salvar'),
+        ),
+      ],
     );
   }
 }

@@ -11,6 +11,8 @@ import '../../../controllers/ficha_controller/personagem_cubit.dart';
 import '../../../widgets/app_safe_scaffold.dart';
 import '../../../widgets/rpg_icon.dart';
 import '../../../widgets/seletor_mestre_detalhe_responsivo.dart';
+import '../../ficha/widgets/ficha_tokens.dart';
+import 'pagina_selecao_magias.dart';
 
 class PaginaSelecaoClasse extends StatefulWidget {
   final PersonagemState state;
@@ -500,7 +502,7 @@ class _PaginaSelecaoClasseState extends State<PaginaSelecaoClasse> {
                         _LinhagemCard(
                           nome: "Feérica",
                           descricao:
-                              "Ancestralidade das fadas. Aprende uma magia extra de Encantamento ou Ilusão.",
+                              "Ancestralidade das fadas. Torna-se treinado em Enganação e aprende uma magia extra de Encantamento ou Ilusão.",
                           isSelected:
                               widget
                                       .state
@@ -509,13 +511,33 @@ class _PaginaSelecaoClasseState extends State<PaginaSelecaoClasse> {
                                       .linhagemEscolhida
                                   is LinhagemFeerica,
                           onTap: () {
+                            final magiaIdAtual = widget
+                                .state
+                                .personagem
+                                .escolhasHooks['linhagem_feerica_magia']
+                                ?.toString();
+                            final nomeAtual =
+                                (magiaIdAtual != null &&
+                                    magiaIdAtual.isNotEmpty)
+                                ? BancoDeMagias.getById(magiaIdAtual).nome
+                                : "A Escolher";
                             context.read<PersonagemCubit>().selecionarLinhagem(
                               LinhagemFeerica(
-                                magiaBonusEncantamentoOuIlusao: "A Escolher",
+                                magiaBonusEncantamentoOuIlusao: nomeAtual,
                               ),
                             );
                           },
                         ),
+                        if (widget
+                                .state
+                                .personagem
+                                .classes[0]
+                                .linhagemEscolhida
+                            is LinhagemFeerica) ...[
+                          const SizedBox(height: 8),
+                          _buildSeletorMagiaLinhagemFeerica(context),
+                          const SizedBox(height: 8),
+                        ],
                         _LinhagemCard(
                           nome: "Rubra",
                           descricao:
@@ -538,17 +560,8 @@ class _PaginaSelecaoClasseState extends State<PaginaSelecaoClasse> {
                                 .personagem
                                 .classes[0]
                                 .linhagemEscolhida
-                            is LinhagemFeerica) ...[
-                          const SizedBox(height: 12),
-                          _buildSeletorMagiaLinhagemFeerica(context),
-                        ],
-                        if (widget
-                                .state
-                                .personagem
-                                .classes[0]
-                                .linhagemEscolhida
                             is LinhagemRubra) ...[
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 8),
                           _buildSeletorPoderLinhagemRubra(context),
                         ],
                       ],
@@ -691,7 +704,7 @@ class _PaginaSelecaoClasseState extends State<PaginaSelecaoClasse> {
 
   Widget _buildSeletorMagiaLinhagemFeerica(BuildContext context) {
     final cubit = context.read<PersonagemCubit>();
-    final escolhida =
+    final escolhidaId =
         widget.state.personagem.escolhasHooks['linhagem_feerica_magia']
             ?.toString();
     final opcoes = BancoDeMagias.todas
@@ -702,6 +715,26 @@ class _PaginaSelecaoClasseState extends State<PaginaSelecaoClasse> {
                   m.escola.toLowerCase() == 'ilusao'),
         )
         .toList();
+    final magiaAtual = (escolhidaId != null && escolhidaId.isNotEmpty)
+        ? opcoes.where((m) => m.id == escolhidaId).firstOrNull
+        : null;
+
+    Future<void> abrirSeletor() async {
+      final selecionada = await mostrarModalSeletorMagiaDetalhado(
+        context: context,
+        titulo: 'Linhagem Feérica — Magia Bônus',
+        subtitulo:
+            'Escolha 1 magia de 1º círculo de Encantamento ou Ilusão (arcana ou divina). Toque no ⓘ para ver descrição completa e aprimoramentos.',
+        opcoes: opcoes,
+        magiaSelecionadaId: magiaAtual?.id,
+      );
+      if (selecionada != null) {
+        cubit.atualizarEscolhaHook('linhagem_feerica_magia', selecionada.id);
+        cubit.selecionarLinhagem(
+          LinhagemFeerica(magiaBonusEncantamentoOuIlusao: selecionada.nome),
+        );
+      }
+    }
 
     return Card(
       color: Colors.purple.shade50,
@@ -715,44 +748,115 @@ class _PaginaSelecaoClasseState extends State<PaginaSelecaoClasse> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Linhagem Feérica — +1 Magia de Encantamento ou Ilusão (${escolhida != null ? "1/1" : "0/1"})',
+              'Linhagem Feérica — +1 Magia de Encantamento ou Ilusão (${magiaAtual != null ? "1/1" : "0/1"})',
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 color: Colors.purple.shade900,
               ),
             ),
-            const SizedBox(height: 4),
-            const Text(
-              'Você também se torna automaticamente treinado em Enganação.',
-              style: TextStyle(fontSize: 11.5, color: Colors.black54),
-            ),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              initialValue: opcoes.any((m) => m.id == escolhida)
-                  ? escolhida
-                  : null,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                isDense: true,
-                hintText: 'Selecione 1 magia (arcana ou divina)',
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.green.shade50,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.green.shade300),
               ),
-              items: opcoes
-                  .map(
-                    (m) => DropdownMenuItem(
-                      value: m.id,
-                      child: Text('${m.nome} (${m.escola})'),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.check_circle,
+                    size: 14,
+                    color: Colors.green.shade800,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'Perícia Enganação treinada automaticamente',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.green.shade900,
+                      ),
                     ),
-                  )
-                  .toList(),
-              onChanged: (val) {
-                cubit.atualizarEscolhaHook('linhagem_feerica_magia', val);
-                if (val != null) {
-                  final nomeMagia = BancoDeMagias.getById(val).nome;
-                  cubit.selecionarLinhagem(
-                    LinhagemFeerica(magiaBonusEncantamentoOuIlusao: nomeMagia),
-                  );
-                }
-              },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (magiaAtual != null) ...[
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.purple.shade200),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            magiaAtual.nome,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                              color: Colors.purple.shade900,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          tooltip: 'Ver detalhes e aprimoramentos',
+                          icon: const Icon(
+                            Icons.info_outline_rounded,
+                            color: Color(0xFF2563EB),
+                            size: 20,
+                          ),
+                          onPressed: () =>
+                              mostrarModalDetalheMagia(context, magiaAtual),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      '${FichaTokens.formatarEscolaMagia(magiaAtual.escola)} • ${magiaAtual.tipo.toUpperCase()} • ${FichaTokens.formatarExecucaoMagia(magiaAtual.execucao.detalhes ?? magiaAtual.execucao.tipo)} • ${FichaTokens.formatarAlcanceMagia(magiaAtual.alcance.detalhes ?? magiaAtual.alcance.tipo)}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: Colors.grey.shade700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      magiaAtual.descricao,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, height: 1.3),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: const Key('btn_escolher_magia_feerica'),
+                onPressed: abrirSeletor,
+                icon: const Icon(Icons.auto_awesome, size: 16),
+                label: Text(
+                  magiaAtual != null
+                      ? 'Trocar magia (${magiaAtual.nome})'
+                      : 'Escolher magia (com detalhes e aprimoramentos)',
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.purple.shade900,
+                  side: BorderSide(color: Colors.purple.shade400),
+                  backgroundColor: Colors.white,
+                ),
+              ),
             ),
           ],
         ),
@@ -765,7 +869,17 @@ class _PaginaSelecaoClasseState extends State<PaginaSelecaoClasse> {
     final escolhido =
         widget.state.personagem.escolhasHooks['linhagem_rubra_poder']
             ?.toString();
-    final poderesTormenta = BancoDePoderesGerais.poderesTormenta;
+    final elegiveisNivel1 = BancoDePoderesGerais.poderesTormenta
+        .where(
+          (pod) =>
+              pod.poderesTormentaMinimos <= 1 &&
+              pod.poderesExigidos.isEmpty &&
+              pod.atributosExigidos.isEmpty,
+        )
+        .toList();
+    final poderesTormenta = elegiveisNivel1.isNotEmpty
+        ? elegiveisNivel1
+        : BancoDePoderesGerais.poderesTormenta;
 
     return Card(
       color: Colors.red.shade50,
@@ -785,23 +899,57 @@ class _PaginaSelecaoClasseState extends State<PaginaSelecaoClasse> {
                 color: Colors.red.shade900,
               ),
             ),
+            const SizedBox(height: 4),
+            const Text(
+              'Escolha 1 Poder da Tormenta elegível no 1º nível (você perde 1 ponto de Carisma ou outro atributo escolhido):',
+              style: TextStyle(fontSize: 11.5, color: Colors.black54),
+            ),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: poderesTormenta.map((pod) {
-                final sel = escolhido == pod.key;
-                return ChoiceChip(
-                  label: Text(pod.nome, style: const TextStyle(fontSize: 12)),
-                  selected: sel,
-                  selectedColor: Colors.red.shade100,
-                  onSelected: (_) => cubit.atualizarEscolhaHook(
+            ...poderesTormenta.map((pod) {
+              final sel = escolhido == pod.key;
+              return Card(
+                margin: const EdgeInsets.only(bottom: 6),
+                color: sel ? Colors.red.shade100 : Colors.white,
+                elevation: sel ? 1.5 : 0.4,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  side: BorderSide(
+                    color: sel ? Colors.red.shade700 : Colors.grey.shade300,
+                    width: sel ? 1.5 : 1,
+                  ),
+                ),
+                child: ListTile(
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 2,
+                  ),
+                  title: Text(
+                    pod.nome,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                      color: sel ? Colors.red.shade900 : Colors.black87,
+                    ),
+                  ),
+                  subtitle: Text(
+                    pod.descricao,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                  trailing: Icon(
+                    sel ? Icons.check_circle : Icons.radio_button_unchecked,
+                    color: sel ? Colors.red.shade900 : Colors.grey,
+                    size: 20,
+                  ),
+                  onTap: () => cubit.atualizarEscolhaHook(
                     'linhagem_rubra_poder',
                     sel ? null : pod.key,
                   ),
-                );
-              }).toList(),
-            ),
+                ),
+              );
+            }),
           ],
         ),
       ),

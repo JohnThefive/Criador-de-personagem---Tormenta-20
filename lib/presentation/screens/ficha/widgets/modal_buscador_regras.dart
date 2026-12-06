@@ -50,30 +50,12 @@ class _ModalBuscadorRegrasState extends State<ModalBuscadorRegras> {
       if (!mounted) return;
       if (ok) {
         setState(() {});
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              item.statusRegra == StatusRegraItem.restrito
-                  ? 'Magia "${item.titulo}" adicionada (extra/fora do círculo).'
-                  : 'Magia "${item.titulo}" adicionada à ficha!',
-            ),
-          ),
-        );
       }
     } else if (item.poder != null) {
       final ok = await cubit.adicionarPoderExtra(item.poder!);
       if (!mounted) return;
       if (ok) {
         setState(() {});
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              item.statusRegra == StatusRegraItem.restrito
-                  ? 'Poder "${item.titulo}" adicionado (modo livre — verifique os pré-requisitos).'
-                  : 'Poder "${item.titulo}" adicionado à ficha!',
-            ),
-          ),
-        );
       }
     }
   }

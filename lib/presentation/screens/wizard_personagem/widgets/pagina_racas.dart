@@ -10,6 +10,7 @@ import '../../../../domain/services/data_services/call_racas.dart';
 import '../../../widgets/app_safe_scaffold.dart';
 import '../../../widgets/rpg_icon.dart';
 import '../../../widgets/seletor_mestre_detalhe_responsivo.dart';
+import 'pagina_selecao_magias.dart';
 
 class PaginaSelecaoRaca extends StatefulWidget {
   final PersonagemState state;
@@ -76,10 +77,16 @@ class _PaginaSelecaoRacaState extends State<PaginaSelecaoRaca> {
                   final isSelected = racaSelecionada?.nome == raca.nome;
 
                   void selecionar() {
-                    context.read<PersonagemCubit>().selecionarRaca(raca);
+                    final cubit = this.context.read<PersonagemCubit>();
+                    final mesmaRaca =
+                        racaSelecionada?.id.toLowerCase() ==
+                        raca.id.toLowerCase();
+                    cubit.selecionarRaca(raca);
                     onItemSelecionado();
-                    if (raca.ehFlexivel) {
-                      _mostrarSeletorDeAtributos(context, raca);
+                    if (raca.ehFlexivel &&
+                        (!mesmaRaca ||
+                            cubit.state.atributosVariaveisRaca.length < 3)) {
+                      _mostrarSeletorDeAtributos(this.context, raca);
                     }
                   }
 
@@ -224,7 +231,10 @@ class _PaginaSelecaoRacaState extends State<PaginaSelecaoRaca> {
           child: racaSelecionada == null
               ? const Center(child: Text("Selecione uma raça na lista."))
               : ListView(
-                  padding: const EdgeInsets.all(16),
+                  padding: appListPaddingWithBottomInset(
+                    context,
+                    const EdgeInsets.all(16),
+                  ),
                   children: [
                             // Ícone da Raça
                             Center(
@@ -269,37 +279,73 @@ class _PaginaSelecaoRacaState extends State<PaginaSelecaoRaca> {
                               ),
                             ),
                             const SizedBox(height: 8),
-                            if (racaSelecionada.modificadores.isNotEmpty)
+                            if (racaSelecionada.modificadores.isNotEmpty ||
+                                racaSelecionada.ehFlexivel)
                               Wrap(
                                 spacing: 8,
-                                children: racaSelecionada.modificadores.entries
-                                    .map((e) {
-                                      return Chip(
+                                runSpacing: 6,
+                                children: [
+                                  ...racaSelecionada.modificadores.entries.map(
+                                    (e) => Chip(
+                                      label: Text(
+                                        "${e.key} ${e.value > 0 ? '+' : ''}${e.value}",
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      backgroundColor: e.value > 0
+                                          ? Colors.green[100]
+                                          : Colors.red[100],
+                                    ),
+                                  ),
+                                  if (racaSelecionada.ehFlexivel) ...[
+                                    ...widget.state.atributosVariaveisRaca.map(
+                                      (sigla) => Chip(
                                         label: Text(
-                                          "${e.key} ${e.value > 0 ? '+' : ''}${e.value}",
+                                          "$sigla +1",
                                           style: const TextStyle(
                                             fontWeight: FontWeight.bold,
                                           ),
                                         ),
-                                        backgroundColor: e.value > 0
-                                            ? Colors.green[100]
-                                            : Colors.red[100],
-                                      );
-                                    })
-                                    .toList(),
-                              )
-                            else if (racaSelecionada.ehFlexivel)
-                              ActionChip(
-                                onPressed: () => _mostrarSeletorDeAtributos(
-                                  context,
-                                  racaSelecionada,
-                                ),
-                                label: const Text(
-                                  "Escolha +1 em 3 atributos",
-                                  style: TextStyle(fontWeight: FontWeight.bold),
-                                ),
-                                backgroundColor: Colors.blue[100],
-                                avatar: const Icon(Icons.touch_app, size: 16),
+                                        backgroundColor: Colors.green[100],
+                                      ),
+                                    ),
+                                    ActionChip(
+                                      key: const Key(
+                                        'btn_escolher_atributos_raca',
+                                      ),
+                                      onPressed: () =>
+                                          _mostrarSeletorDeAtributos(
+                                            this.context,
+                                            racaSelecionada,
+                                          ),
+                                      label: Text(
+                                        widget
+                                                    .state
+                                                    .atributosVariaveisRaca
+                                                    .length ==
+                                                3
+                                            ? "Alterar atributos (+1)"
+                                            : "Escolher +1 em 3 atributos (${widget.state.atributosVariaveisRaca.length}/3)",
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      backgroundColor:
+                                          widget
+                                                  .state
+                                                  .atributosVariaveisRaca
+                                                  .length ==
+                                              3
+                                          ? Colors.blue[50]
+                                          : Colors.blue[100],
+                                      avatar: const Icon(
+                                        Icons.touch_app,
+                                        size: 16,
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
 
                             if (racaSelecionada.id.toLowerCase() ==
@@ -480,7 +526,7 @@ class _PaginaSelecaoRacaState extends State<PaginaSelecaoRaca> {
           children: [
             Row(
               children: [
-                Icon(Icons.auto_awesome, color: Colors.amber.shade900, size: 20),
+                Icon(Icons.tune_rounded, color: Colors.amber.shade900, size: 20),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -662,6 +708,7 @@ class _PaginaSelecaoRacaState extends State<PaginaSelecaoRaca> {
 }
 
 void _mostrarModalDeformidadeLefou(BuildContext parentContext) {
+  final cubit = parentContext.read<PersonagemCubit>();
   showModalBottomSheet(
     context: parentContext,
     isScrollControlled: true,
@@ -670,9 +717,8 @@ void _mostrarModalDeformidadeLefou(BuildContext parentContext) {
     ),
     builder: (context) {
       return BlocBuilder<PersonagemCubit, PersonagemState>(
-        bloc: parentContext.read<PersonagemCubit>(),
+        bloc: cubit,
         builder: (context, state) {
-          final cubit = parentContext.read<PersonagemCubit>();
           final p = state.personagem;
           final periciasEscolhidas = p.periciasDeformidadeLefou;
           final poderTormenta = p.poderTormentaDeformidade;
@@ -841,21 +887,20 @@ void _mostrarModalDeformidadeLefou(BuildContext parentContext) {
   );
 }
 
-// Funções RElacionadas a atributos
+// Funções relacionadas a atributos
 void _mostrarSeletorDeAtributos(BuildContext parentContext, Raca raca) {
+  final cubit = parentContext.read<PersonagemCubit>();
   showModalBottomSheet(
     context: parentContext,
     isScrollControlled: true,
-    isDismissible: false, // O usuário é obrigado a terminar ou cancelar
-    enableDrag: false, // Não deixa fechar arrastando para baixo
+    isDismissible: true,
+    enableDrag: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
     builder: (context) {
-      // Usamos StatefulBuilder ou BlocBuilder para atualizar SÓ o modal
       return BlocBuilder<PersonagemCubit, PersonagemState>(
-        bloc: parentContext
-            .read<PersonagemCubit>(), // Usa o Cubit da tela de trás
+        bloc: cubit,
         builder: (context, state) {
           final selecoes = state.atributosVariaveisRaca;
           final faltam = 3 - selecoes.length;
@@ -879,7 +924,7 @@ void _mostrarSeletorDeAtributos(BuildContext parentContext, Raca raca) {
 
                 Text(
                   faltam > 0
-                      ? "Escolha mais $faltam atributos (+1)"
+                      ? "Escolha mais $faltam ${faltam == 1 ? 'atributo' : 'atributos'} (+1)"
                       : "Seleção Completa!",
                   style: TextStyle(
                     color: faltam > 0 ? Colors.red[700] : Colors.green[700],
@@ -908,9 +953,7 @@ void _mostrarSeletorDeAtributos(BuildContext parentContext, Raca raca) {
                       onSelected: estaBloqueado
                           ? null
                           : (bool selected) {
-                              parentContext
-                                  .read<PersonagemCubit>()
-                                  .toggleAtributoRacial(sigla);
+                              cubit.toggleAtributoRacial(sigla);
                             },
                       selectedColor: Colors.green[200],
                       checkmarkColor: Colors.green[900],
@@ -954,6 +997,7 @@ void _mostrarSeletorDeAtributos(BuildContext parentContext, Raca raca) {
 
 void _mostrarModalEscolhasRaciais(BuildContext parentContext, Raca raca) {
   final id = raca.id.toLowerCase();
+  final cubit = parentContext.read<PersonagemCubit>();
   showModalBottomSheet(
     context: parentContext,
     isScrollControlled: true,
@@ -962,9 +1006,8 @@ void _mostrarModalEscolhasRaciais(BuildContext parentContext, Raca raca) {
     ),
     builder: (context) {
       return BlocBuilder<PersonagemCubit, PersonagemState>(
-        bloc: parentContext.read<PersonagemCubit>(),
+        bloc: cubit,
         builder: (context, state) {
-          final cubit = parentContext.read<PersonagemCubit>();
           final hooks = state.personagem.escolhasHooks;
           final todasPericias = BancoDePericias.todas;
           final todosPoderesGerais = BancoDePoderesGerais.todos;
@@ -1009,10 +1052,18 @@ void _mostrarModalEscolhasRaciais(BuildContext parentContext, Raca raca) {
                           return ChoiceChip(
                             label: Text(p.label, style: const TextStyle(fontSize: 12)),
                             selected: sel,
-                            onSelected: (_) => cubit.atualizarEscolhaHook(
-                              'versatil_pericia_1',
-                              sel ? null : p.key,
-                            ),
+                            onSelected: (_) {
+                              if (!sel && hooks['versatil_pericia_2'] == p.key) {
+                                cubit.atualizarEscolhaHook(
+                                  'versatil_pericia_2',
+                                  null,
+                                );
+                              }
+                              cubit.atualizarEscolhaHook(
+                                'versatil_pericia_1',
+                                sel ? null : p.key,
+                              );
+                            },
                           );
                         }).toList(),
                       ),
@@ -1027,16 +1078,22 @@ void _mostrarModalEscolhasRaciais(BuildContext parentContext, Raca raca) {
                         runSpacing: 6,
                         children: todasPericias.map((p) {
                           final sel = hooks['versatil_pericia_2'] == p.key;
+                          final duplicada = hooks['versatil_pericia_1'] == p.key;
                           return ChoiceChip(
                             label: Text(p.label, style: const TextStyle(fontSize: 12)),
                             selected: sel,
-                            onSelected: (_) {
-                              cubit.atualizarEscolhaHook('versatil_poder', null);
-                              cubit.atualizarEscolhaHook(
-                                'versatil_pericia_2',
-                                sel ? null : p.key,
-                              );
-                            },
+                            onSelected: duplicada
+                                ? null
+                                : (_) {
+                                    cubit.atualizarEscolhaHook(
+                                      'versatil_poder',
+                                      null,
+                                    );
+                                    cubit.atualizarEscolhaHook(
+                                      'versatil_pericia_2',
+                                      sel ? null : p.key,
+                                    );
+                                  },
                           );
                         }).toList(),
                       ),
@@ -1320,10 +1377,30 @@ void _mostrarModalEscolhasRaciais(BuildContext parentContext, Raca raca) {
                         return ListTile(
                           dense: true,
                           selected: sel,
+                          leading: Icon(
+                            sel
+                                ? Icons.check_circle
+                                : Icons.radio_button_unchecked,
+                            size: 20,
+                            color: sel ? Colors.green : Colors.grey,
+                          ),
                           title: Text(m.nome),
-                          trailing: sel
-                              ? const Icon(Icons.check_circle, color: Colors.green)
-                              : null,
+                          subtitle: Text(
+                            m.descricao,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          trailing: IconButton(
+                            icon: const Icon(
+                              Icons.info_outline_rounded,
+                              size: 20,
+                              color: Color(0xFF2563EB),
+                            ),
+                            tooltip: 'Ver detalhes e aprimoramentos',
+                            onPressed: () =>
+                                mostrarModalDetalheMagia(context, m),
+                          ),
                           onTap: () => cubit.atualizarEscolhaHook(
                             'qareen_tatuagem_magia',
                             sel ? null : m.id,
@@ -1370,11 +1447,37 @@ void _mostrarModalEscolhasRaciais(BuildContext parentContext, Raca raca) {
                             (hooks[chave] as List?) ?? const [],
                           );
                           final sel = atuais.contains(m.id);
-                          return CheckboxListTile(
+                          return ListTile(
                             dense: true,
-                            value: sel,
+                            leading: Checkbox(
+                              value: sel,
+                              onChanged: (_) {
+                                if (sel) {
+                                  atuais.remove(m.id);
+                                } else if (atuais.length < 2) {
+                                  atuais.add(m.id);
+                                }
+                                cubit.atualizarEscolhaHook(chave, atuais);
+                              },
+                            ),
                             title: Text(m.nome),
-                            onChanged: (_) {
+                            subtitle: Text(
+                              m.descricao,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                            trailing: IconButton(
+                              icon: const Icon(
+                                Icons.info_outline_rounded,
+                                size: 20,
+                                color: Color(0xFF2563EB),
+                              ),
+                              tooltip: 'Ver detalhes e aprimoramentos',
+                              onPressed: () =>
+                                  mostrarModalDetalheMagia(context, m),
+                            ),
+                            onTap: () {
                               if (sel) {
                                 atuais.remove(m.id);
                               } else if (atuais.length < 2) {

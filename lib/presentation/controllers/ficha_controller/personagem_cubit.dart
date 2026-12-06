@@ -715,20 +715,25 @@ class PersonagemCubit extends Cubit<PersonagemState> {
     final magias = List<String>.from(state.personagem.magiasConhecidas);
     var alterou = false;
 
-    final rubraId = hooks['linhagem_rubra_poder'];
-    if (rubraId is String && rubraId.isNotEmpty) {
-      final pod =
-          BancoDePoderesGerais.getByKey(rubraId) ??
-          BancoDePoderes.getByKey(rubraId);
-      if (pod != null &&
-          !poderes.any((p) => p.key.toLowerCase() == pod.key.toLowerCase())) {
-        poderes.add(pod);
-        alterou = true;
+    final linhagem = state.personagem.classes.isNotEmpty
+        ? state.personagem.classes[0].linhagemEscolhida
+        : null;
+
+    if (linhagem is LinhagemRubra) {
+      final rubraId = hooks['linhagem_rubra_poder'];
+      if (rubraId is String && rubraId.isNotEmpty) {
+        final pod =
+            BancoDePoderesGerais.getByKey(rubraId) ??
+            BancoDePoderes.getByKey(rubraId);
+        if (pod != null &&
+            !poderes.any((p) => p.key.toLowerCase() == pod.key.toLowerCase())) {
+          poderes.add(pod);
+          alterou = true;
+        }
       }
     }
 
-    if (state.personagem.classes.isNotEmpty &&
-        state.personagem.classes[0].linhagemEscolhida is LinhagemFeerica) {
+    if (linhagem is LinhagemFeerica) {
       if (!pericias.contains('ENGANACAO')) {
         pericias.add('ENGANACAO');
         alterou = true;
@@ -874,10 +879,16 @@ class PersonagemCubit extends Cubit<PersonagemState> {
       hooksAtualizados.removeWhere((k, _) => _chavesHooksRaciais.contains(k));
     }
 
+    final atributosEfetivos = !novaRaca.ehFlexivel
+        ? const <String>[]
+        : (atributosVariaveis.isNotEmpty
+              ? atributosVariaveis
+              : (mudouDeRaca ? const <String>[] : state.atributosVariaveisRaca));
+
     final personagemAtualizado = state.personagem.copyWith(
       raca: novaRaca,
       tamanho: novaRaca.tamanhoPadrao,
-      atributosVariaveisRaca: atributosVariaveis,
+      atributosVariaveisRaca: atributosEfetivos,
       escolhasHooks: hooksAtualizados,
       periciasDeformidadeLefou: ehLefou
           ? state.personagem.periciasDeformidadeLefou
@@ -889,7 +900,7 @@ class PersonagemCubit extends Cubit<PersonagemState> {
     emit(
       state.copyWith(
         personagem: personagemAtualizado,
-        atributosVariaveisRaca: atributosVariaveis,
+        atributosVariaveisRaca: atributosEfetivos,
         anularArmadura: ehGolem,
       ),
     );
@@ -1128,11 +1139,22 @@ class PersonagemCubit extends Cubit<PersonagemState> {
     if (state.personagem.classes.isEmpty) return;
 
     final classeAtual = state.personagem.classes[0];
+    final hooksAtualizados = Map<String, dynamic>.from(
+      state.personagem.escolhasHooks,
+    );
+    if (linhagem is! LinhagemRubra) {
+      hooksAtualizados.remove('linhagem_rubra_poder');
+    }
+    if (linhagem is! LinhagemFeerica) {
+      hooksAtualizados.remove('linhagem_feerica_magia');
+    }
+
     // Atualiza a classe com a linhagem escolhida
     final classeAtualizada = classeAtual.copyWith(linhagemEscolhida: linhagem);
 
     final novoPersonagem = state.personagem.copyWith(
       classe_do_personagem: [classeAtualizada],
+      escolhasHooks: hooksAtualizados,
     );
     emit(state.copyWith(personagem: novoPersonagem));
   }

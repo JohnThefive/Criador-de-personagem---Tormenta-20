@@ -904,6 +904,10 @@ void main() {
 
         cubit.iniciarCombate(
           [atacante, defensor],
+          posicoesIniciais: {
+            'h1': const Posicao2D(1, 3),
+            'i1': const Posicao2D(3, 3),
+          },
           iniciativas: {'h1': 20, 'i1': 10},
         );
 
@@ -960,6 +964,10 @@ void main() {
 
       cubit.iniciarCombate(
         [atacante, defensor],
+        posicoesIniciais: {
+          'h1': const Posicao2D(1, 3),
+          'i1': const Posicao2D(2, 3),
+        },
         iniciativas: {'h1': 20, 'i1': 10},
       );
 

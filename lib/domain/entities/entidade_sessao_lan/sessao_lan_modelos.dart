@@ -210,6 +210,7 @@ class EventoCombateEstruturadoLan extends Equatable {
   final List<String> alvosIds;
   final String resumo;
   final Map<String, dynamic> dados;
+  final String visibilidade; // 'publico' | 'somenteMestre'
 
   const EventoCombateEstruturadoLan({
     required this.seq,
@@ -220,6 +221,7 @@ class EventoCombateEstruturadoLan extends Equatable {
     this.alvosIds = const [],
     required this.resumo,
     this.dados = const {},
+    this.visibilidade = 'publico',
   });
 
   Map<String, dynamic> toJson() => {
@@ -231,6 +233,7 @@ class EventoCombateEstruturadoLan extends Equatable {
     if (alvosIds.isNotEmpty) 'alvosIds': alvosIds,
     'resumo': resumo,
     if (dados.isNotEmpty) 'dados': dados,
+    if (visibilidade != 'publico') 'visibilidade': visibilidade,
   };
 
   factory EventoCombateEstruturadoLan.fromJson(Map<String, dynamic> json) {
@@ -247,6 +250,7 @@ class EventoCombateEstruturadoLan extends Equatable {
       dados: json['dados'] is Map
           ? Map<String, dynamic>.from(json['dados'] as Map)
           : const {},
+      visibilidade: (json['visibilidade'] ?? 'publico').toString(),
     );
   }
 
@@ -260,6 +264,7 @@ class EventoCombateEstruturadoLan extends Equatable {
     alvosIds,
     resumo,
     dados,
+    visibilidade,
   ];
 }
 
@@ -1106,6 +1111,55 @@ class SnapshotMesa extends Equatable {
       }
     }
 
+    final nomesInimigos = mapa.tokens
+        .where((t) => !t.ehHeroi)
+        .map((t) => t.nome)
+        .toList(growable: false);
+    final logsSanitizados = mapaProjetado.logCombateRecente
+        .map((l) => _sanitizarLinhaLog(l, nomesInimigos))
+        .toList(growable: false);
+
+    final idsInimigos = mapa.tokens
+        .where((t) => !t.ehHeroi)
+        .map((t) => t.id)
+        .toSet();
+    final eventosSanitizados = eventosEstruturados
+        .where((ev) => ev.visibilidade != 'somenteMestre')
+        .map((ev) {
+          final envolveInimigo = ev.alvosIds.any(idsInimigos.contains);
+          final resumoLimpo = _sanitizarLinhaLog(ev.resumo, nomesInimigos);
+          if (!envolveInimigo || ev.dados.isEmpty) {
+            return EventoCombateEstruturadoLan(
+              seq: ev.seq,
+              commandId: ev.commandId,
+              tipo: ev.tipo,
+              atorId: ev.atorId,
+              atorNome: ev.atorNome,
+              alvosIds: ev.alvosIds,
+              resumo: resumoLimpo,
+              dados: ev.dados,
+              visibilidade: ev.visibilidade,
+            );
+          }
+          final dadosLimpos = Map<String, dynamic>.from(ev.dados)
+            ..remove('pvAtual')
+            ..remove('pvMax')
+            ..remove('defesa')
+            ..remove('defesaAlvo');
+          return EventoCombateEstruturadoLan(
+            seq: ev.seq,
+            commandId: ev.commandId,
+            tipo: ev.tipo,
+            atorId: ev.atorId,
+            atorNome: ev.atorNome,
+            alvosIds: ev.alvosIds,
+            resumo: resumoLimpo,
+            dados: dadosLimpos,
+            visibilidade: ev.visibilidade,
+          );
+        })
+        .toList(growable: false);
+
     return SnapshotMesa(
       mapaId: mapaProjetado.id,
       nomeMapa: mapaProjetado.nome,
@@ -1117,8 +1171,8 @@ class SnapshotMesa extends Equatable {
       aguardandoIniciativaJogadores: mapaProjetado.aguardandoIniciativaJogadores,
       acoesPadraoRestantes: mapaProjetado.acoesPadraoRestantes,
       acoesMovimentoRestantes: mapaProjetado.acoesMovimentoRestantes,
-      logCombateRecente: List.unmodifiable(mapaProjetado.logCombateRecente),
-      eventosEstruturadosRecentes: List.unmodifiable(eventosEstruturados),
+      logCombateRecente: List.unmodifiable(logsSanitizados),
+      eventosEstruturadosRecentes: List.unmodifiable(eventosSanitizados),
       presetFundo: mapaProjetado.presetFundo,
       gridVisivel: mapaProjetado.gridVisivel,
       opacidadeGrid: mapaProjetado.opacidadeGrid,
@@ -1130,6 +1184,25 @@ class SnapshotMesa extends Equatable {
       areasEfeitoVisiveis: List.unmodifiable(areasSeguras),
       ultimoRelatorioCombate: ultimoRelatorioCombate,
     );
+  }
+
+  static final _regexPvExplicito = RegExp(
+    r'\(\s*PV[:\s]*-?\d+\s*/\s*\d+\s*\)|\bPV[:\s]*-?\d+\s*/\s*\d+',
+    caseSensitive: false,
+  );
+  static final _regexDefesaAlvo = RegExp(
+    r'\s*vs\s+DEF\s+\d+',
+    caseSensitive: false,
+  );
+
+  static String _sanitizarLinhaLog(String linha, List<String> nomesInimigos) {
+    final mencionaInimigo = nomesInimigos.any(
+      (n) => n.isNotEmpty && linha.contains(n),
+    );
+    if (!mencionaInimigo) return linha;
+    return linha
+        .replaceAll(_regexPvExplicito, '(PV oculto)')
+        .replaceAll(_regexDefesaAlvo, '');
   }
 
   Map<String, dynamic> toJson() => {

@@ -12,6 +12,7 @@ import '../../../../domain/entities/mestre/modelos_mestre.dart';
 import '../../../../domain/services/combate_services/calculadora_tatica_t20.dart';
 import '../../../../domain/services/combate_services/dice_roll_service.dart';
 import '../../../../domain/services/combate_services/movimento_engine.dart';
+import '../../../../domain/services/combate_services/seletor_alvo_magia_service.dart';
 import '../../../../domain/services/data_services/call_magias.dart';
 import '../../../../domain/services/ficha_services/calculo_ficha_service.dart';
 import '../../../../domain/services/habilidades_services/geometria_grid.dart';
@@ -416,28 +417,62 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
     );
   }
 
+  double? _distanciaAlvoMagiaLan(
+    SnapshotMesa snap,
+    String meuCharId,
+    List<TokenNoMapa> alvosAfetados,
+  ) {
+    final meuToken = snap.tokensVisiveis
+        .where((t) => t.id == meuCharId)
+        .firstOrNull;
+    if (meuToken == null) return null;
+    if (_magiaSelecionada?.alcance.tipo.toLowerCase().contains('pessoal') ==
+        true) {
+      return 0.0;
+    }
+    if (_pontoAlvoArea != null) {
+      return meuToken.posicao.distanciaMetrosAreas(
+        _pontoAlvoArea!,
+        tamanhoEsta: meuToken.tamanhoQuadrados,
+        tamanhoOutra: 1,
+      );
+    }
+    if (alvosAfetados.isNotEmpty) {
+      final alvo = alvosAfetados.first;
+      return meuToken.posicao.distanciaMetrosAreas(
+        alvo.posicao,
+        tamanhoEsta: meuToken.tamanhoQuadrados,
+        tamanhoOutra: alvo.tamanhoQuadrados,
+      );
+    }
+    return null;
+  }
+
   Future<void> _rolarELancarMagiaNaLan(
     SnapshotMesa snap,
     String meuCharId,
     List<TokenNoMapa> alvosAfetados,
   ) async {
+    final magia = _magiaSelecionada;
+    final alcanceMax = magia != null
+        ? SeletorAlvoMagiaService.alcanceMetros(magia.alcance.tipo)
+        : double.infinity;
+    final distMagia = _distanciaAlvoMagiaLan(snap, meuCharId, alvosAfetados);
+    if (distMagia != null &&
+        alcanceMax.isFinite &&
+        distMagia > alcanceMax + 0.001) {
+      return;
+    }
+
     final fichaCubit = context.read<FichaCubit>();
     final sessaoCubit = context.read<SessaoJogadorCubit>();
-    final nomeMagia = _magiaSelecionada?.nome ?? 'Magia em Área';
+    final nomeMagia = magia?.nome ?? 'Magia em Área';
     final ok = await fichaCubit.tentarAtivarComPM(
       _pmEscolhido,
       nomeAcao: nomeMagia,
     );
     if (!mounted) return;
     if (!ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            fichaCubit.state.mensagemErro ?? 'PM insuficiente na ficha!',
-          ),
-          backgroundColor: const Color(0xFFB91C1C),
-        ),
-      );
       return;
     }
 
@@ -447,11 +482,9 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
         ? '${tipo.name.toUpperCase()} ${_tamanhoAreaMetros.toStringAsFixed(1)}m'
         : 'Alvo Único';
     final ehAcaoMovimento =
-        _magiaSelecionada?.execucao.tipo.toLowerCase().contains('movimento') ??
-        false;
-    final temResistencia = _magiaSelecionada?.resistencia != null;
-    final aplicarAuto =
-        _ehCuraMagia || (_magiaSelecionada != null && !temResistencia);
+        magia?.execucao.tipo.toLowerCase().contains('movimento') ?? false;
+    final temResistencia = magia?.resistencia != null;
+    final aplicarAuto = _ehCuraMagia || (magia != null && !temResistencia);
 
     await sessaoCubit.enviarLancamentoMagiaLan(
       magiaNome: nomeMagia,
@@ -463,6 +496,9 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
       rotuloArea: rotuloArea,
       ehAcaoMovimento: ehAcaoMovimento,
       aplicarAutomatico: aplicarAuto,
+      alcanceMetros: alcanceMax.isFinite ? alcanceMax : null,
+      pontoAlvoX: _pontoAlvoArea?.x,
+      pontoAlvoY: _pontoAlvoArea?.y,
     );
     await sessaoCubit.sincronizarPersonagemAtual(fichaCubit.state);
   }
@@ -1574,6 +1610,18 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                 separatorBuilder: (_, _) => const SizedBox(height: 6),
                 itemBuilder: (ctx, i) {
                   final arma = personagem.armas[i];
+                  final distAlvoMetros =
+                      (meuToken != null && alvoSelecionado != null)
+                      ? meuToken.posicao.distanciaMetrosAreas(
+                          alvoSelecionado.posicao,
+                          tamanhoEsta: meuToken.tamanhoQuadrados,
+                          tamanhoOutra: alvoSelecionado.tamanhoQuadrados,
+                        )
+                      : null;
+                  final foraDeAlcanceArma =
+                      distAlvoMetros != null &&
+                      distAlvoMetros > arma.alcanceMetros + 0.001;
+                  final podeAtacarComArma = podeAtacar && !foraDeAlcanceArma;
                   final prev = CalculoFichaService.prepararPreviewAtaqueArma(
                     personagem,
                     arma,
@@ -1634,7 +1682,21 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                                 ),
                                 overflow: TextOverflow.ellipsis,
                               ),
-                              if (avaliacao != null && alvoSelecionado != null)
+                              if (foraDeAlcanceArma)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Text(
+                                    '⚠️ Fora de alcance (${distAlvoMetros.toStringAsFixed(1)}m > ${arma.alcanceMetros.toStringAsFixed(1)}m)',
+                                    key: Key('aviso_vtt_fora_alcance_${arma.key}_$i'),
+                                    style: const TextStyle(
+                                      color: Colors.redAccent,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                )
+                              else if (avaliacao != null && alvoSelecionado != null)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 2),
                                   child: Text(
@@ -1679,9 +1741,10 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                               fontWeight: FontWeight.bold,
                             ),
                           ),
-                          onPressed: !podeAtacar
+                          onPressed: !podeAtacarComArma
                               ? null
                               : () async {
+                                  if (foraDeAlcanceArma) return;
                                   final hooks = context.read<FichaCubit>().iniciarRolagemComArma(arma);
                                   final atq = _roller.rolarD20(
                                     modificador: prev.bonusAtaqueFinal + hooks.ataque,
@@ -1706,9 +1769,12 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                                             ? prev.formulaDanoCompleta
                                             : '${prev.formulaDanoCompleta} ${hooks.dano >= 0 ? "+" : ""}${hooks.dano}',
                                         valorDano: dano.total,
+                                        valorDanoNormal: dano.totalSemCritico,
                                         alvosIds: [alvoSelecionado.id],
                                         ehCorpoACorpo: arma.ehCorpoACorpo,
                                         tipoDano: arma.tipoDano.name,
+                                        alcanceArma: arma.alcance,
+                                        alcanceMetros: arma.alcanceMetros,
                                       );
                                 },
                         ),
@@ -2304,7 +2370,20 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                             ? (snap.acoesMovimentoRestantes > 0 ||
                                   snap.acoesPadraoRestantes > 0)
                             : snap.acoesPadraoRestantes > 0));
-                final podeLancar = pmAtual >= _pmEscolhido && temAcao;
+                final alcanceMagiaMax = magia != null
+                    ? SeletorAlvoMagiaService.alcanceMetros(magia.alcance.tipo)
+                    : double.infinity;
+                final distMagia = _distanciaAlvoMagiaLan(
+                  snap,
+                  meuCharId,
+                  alvosAfetados,
+                );
+                final foraDeAlcanceMagia =
+                    distMagia != null &&
+                    alcanceMagiaMax.isFinite &&
+                    distMagia > alcanceMagiaMax + 0.001;
+                final podeLancar =
+                    pmAtual >= _pmEscolhido && temAcao && !foraDeAlcanceMagia;
 
                 return Row(
                   children: [
@@ -2314,11 +2393,15 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                             ? '⏳ Aguarde seu turno para lançar.'
                             : !temAcao
                             ? '⏳ Sem ação disponível neste turno.'
+                            : foraDeAlcanceMagia
+                            ? '⚠️ Fora do alcance (${distMagia.toStringAsFixed(1)}m > ${alcanceMagiaMax.toStringAsFixed(1)}m).'
                             : alvosAfetados.isEmpty
                             ? 'Toque no mapa para mirar a área (0 alvos atingidos)'
                             : '🎯 Atingidos (${alvosAfetados.length}): ${alvosAfetados.map((t) => t.nome).join(", ")}',
                         style: TextStyle(
-                          color: !temAcao
+                          color: foraDeAlcanceMagia
+                              ? Colors.redAccent
+                              : !temAcao
                               ? Colors.orangeAccent
                               : Colors.amberAccent,
                           fontSize: 11,

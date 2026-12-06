@@ -176,11 +176,12 @@ void main() {
       final inimigoAposDano = cubit.state.filaIniciativa.firstWhere((c) => c.id == 'inimigo_1');
       expect(inimigoAposDano.pvAtual, equals(12));
 
-      // Aplica cura
+      // Aplica cura (ajuste manual sem consumir outra ação padrão no mesmo turno)
       cubit.aplicarDanoManual(
         alvo: inimigo,
         dano: 5,
         descricaoAcao: 'Teste de Cura Manual',
+        consomeAcaoPadrao: false,
         ehCura: true,
       );
 
@@ -265,7 +266,13 @@ void main() {
         time: TimeCombatente.inimigo,
       );
 
-      cubit.iniciarCombate([heroi, inimigo]);
+      cubit.iniciarCombate(
+        [heroi, inimigo],
+        posicoesIniciais: {
+          heroi.id: const Posicao2D(1, 3),
+          inimigo.id: const Posicao2D(2, 3),
+        },
+      );
       final stats = ArenaStatsCollector();
 
       await tester.pumpWidget(

@@ -157,7 +157,7 @@ Future<void> exibirRelatorioCombateLan(
                             label: 'PM Gasto',
                             valor: '${meuResumo.pmGasto} PM',
                             subtitulo: '${meuResumo.magiasLancadas} magias',
-                            icone: Icons.auto_awesome,
+                            icone: Icons.bolt_rounded,
                             cor: Colors.purpleAccent,
                           ),
                         ),
@@ -205,7 +205,7 @@ Future<void> exibirRelatorioCombateLan(
                           ),
                         if (relatorio.maiorGastoPm != null)
                           _destaqueChip(
-                            '✨ Mais PM Gasto',
+                            '⚡ Mais PM Gasto',
                             '${relatorio.maiorGastoPm!.nomePersonagem} (${relatorio.maiorGastoPm!.pmGasto} PM)',
                             Colors.purpleAccent,
                           ),

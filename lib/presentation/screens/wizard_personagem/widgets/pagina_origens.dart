@@ -836,14 +836,6 @@ class _PaginaSelecaoOrigemState extends State<PaginaSelecaoOrigem> {
 
     void aoClicar() {
       if (bloqueado) {
-        final motivo = validacao.jaPossui
-            ? 'Você já possui este poder.'
-            : 'Pré-requisitos não cumpridos: ${validacao.pendencias.map((r) => r.descricao).join(", ")}';
-        ScaffoldMessenger.of(context)
-          ..clearSnackBars()
-          ..showSnackBar(
-          SnackBar(content: Text(motivo), duration: const Duration(seconds: 2)),
-        );
         return;
       }
       cubit.togglePoderOrigem(poder);

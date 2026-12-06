@@ -149,11 +149,15 @@ class FichaCubit extends Cubit<FichaState> {
             c.classeDefinicao.idClasse.toLowerCase() ==
             classeEscolhida.idClasse.toLowerCase(),
       );
-      final atualizado = MotorMulticlasseService.adquirirNivelEmClasse(
-        personagem: state.personagem,
-        classeEscolhida: classeEscolhida,
-        caminhoInicial: caminho,
-        linhagemInicial: linhagem,
+      final antes = state.personagem;
+      final atualizado = _anexarSnapshotNivelAnterior(
+        antes,
+        MotorMulticlasseService.adquirirNivelEmClasse(
+          personagem: antes,
+          classeEscolhida: classeEscolhida,
+          caminhoInicial: caminho,
+          linhagemInicial: linhagem,
+        ),
       );
       final nvIndividual = atualizado.nivelNaClasse(classeEscolhida.idClasse);
       final msg = tinhaClasse
@@ -222,9 +226,13 @@ class FichaCubit extends Cubit<FichaState> {
     Personagem atualizado = state.personagem;
     if (delta > 0) {
       for (int i = 0; i < delta; i++) {
-        atualizado = MotorMulticlasseService.adquirirNivelEmClasse(
-          personagem: atualizado,
-          classeEscolhida: cl.classeDefinicao,
+        final antesPasso = atualizado;
+        atualizado = _anexarSnapshotNivelAnterior(
+          antesPasso,
+          MotorMulticlasseService.adquirirNivelEmClasse(
+            personagem: antesPasso,
+            classeEscolhida: cl.classeDefinicao,
+          ),
         );
       }
     } else {
@@ -240,7 +248,85 @@ class FichaCubit extends Cubit<FichaState> {
     return true;
   }
 
-  /// Adiciona uma nova classe (Multiclasse) no Nível 1 ou sobe +1 nível caso já possua a classe.
+  Personagem _anexarSnapshotNivelAnterior(
+    Personagem antes,
+    Personagem depois,
+  ) {
+    final hooksSemSnap = Map<String, dynamic>.from(antes.escolhasHooks)
+      ..remove('snapshots_por_nivel');
+    final mapaSnap = PersonagemStorageService.personagemToMap(
+      antes.copyWith(escolhasHooks: hooksSemSnap),
+    );
+    final hooksDepois = Map<String, dynamic>.from(depois.escolhasHooks);
+    final snaps = hooksDepois['snapshots_por_nivel'] is Map
+        ? Map<String, dynamic>.from(hooksDepois['snapshots_por_nivel'] as Map)
+        : <String, dynamic>{};
+    snaps['${antes.nivelPersonagem}'] = mapaSnap;
+    hooksDepois['snapshots_por_nivel'] = snaps;
+    return depois.copyWith(escolhasHooks: hooksDepois);
+  }
+
+  /// Retrocede 1 nível do personagem, restaurando PV, PM, poderes, magias e ajustes
+  /// feitos no nível anterior (via snapshot salvo ao subir de nível ou fallback estrutural).
+  Future<bool> retrocederUltimoNivel() async {
+    final atual = state.personagem;
+    final nivelAtual = atual.nivelPersonagem;
+    if (nivelAtual <= 1 || atual.classes.isEmpty) return false;
+
+    final nivelAlvo = nivelAtual - 1;
+    final rawSnaps = atual.escolhasHooks['snapshots_por_nivel'];
+    if (rawSnaps is Map && rawSnaps['$nivelAlvo'] is Map) {
+      final snapMap = Map<String, dynamic>.from(rawSnaps['$nivelAlvo'] as Map);
+      final restaurado = PersonagemStorageService.mapToPersonagem(snapMap);
+      final snapsRestantes = Map<String, dynamic>.from(rawSnaps)
+        ..removeWhere((k, _) => (int.tryParse(k.toString()) ?? 0) >= nivelAlvo);
+      final hooksRestaurados = Map<String, dynamic>.from(
+        restaurado.escolhasHooks,
+      );
+      if (snapsRestantes.isEmpty) {
+        hooksRestaurados.remove('snapshots_por_nivel');
+      } else {
+        hooksRestaurados['snapshots_por_nivel'] = snapsRestantes;
+      }
+      if (atual.escolhasHooks['aviso_inicial_ficha_visto'] == true) {
+        hooksRestaurados['aviso_inicial_ficha_visto'] = true;
+      }
+      await atualizarPersonagem(
+        restaurado.copyWith(
+          escolhasHooks: hooksRestaurados,
+          // Preserva carteira e inventário físicos atuais caso tenha comprado itens na sessão
+          tibares: atual.tibares,
+          tibaresCobre: atual.tibaresCobre,
+          tibaresOuro: atual.tibaresOuro,
+        ),
+      );
+      return true;
+    }
+
+    // Fallback para fichas antigas sem snapshot prévio: remove último nível da classe mais recente
+    final historico = MotorMulticlasseService.normalizarHistoricoClasses(atual);
+    final ultimaClasseId = historico.isNotEmpty
+        ? historico.last.toLowerCase()
+        : atual.classes.last.classeDefinicao.idClasse.toLowerCase();
+    var idx = atual.classes.lastIndexWhere(
+      (c) => c.classeDefinicao.idClasse.toLowerCase() == ultimaClasseId,
+    );
+    if (idx < 0) idx = atual.classes.length - 1;
+
+    var reduzido = MotorMulticlasseService.removerNivelDeClasse(
+      personagem: atual,
+      indiceClasse: idx,
+    );
+    final novasNotas = Map<int, String>.from(reduzido.notasProgressaoPorNivel)
+      ..remove(nivelAtual);
+    reduzido = reduzido.copyWith(notasProgressaoPorNivel: novasNotas);
+    reduzido = reduzido.copyWith(
+      pvAtual: reduzido.pvAtual.clamp(0, reduzido.pvTotal),
+      pmAtual: reduzido.pmAtual.clamp(0, reduzido.pmTotal),
+    );
+    await atualizarPersonagem(reduzido);
+    return true;
+  }
   Future<bool> adicionarMulticlasse(
     Classe novaClasseDefinicao, {
     CaminhoDeClasse? caminho,
@@ -583,21 +669,50 @@ class FichaCubit extends Cubit<FichaState> {
   }
 
   /// Define o valor exato do campo "Outros" (bônus diversos) de uma perícia
-  Future<void> definirOutrosBonusPericia(String periciaKey, int valor) async {
+  Future<void> definirOutrosBonusPericia(
+    String periciaKey,
+    int valor, {
+    String? motivo,
+  }) async {
     final mapa = Map<String, int>.from(state.personagem.outrosBonusPericias);
+    final upper = periciaKey.trim().toUpperCase();
     final chaveExistente = mapa.keys.firstWhere(
-      (k) => k.toUpperCase() == periciaKey.toUpperCase(),
+      (k) => k.toUpperCase() == upper,
       orElse: () => periciaKey,
     );
 
+    final hooks = Map<String, dynamic>.from(state.personagem.escolhasHooks);
+    final motivos = hooks['motivos_outros_pericias'] is Map
+        ? Map<String, dynamic>.from(hooks['motivos_outros_pericias'] as Map)
+        : <String, dynamic>{};
+
     if (valor == 0) {
       mapa.remove(chaveExistente);
+      motivos.remove(upper);
+      motivos.remove(periciaKey);
     } else {
-      mapa[chaveExistente] = valor.clamp(-50, 99);
+      mapa[chaveExistente] = valor.clamp(-20, 30);
+      if (motivo != null) {
+        final m = motivo.trim();
+        if (m.isEmpty) {
+          motivos.remove(upper);
+        } else {
+          motivos[upper] = m;
+        }
+      }
+    }
+
+    if (motivos.isEmpty) {
+      hooks.remove('motivos_outros_pericias');
+    } else {
+      hooks['motivos_outros_pericias'] = motivos;
     }
 
     await atualizarPersonagem(
-      state.personagem.copyWith(outrosBonusPericias: mapa),
+      state.personagem.copyWith(
+        outrosBonusPericias: mapa,
+        escolhasHooks: hooks,
+      ),
     );
   }
 
@@ -697,9 +812,22 @@ class FichaCubit extends Cubit<FichaState> {
   }
 
   /// Define o bônus manual ("Outros") de PV Máximo
-  Future<void> definirOutrosBonusPV(int valor) async {
+  Future<void> definirOutrosBonusPV(int valor, {String? motivo}) async {
+    final clamped = valor.clamp(-200, 999);
+    final hooks = Map<String, dynamic>.from(state.personagem.escolhasHooks);
+    if (clamped == 0) {
+      hooks.remove('motivo_outros_pv');
+    } else if (motivo != null) {
+      final limpo = motivo.trim();
+      if (limpo.isEmpty) {
+        hooks.remove('motivo_outros_pv');
+      } else {
+        hooks['motivo_outros_pv'] = limpo;
+      }
+    }
     final atualizado = state.personagem.copyWith(
-      outrosBonusPV: valor.clamp(-200, 999),
+      outrosBonusPV: clamped,
+      escolhasHooks: hooks,
     );
     await atualizarPersonagem(
       atualizado.copyWith(
@@ -709,9 +837,22 @@ class FichaCubit extends Cubit<FichaState> {
   }
 
   /// Define o bônus manual ("Outros") de PM Máximo
-  Future<void> definirOutrosBonusPM(int valor) async {
+  Future<void> definirOutrosBonusPM(int valor, {String? motivo}) async {
+    final clamped = valor.clamp(-200, 999);
+    final hooks = Map<String, dynamic>.from(state.personagem.escolhasHooks);
+    if (clamped == 0) {
+      hooks.remove('motivo_outros_pm');
+    } else if (motivo != null) {
+      final limpo = motivo.trim();
+      if (limpo.isEmpty) {
+        hooks.remove('motivo_outros_pm');
+      } else {
+        hooks['motivo_outros_pm'] = limpo;
+      }
+    }
     final atualizado = state.personagem.copyWith(
-      outrosBonusPM: valor.clamp(-200, 999),
+      outrosBonusPM: clamped,
+      escolhasHooks: hooks,
     );
     await atualizarPersonagem(
       atualizado.copyWith(
@@ -770,6 +911,46 @@ class FichaCubit extends Cubit<FichaState> {
     await atualizarPersonagem(state.personagem.copyWith(rdsDiversas: lista));
   }
 
+  Future<void> adicionarRdEspecifica({
+    required String tipo,
+    required int valor,
+    String origem = '',
+  }) async {
+    final t = tipo.trim();
+    final v = valor.clamp(1, 50);
+    if (t.isEmpty) return;
+    final hooks = Map<String, dynamic>.from(state.personagem.escolhasHooks);
+    final atuais = hooks['rds_especificas'] is List
+        ? List<dynamic>.from(hooks['rds_especificas'] as List)
+        : <dynamic>[];
+    atuais.add({'tipo': t, 'valor': v, 'origem': origem.trim()});
+    hooks['rds_especificas'] = atuais;
+    await atualizarPersonagem(state.personagem.copyWith(escolhasHooks: hooks));
+  }
+
+  Future<void> removerRdEspecifica(int index) async {
+    final hooks = Map<String, dynamic>.from(state.personagem.escolhasHooks);
+    if (hooks['rds_especificas'] is! List) return;
+    final atuais = List<dynamic>.from(hooks['rds_especificas'] as List);
+    if (index < 0 || index >= atuais.length) return;
+    atuais.removeAt(index);
+    if (atuais.isEmpty) {
+      hooks.remove('rds_especificas');
+    } else {
+      hooks['rds_especificas'] = atuais;
+    }
+    await atualizarPersonagem(state.personagem.copyWith(escolhasHooks: hooks));
+  }
+
+  Future<void> marcarAvisoInicialFichaVisto() async {
+    if (state.personagem.escolhasHooks['aviso_inicial_ficha_visto'] == true) {
+      return;
+    }
+    final hooks = Map<String, dynamic>.from(state.personagem.escolhasHooks)
+      ..['aviso_inicial_ficha_visto'] = true;
+    await atualizarPersonagem(state.personagem.copyWith(escolhasHooks: hooks));
+  }
+
   Future<void> adicionarProficienciaExtra(String descricao) async {
     final texto = descricao.trim();
     if (texto.isEmpty) return;
@@ -792,8 +973,45 @@ class FichaCubit extends Cubit<FichaState> {
 
   Future<void> definirOutrosBonusCDMagia(int valor) async {
     await atualizarPersonagem(
-      state.personagem.copyWith(outrosBonusCDMagia: valor.clamp(-50, 99)),
+      state.personagem.copyWith(outrosBonusCDMagia: valor.clamp(-20, 30)),
     );
+  }
+
+  Future<void> adicionarCdEspecificaMagia({
+    required String categoria,
+    required String alvo,
+    required int bonus,
+    String origem = '',
+  }) async {
+    final a = alvo.trim();
+    final b = bonus.clamp(-20, 30);
+    if (a.isEmpty || b == 0) return;
+    final hooks = Map<String, dynamic>.from(state.personagem.escolhasHooks);
+    final atuais = hooks['cds_especificas_magia'] is List
+        ? List<dynamic>.from(hooks['cds_especificas_magia'] as List)
+        : <dynamic>[];
+    atuais.add({
+      'categoria': categoria.trim(),
+      'alvo': a,
+      'bonus': b,
+      'origem': origem.trim(),
+    });
+    hooks['cds_especificas_magia'] = atuais;
+    await atualizarPersonagem(state.personagem.copyWith(escolhasHooks: hooks));
+  }
+
+  Future<void> removerCdEspecificaMagia(int index) async {
+    final hooks = Map<String, dynamic>.from(state.personagem.escolhasHooks);
+    if (hooks['cds_especificas_magia'] is! List) return;
+    final atuais = List<dynamic>.from(hooks['cds_especificas_magia'] as List);
+    if (index < 0 || index >= atuais.length) return;
+    atuais.removeAt(index);
+    if (atuais.isEmpty) {
+      hooks.remove('cds_especificas_magia');
+    } else {
+      hooks['cds_especificas_magia'] = atuais;
+    }
+    await atualizarPersonagem(state.personagem.copyWith(escolhasHooks: hooks));
   }
 
   Future<bool> adicionarMagiaConhecida(
@@ -832,9 +1050,136 @@ class FichaCubit extends Cubit<FichaState> {
     final lista = state.personagem.magiasConhecidas
         .where((id) => id != magiaId)
         .toList();
+    final hooks = Map<String, dynamic>.from(state.personagem.escolhasHooks);
+    final memRaw = hooks['mago_magias_memorizadas'];
+    if (memRaw is List) {
+      hooks['mago_magias_memorizadas'] = memRaw
+          .map((e) => e.toString())
+          .where((id) => id != magiaId)
+          .toList();
+    }
     await atualizarPersonagem(
-      state.personagem.copyWith(magiasConhecidas: lista),
+      state.personagem.copyWith(magiasConhecidas: lista, escolhasHooks: hooks),
     );
+  }
+
+  /// Alterna uma magia no conjunto diário de magias memorizadas do Grimório (Arcanista — Mago).
+  Future<bool> alternarMagiaMemorizadaMago(String magiaId) async {
+    final p = state.personagem;
+    if (!p.magiasConhecidas.contains(magiaId)) return false;
+    final atuais = List<String>.from(p.magiasMemorizadasMago);
+    if (atuais.contains(magiaId)) {
+      atuais.remove(magiaId);
+    } else {
+      final limite = p.limiteMagiasMemorizadasMago;
+      if (atuais.length >= limite) {
+        emit(
+          state.copyWith(
+            mensagemErro:
+                'Grimório: você já memorizou o limite diário de $limite magia(s) (metade do grimório).',
+            anularSucesso: true,
+          ),
+        );
+        return false;
+      }
+      atuais.add(magiaId);
+    }
+    final hooks = Map<String, dynamic>.from(p.escolhasHooks)
+      ..['mago_magias_memorizadas'] = atuais;
+    await atualizarPersonagem(p.copyWith(escolhasHooks: hooks));
+    return true;
+  }
+
+  /// Limpa as magias memorizadas do Mago (ex.: após um descanso para preparar o grimório do dia).
+  Future<void> limparMemorizacaoMago() async {
+    final p = state.personagem;
+    final hooks = Map<String, dynamic>.from(p.escolhasHooks)
+      ..remove('mago_magias_memorizadas');
+    await atualizarPersonagem(p.copyWith(escolhasHooks: hooks));
+  }
+
+  /// Compra (ou obtém livremente) um item, arma ou proteção da Loja T20.
+  Future<bool> comprarItemLoja({
+    required String nome,
+    required double precoTibar,
+    required num espacos,
+    Arma? arma,
+    Protecao? protecao,
+    bool descontarTibares = true,
+  }) async {
+    final p = state.personagem;
+    int tc = p.tibaresCobre;
+    int tp = p.tibares;
+    int to = p.tibaresOuro;
+
+    if (descontarTibares && precoTibar > 0) {
+      final custoEmCobre = (precoTibar * 10).round();
+      final totalEmCobre = tc + (tp * 10) + (to * 100);
+      if (totalEmCobre < custoEmCobre) {
+        emit(
+          state.copyWith(
+            mensagemErro:
+                'Tibares insuficientes para comprar "$nome" (custa T\$ ${precoTibar % 1 == 0 ? precoTibar.toInt() : precoTibar.toStringAsFixed(1)}).',
+            anularSucesso: true,
+          ),
+        );
+        return false;
+      }
+      // Preserva a divisão atual de moedas quando T$ (prata) cobre o preço inteiro
+      if (custoEmCobre % 10 == 0 && tp >= custoEmCobre ~/ 10) {
+        tp -= custoEmCobre ~/ 10;
+      } else {
+        final restante = totalEmCobre - custoEmCobre;
+        to = restante ~/ 100;
+        tp = (restante % 100) ~/ 10;
+        tc = restante % 10;
+      }
+    }
+
+    var atualizado = p.copyWith(
+      tibaresCobre: tc,
+      tibares: tp,
+      tibaresOuro: to,
+    );
+
+    if (arma != null) {
+      atualizado = atualizado.copyWith(armas: [...atualizado.armas, arma]);
+    } else if (protecao != null) {
+      final ehEscudo =
+          protecao.tipo == TipoProtecao.escudoLeve ||
+          protecao.tipo == TipoProtecao.escudoPesado;
+      if (ehEscudo && atualizado.escudoEquipado == null) {
+        atualizado = atualizado.copyWith(escudoEquipado: protecao);
+      } else if (!ehEscudo &&
+          !atualizado.ehGolem &&
+          atualizado.armaduraEquipada == null) {
+        atualizado = atualizado.copyWith(armaduraEquipada: protecao);
+      } else {
+        final espStr = espacos % 1 == 0 ? '${espacos.toInt()}' : '$espacos';
+        atualizado = atualizado.copyWith(
+          itensInventario: [
+            ...atualizado.itensInventario,
+            '${protecao.nome} ($espStr esp)',
+          ],
+        );
+      }
+    } else {
+      final espStr = espacos % 1 == 0 ? '${espacos.toInt()}' : '$espacos';
+      atualizado = atualizado.copyWith(
+        itensInventario: [
+          ...atualizado.itensInventario,
+          '$nome ($espStr esp)',
+        ],
+      );
+    }
+
+    await atualizarPersonagem(
+      atualizado,
+      mensagemSucesso: descontarTibares && precoTibar > 0
+          ? '$nome comprado!'
+          : '$nome adicionado ao inventário!',
+    );
+    return true;
   }
 
   // --- INVENTÁRIO, SLOTS DE ITENS VESTIDOS E TIBARES ---

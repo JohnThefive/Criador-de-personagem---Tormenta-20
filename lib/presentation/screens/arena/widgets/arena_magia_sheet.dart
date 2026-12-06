@@ -7,6 +7,8 @@ import '../../../../domain/entities/habilidades/modelos_habilidade_duracao.dart'
 import '../../../../domain/entities/magia/magia.dart';
 import '../../../../domain/services/combate_services/arena_stats_collector.dart';
 import '../../../../domain/services/combate_services/dice_roll_service.dart';
+import '../../../../domain/services/combate_services/resolver_magia_service.dart';
+import '../../../../domain/services/combate_services/seletor_alvo_magia_service.dart';
 import '../../../../domain/services/data_services/call_magias.dart';
 import '../../../controllers/combate_controller/combate_cubit.dart';
 import '../../../widgets/app_safe_scaffold.dart';
@@ -37,6 +39,7 @@ class ArenaMagiaSheet extends StatefulWidget {
   final CombateCubit cubit;
   final ArenaStatsCollector? stats;
   final DiceRollService? diceRollService;
+  final List<Magia>? magiasConhecidasOverride;
 
   const ArenaMagiaSheet({
     super.key,
@@ -45,6 +48,7 @@ class ArenaMagiaSheet extends StatefulWidget {
     required this.cubit,
     this.stats,
     this.diceRollService,
+    this.magiasConhecidasOverride,
   });
 
   static Future<void> exibir(
@@ -103,6 +107,27 @@ class _ArenaMagiaSheetState extends State<ArenaMagiaSheet> {
   int _bonusAtqEfeito = 0;
   int _bonusDanoEfeito = 0;
   int _duracaoRodadas = 10;
+
+  // Seleção declarativa de aprimoramentos
+  Map<String, int> _aprimoramentosSelecionados = {};
+
+  ResultadoResolucaoMagia? get _resolucaoAtual {
+    final magia = _magiaSelecionada;
+    if (magia == null) return null;
+    final nivelHeroi = widget.heroi is CombatenteJogador
+        ? (widget.heroi as CombatenteJogador).ficha.nivelPersonagem
+        : 20;
+    return ResolverMagiaService.resolver(
+      magia: magia,
+      aprimoramentosSelecionados: _aprimoramentosSelecionados,
+      conjurador: ContextoConjurador(
+        conjuradorId: widget.heroi.id,
+        conjuradorNome: widget.heroi.nome,
+        pmAtual: widget.heroi.pmAtual,
+        nivelPersonagem: nivelHeroi,
+      ),
+    );
+  }
 
   String get _expressaoDadosFormatada {
     final base = '${_qtdDados}d$_tipoDado';
@@ -263,6 +288,7 @@ class _ArenaMagiaSheetState extends State<ArenaMagiaSheet> {
 
     setState(() {
       _magiaSelecionada = magia;
+      _aprimoramentosSelecionados = {};
       _pmEscolhido = max(1, custoBase);
       _qtdDados = qtdSugerida;
       _tipoDado = ArenaMagiaSheet.tiposDadosSuportados.contains(faceSugerida)
@@ -294,17 +320,82 @@ class _ArenaMagiaSheetState extends State<ArenaMagiaSheet> {
     });
   }
 
-  void _ativarEfeitoBuff(int custoPm) {
+  void _alterarAprimoramento(AprimoramentoMagia ap, int delta) {
+    final atual = _aprimoramentosSelecionados[ap.id] ?? 0;
+    final novoQtd = atual + delta;
+    if (novoQtd < 0) return;
+
+    final proximoMapa = Map<String, int>.from(_aprimoramentosSelecionados);
+    if (novoQtd == 0) {
+      proximoMapa.remove(ap.id);
+    } else {
+      proximoMapa[ap.id] = novoQtd;
+    }
+
     final magia = _magiaSelecionada!;
-    final efeito = EfeitoAtivoCombate(
-      id: '${magia.id}_${DateTime.now().millisecondsSinceEpoch}',
-      nome: magia.nome,
-      descricaoEfeito: magia.descricao,
-      bonusAtaque: _bonusAtqEfeito,
-      bonusDano: _bonusDanoEfeito,
-      rodadasRestantes: _duracaoRodadas,
-      combatenteId: widget.heroi.id,
+    final nivelHeroi = widget.heroi is CombatenteJogador
+        ? (widget.heroi as CombatenteJogador).ficha.nivelPersonagem
+        : 20;
+    final res = ResolverMagiaService.resolver(
+      magia: magia,
+      aprimoramentosSelecionados: proximoMapa,
+      conjurador: ContextoConjurador(
+        conjuradorId: widget.heroi.id,
+        conjuradorNome: widget.heroi.nome,
+        pmAtual: widget.heroi.pmAtual,
+        nivelPersonagem: nivelHeroi,
+      ),
     );
+
+    setState(() {
+      _aprimoramentosSelecionados = proximoMapa;
+      _pmEscolhido = max(0, res.conjuracao.custoPmTotal);
+      final formula = res.conjuracao.formulaResultado;
+      if (formula != null) {
+        final match = _regexDadoDescricao.firstMatch(formula);
+        if (match != null) {
+          _qtdDados = (int.tryParse(match.group(1)!) ?? _qtdDados).clamp(1, 30);
+          final face = int.tryParse(match.group(2)!) ?? _tipoDado;
+          if (ArenaMagiaSheet.tiposDadosSuportados.contains(face)) {
+            _tipoDado = face;
+          }
+          if (match.group(3) != null && match.group(4) != null) {
+            final sinal = match.group(3) == '-' ? -1 : 1;
+            _modificadorDano =
+                (sinal * (int.tryParse(match.group(4)!) ?? 0)).clamp(-50, 99);
+          } else {
+            _modificadorDano = 0;
+          }
+        }
+      }
+      _recalcularESincronizarPreview();
+    });
+  }
+
+  void _ativarEfeitoBuff(int custoPm) {
+    final res = _resolucaoAtual;
+    final magia = _magiaSelecionada!;
+    final efeito = (res != null &&
+            (res.conjuracao.modificadores.isNotEmpty ||
+                _aprimoramentosSelecionados.isNotEmpty))
+        ? res.conjuracao
+            .criarEfeitoAtivo(
+              id: '${magia.id}_${DateTime.now().millisecondsSinceEpoch}',
+              alvoId: widget.heroi.id,
+            )
+            .copyWith(
+              bonusAtaque: _bonusAtqEfeito,
+              bonusDano: _bonusDanoEfeito,
+            )
+        : EfeitoAtivoCombate(
+            id: '${magia.id}_${DateTime.now().millisecondsSinceEpoch}',
+            nome: magia.nome,
+            descricaoEfeito: magia.descricao,
+            bonusAtaque: _bonusAtqEfeito,
+            bonusDano: _bonusDanoEfeito,
+            rodadasRestantes: _duracaoRodadas,
+            combatenteId: widget.heroi.id,
+          );
 
     widget.stats?.registrarMagia(custoPm: custoPm);
     widget.cubit.adicionarEfeitoAtivo(efeito, custoPm: custoPm);
@@ -362,11 +453,17 @@ class _ArenaMagiaSheetState extends State<ArenaMagiaSheet> {
     final theme = Theme.of(context);
     final textTheme = theme.textTheme;
 
-    final magiasIds = widget.heroi is CombatenteJogador
-        ? (widget.heroi as CombatenteJogador).ficha.magiasConhecidas
-        : <String>[];
+    final List<Magia> magias;
+    if (widget.magiasConhecidasOverride != null) {
+      magias = widget.magiasConhecidasOverride!;
+    } else {
+      final magiasIds = widget.heroi is CombatenteJogador
+          ? (widget.heroi as CombatenteJogador).ficha.magiasConhecidas
+          : <String>[];
+      magias = magiasIds.map((id) => BancoDeMagias.getById(id)).toList();
+    }
 
-    if (magiasIds.isEmpty) {
+    if (magias.isEmpty) {
       return AppBottomSheetContainer(
         padding: const EdgeInsets.all(24),
         child: Column(
@@ -383,8 +480,6 @@ class _ArenaMagiaSheetState extends State<ArenaMagiaSheet> {
         ),
       );
     }
-
-    final magias = magiasIds.map((id) => BancoDeMagias.getById(id)).toList();
 
     return AppBottomSheetContainer(
       child: SingleChildScrollView(
@@ -487,14 +582,15 @@ class _ArenaMagiaSheetState extends State<ArenaMagiaSheet> {
 
   Widget _buildCardMagiaDetalhado(BuildContext context) {
     final magia = _magiaSelecionada!;
+    final resolucao = _resolucaoAtual!;
+    final conjuracao = resolucao.conjuracao;
     final custoBase = widget.cubit.calcularCustoPmMagia(magia);
     final custo = _pmEscolhido;
-    final temPm = widget.heroi.pmAtual >= custo;
-    final alcanceMetros = widget.cubit.calcularAlcanceMetrosMagia(
-      magia.alcance,
-    );
+    final temPm = widget.heroi.pmAtual >= custo && resolucao.valido;
+    final alcanceEfetivo = conjuracao.alcance;
+    final alcanceMetros = SeletorAlvoMagiaService.alcanceMetros(alcanceEfetivo);
     final cdMagia = _calcularCdMagia();
-    final ehCura =
+    final ehCura = conjuracao.ehCura ||
         magia.escola.toLowerCase().contains('cura') ||
         magia.nome.toLowerCase().contains('curar');
     final expressaoDados = _expressaoDadosFormatada;
@@ -571,19 +667,20 @@ class _ArenaMagiaSheetState extends State<ArenaMagiaSheet> {
           children: [
             _buildBadge(
               'Execução',
-              FichaTokens.formatarExecucaoMagia(magia.execucao.tipo),
+              FichaTokens.formatarExecucaoMagia(conjuracao.execucao),
             ),
             _buildBadge(
               'Alcance',
-              '${FichaTokens.formatarAlcanceMagia(magia.alcance.tipo)} (${alcanceMetros.toStringAsFixed(1)}m)',
+              '${FichaTokens.formatarAlcanceMagia(conjuracao.alcance)} (${alcanceMetros.toStringAsFixed(1)}m)',
             ),
+            _buildBadge('Alvo', conjuracao.modoAlvo.rotulo),
             _buildBadge(
               'Área / Efeito',
               magia.efeito.descricao?.isNotEmpty == true
                   ? magia.efeito.descricao!
                   : _resumoAreaFormatado,
             ),
-            _buildBadge('Duração', magia.duracao.tipo),
+            _buildBadge('Duração', conjuracao.duracao),
             _buildBadge(
               'Resistência',
               magia.resistencia?.tipoTeste != null
@@ -631,31 +728,106 @@ class _ArenaMagiaSheetState extends State<ArenaMagiaSheet> {
                   const SizedBox(height: 6),
                   ...magia.aprimoramentos.map((ap) {
                     final prefixo = ap.isTruque
-                        ? 'Truque (0 PM): '
-                        : '+${ap.custoAdicionalPM} PM: ';
+                        ? 'Truque (0 PM)'
+                        : '+${ap.custoAdicionalPM} PM';
+                    final qtd = _aprimoramentosSelecionados[ap.id] ?? 0;
+                    final motivoBloqueio =
+                        resolucao.bloqueiosPorAprimoramento[ap.id];
+                    final bloqueadoAdd = motivoBloqueio != null;
                     return Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: prefixo,
-                              style: const TextStyle(
-                                color: Colors.amberAccent,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 11.5,
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: Text.rich(
+                                  TextSpan(
+                                    children: [
+                                      TextSpan(
+                                        text: '$prefixo: ',
+                                        style: const TextStyle(
+                                          color: Colors.amberAccent,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 11.5,
+                                        ),
+                                      ),
+                                      TextSpan(
+                                        text: ap.descricao,
+                                        style: TextStyle(
+                                          color: bloqueadoAdd && qtd == 0
+                                              ? Colors.white38
+                                              : Colors.white70,
+                                          fontSize: 11.5,
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                key: Key('apr_rem_${ap.id}'),
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 28,
+                                  minHeight: 28,
+                                ),
+                                icon: const Icon(
+                                  Icons.remove_circle_outline,
+                                  size: 16,
+                                  color: Colors.white70,
+                                ),
+                                onPressed: qtd > 0
+                                    ? () => _alterarAprimoramento(ap, -1)
+                                    : null,
+                              ),
+                              Text(
+                                '$qtd',
+                                style: TextStyle(
+                                  color: qtd > 0
+                                      ? Colors.amberAccent
+                                      : Colors.white54,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              IconButton(
+                                key: Key('apr_add_${ap.id}'),
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 28,
+                                  minHeight: 28,
+                                ),
+                                icon: Icon(
+                                  Icons.add_circle_outline,
+                                  size: 16,
+                                  color: bloqueadoAdd
+                                      ? Colors.white24
+                                      : Colors.amberAccent,
+                                ),
+                                onPressed: bloqueadoAdd
+                                    ? null
+                                    : () => _alterarAprimoramento(ap, 1),
+                              ),
+                            ],
+                          ),
+                          if (motivoBloqueio != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                motivoBloqueio,
+                                style: const TextStyle(
+                                  color: Colors.orangeAccent,
+                                  fontSize: 10,
+                                ),
                               ),
                             ),
-                            TextSpan(
-                              text: ap.descricao,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 11.5,
-                                height: 1.35,
-                              ),
-                            ),
-                          ],
-                        ),
+                        ],
                       ),
                     );
                   }),
@@ -665,6 +837,140 @@ class _ArenaMagiaSheetState extends State<ArenaMagiaSheet> {
           ),
         ),
         const SizedBox(height: 12),
+
+        if (conjuracao.diffsVsBase.isNotEmpty) ...[
+          Container(
+            key: const Key('card_previa_conjuracao_magia'),
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.green.shade900.withValues(alpha: 0.25),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: Colors.greenAccent.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Prévia da Conjuração Resolvida',
+                  style: TextStyle(
+                    color: Colors.greenAccent,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 11.5,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                ...conjuracao.diffsVsBase.map(
+                  (d) => Text(
+                    d.textoFormatado,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+
+        if (!resolucao.valido) ...[
+          Container(
+            key: const Key('banner_bloqueio_conjuracao_magia'),
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.red.shade900.withValues(alpha: 0.3),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.redAccent),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: resolucao.motivosBloqueioConfirmacao
+                  .map(
+                    (m) => Text(
+                      '⚠️ $m',
+                      style: const TextStyle(
+                        color: Colors.redAccent,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+
+        if (conjuracao.invocacaoResolvida != null) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0F172A),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: Colors.tealAccent.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '🐾 Invocação: ${conjuracao.invocacaoResolvida!.nome}',
+                  style: const TextStyle(
+                    color: Colors.tealAccent,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12.5,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'PV ${conjuracao.invocacaoResolvida!.pvMax} • DEF ${conjuracao.invocacaoResolvida!.defesa} • Atq +${conjuracao.invocacaoResolvida!.bonusAtaque} (${conjuracao.invocacaoResolvida!.dano})',
+                  style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  height: 42,
+                  child: ElevatedButton.icon(
+                    key: const Key('btn_conjurar_entidade_magia'),
+                    icon: const Icon(Icons.pets, size: 16),
+                    label: Text('Conjurar no Ponto (${conjuracao.custoPmTotal} PM)'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor:
+                          resolucao.valido ? Colors.teal : Colors.grey.shade800,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: resolucao.valido
+                        ? () {
+                            final ponto = _pontoAlvoGrid ??
+                                widget.cubit.state.posicoesCombatentes[widget.heroi.id] ??
+                                const Posicao2D(0, 0);
+                            final ok = widget.cubit.conjurarEntidade(
+                              conjuracao: conjuracao,
+                              ponto: ponto,
+                            );
+                            if (ok) {
+                              widget.stats?.registrarMagia(
+                                custoPm: conjuracao.custoPmTotal,
+                              );
+                              Navigator.pop(context);
+                            }
+                          }
+                        : null,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
 
         // Seletor de PM a gastar (base + aprimoramentos/círculos maiores)
         Container(
@@ -1265,53 +1571,135 @@ class _ArenaMagiaSheetState extends State<ArenaMagiaSheet> {
           ),
           const SizedBox(height: 8),
 
-          // Seletor de Alvo / Direção Principal
-          if (magia.alcance.tipo.toLowerCase() != 'pessoal' ||
-              _tipoAreaEscolhida != null) ...[
-            const Text(
-              '🎯 Alvo / Direção de Referência:',
-              style: TextStyle(
-                color: Colors.white70,
-                fontWeight: FontWeight.w600,
-                fontSize: 11.5,
-              ),
-            ),
-            const SizedBox(height: 4),
-            DropdownButton<Combatente>(
-              isExpanded: true,
-              dropdownColor: const Color(0xFF0F172A),
-              value: _alvo,
-              items: widget.todos.map((c) {
-                final pos = widget.cubit.state.posicoesCombatentes[c.id];
-                final coord = pos != null ? ' [${pos.x},${pos.y}]' : '';
-                return DropdownMenuItem(
-                  value: c,
-                  child: Text(
-                    '${c.nome}$coord (${c.pvAtual}/${c.pvMax} PV)',
-                    style: const TextStyle(color: Colors.white, fontSize: 12.5),
-                  ),
+          // Seletor de Alvo / Direção Principal / Ponto no Alcance
+          Builder(
+            builder: (_) {
+              final conjuracao = _resolucaoAtual?.conjuracao;
+              final ehPonto = conjuracao?.modoAlvo == ModoAlvoMagia.ponto;
+              final opcoes = conjuracao != null
+                  ? widget.cubit.calcularOpcoesAlvoConjuracao(
+                      conjuracao,
+                      apenasPontosDesocupados: ehPonto,
+                    )
+                  : null;
+              if (ehPonto && opcoes != null && opcoes.pontosValidos.isNotEmpty) {
+                final pontos = opcoes.pontosValidos.toList()
+                  ..sort((a, b) => a.y != b.y ? a.y.compareTo(b.y) : a.x.compareTo(b.x));
+                final valorPonto =
+                    (_pontoAlvoGrid != null && pontos.contains(_pontoAlvoGrid))
+                        ? _pontoAlvoGrid!
+                        : pontos.first;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '📍 Ponto no Alcance (${pontos.length} livres em ${alcanceMetros.toStringAsFixed(1)}m):',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    DropdownButton<Posicao2D>(
+                      key: const Key('dropdown_ponto_alvo_magia'),
+                      isExpanded: true,
+                      dropdownColor: const Color(0xFF0F172A),
+                      value: valorPonto,
+                      items: pontos.take(36).map((p) {
+                        return DropdownMenuItem(
+                          value: p,
+                          child: Text(
+                            'Célula (${p.x}, ${p.y})',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                      onChanged: (novoPonto) {
+                        if (novoPonto != null) {
+                          setState(() {
+                            _pontoAlvoGrid = novoPonto;
+                            _recalcularESincronizarPreview();
+                          });
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                 );
-              }).toList(),
-              onChanged: (novo) {
-                if (novo != null) {
-                  setState(() {
-                    _alvo = novo;
-                    final posNovo =
-                        widget.cubit.state.posicoesCombatentes[novo.id];
-                    if (posNovo != null) {
-                      _pontoAlvoGrid = posNovo;
-                      _verticeAlvoGrid = VerticeGrid(
-                        posNovo.x.clamp(1, max(1, mapa.largura - 1)),
-                        posNovo.y.clamp(1, max(1, mapa.altura - 1)),
-                      );
-                    }
-                    _recalcularESincronizarPreview();
-                  });
-                }
-              },
-            ),
-            const SizedBox(height: 8),
-          ],
+              }
+              if ((conjuracao != null &&
+                      conjuracao.modoAlvo != ModoAlvoMagia.pessoal &&
+                      conjuracao.modoAlvo != ModoAlvoMagia.nenhum) ||
+                  magia.alcance.tipo.toLowerCase() != 'pessoal' ||
+                  _tipoAreaEscolhida != null) {
+                final candidatos =
+                    (opcoes != null && opcoes.criaturasValidas.isNotEmpty)
+                        ? opcoes.criaturasValidas
+                        : widget.todos;
+                final valorAtual =
+                    candidatos.contains(_alvo) ? _alvo : candidatos.firstOrNull;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      conjuracao?.modoAlvo == ModoAlvoMagia.multiplasCriaturas
+                          ? '🎯 Alvo / Origem (Múltiplos no alcance):'
+                          : '🎯 Alvo / Direção de Referência:',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    DropdownButton<Combatente>(
+                      isExpanded: true,
+                      dropdownColor: const Color(0xFF0F172A),
+                      value: valorAtual,
+                      items: candidatos.map((c) {
+                        final pos =
+                            widget.cubit.state.posicoesCombatentes[c.id];
+                        final coord = pos != null ? ' [${pos.x},${pos.y}]' : '';
+                        return DropdownMenuItem(
+                          value: c,
+                          child: Text(
+                            '${c.nome}$coord (${c.pvAtual}/${c.pvMax} PV)',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                      onChanged: (novo) {
+                        if (novo != null) {
+                          setState(() {
+                            _alvo = novo;
+                            final posNovo =
+                                widget.cubit.state.posicoesCombatentes[novo.id];
+                            if (posNovo != null) {
+                              _pontoAlvoGrid = posNovo;
+                              _verticeAlvoGrid = VerticeGrid(
+                                posNovo.x.clamp(1, max(1, mapa.largura - 1)),
+                                posNovo.y.clamp(1, max(1, mapa.altura - 1)),
+                              );
+                            }
+                            _recalcularESincronizarPreview();
+                          });
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                );
+              }
+              return const SizedBox.shrink();
+            },
+          ),
 
           // Formato da Área (Alvo Único, Cone, Esfera, Cilindro, Cubo/Quadrado, Linha)
           const Text(

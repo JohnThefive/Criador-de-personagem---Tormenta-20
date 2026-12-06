@@ -66,25 +66,10 @@ class HomeScreen extends StatelessWidget {
 
   void _excluirPersonagem(BuildContext context, Personagem personagem) {
     context.read<HomeCubit>().excluirPersonagem(personagem.id);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Personagem "${personagem.nome}" excluído.'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
   }
 
   void _abrirSeletorArena(BuildContext context, List<Personagem> personagens) {
     if (personagens.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Crie ao menos um personagem antes de entrar na Arena!',
-          ),
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: Color(0xFFC62828),
-        ),
-      );
       return;
     }
 
@@ -276,7 +261,7 @@ class HomeScreen extends StatelessWidget {
                       IconButton(
                         key: const Key('btn_config_ia_home'),
                         icon: Icon(
-                          Icons.auto_awesome_outlined,
+                          Icons.psychology_outlined,
                           color: colorScheme.onSurface,
                         ),
                         tooltip: 'Configurações de IA',

@@ -72,21 +72,7 @@ class _SelecaoPoderesView extends StatelessWidget {
           final hash = _hashMentor(state, atual.proposta.conteudo.objetivo);
           agenteCubit.sincronizarHashAtual(hash ?? '');
         }
-        if (state.mensagemErro != null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(state.mensagemErro!),
-              backgroundColor: Colors.red.shade800,
-            ),
-          );
-          context.read<EvolucaoCubit>().limparMensagens();
-        } else if (state.mensagemSucesso != null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(state.mensagemSucesso!),
-              backgroundColor: Colors.green.shade800,
-            ),
-          );
+        if (state.mensagemErro != null || state.mensagemSucesso != null) {
           context.read<EvolucaoCubit>().limparMensagens();
         }
       },
@@ -312,7 +298,7 @@ class _SelecaoPoderesView extends StatelessWidget {
                 child: _buildInfoItem(
                   'Poderes no Nível',
                   '$escolhidos de $permitidos',
-                  Icons.auto_awesome,
+                  Icons.military_tech_rounded,
                   Colors.amber,
                 ),
               ),
@@ -680,13 +666,7 @@ class _SelecaoPoderesView extends StatelessWidget {
       },
       onAplicarEscolha: (escolha) =>
           _aplicarEscolhaSabio(context, cubit, agenteCubit, escolha),
-      onReportar: () {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(
-            content: Text('Obrigado! Seu reporte sobre a sugestão foi registrado.'),
-          ),
-        );
-      },
+      onReportar: () {},
     );
   }
 
@@ -1081,8 +1061,10 @@ class _CardPoderEvolucao extends StatelessWidget {
 
             // Botão de Ação
             const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 6,
               children: [
                 if (jaAdquirido) ...[
                   OutlinedButton.icon(
@@ -1096,14 +1078,21 @@ class _CardPoderEvolucao extends StatelessWidget {
                       visualDensity: VisualDensity.compact,
                     ),
                     icon: const Icon(Icons.delete_outline, size: 16),
-                    label: const Text(
-                      'Remover Poder',
-                      style: TextStyle(fontSize: 12),
+                    label: Text(
+                      item.permiteMultiplas && item.quantidadeAdquirida > 1
+                          ? 'Remover 1'
+                          : 'Remover Poder',
+                      style: const TextStyle(fontSize: 12),
                     ),
                     onPressed: onRemover,
                   ),
-                ] else if (podeAprender || modoLivre) ...[
+                ],
+                if ((!jaAdquirido || item.permiteMultiplas) &&
+                    (podeAprender || modoLivre)) ...[
                   ElevatedButton.icon(
+                    key: item.permiteMultiplas && jaAdquirido
+                        ? Key('btn_repetir_poder_${poder.key}')
+                        : null,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: (temPoderPendente || modoLivre)
                           ? (podeAprender
@@ -1126,13 +1115,17 @@ class _CardPoderEvolucao extends StatelessWidget {
                       size: 16,
                     ),
                     label: Text(
-                      modoLivre && !podeAprender
-                          ? 'Adicionar (Modo Livre)'
-                          : (modoLivre && !temPoderPendente
-                                ? 'Adicionar Extra'
-                                : (temPoderPendente
-                                      ? 'Aprender Poder'
-                                      : 'Sem Vagas de Poder')),
+                      jaAdquirido && item.permiteMultiplas
+                          ? (temPoderPendente || modoLivre
+                                ? 'Escolher Novamente'
+                                : 'Sem Vagas de Poder')
+                          : (modoLivre && !podeAprender
+                                ? 'Adicionar (Modo Livre)'
+                                : (modoLivre && !temPoderPendente
+                                      ? 'Adicionar Extra'
+                                      : (temPoderPendente
+                                            ? 'Aprender Poder'
+                                            : 'Sem Vagas de Poder'))),
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
@@ -1142,7 +1135,7 @@ class _CardPoderEvolucao extends StatelessWidget {
                         ? onAprender
                         : null,
                   ),
-                ] else ...[
+                ] else if (!jaAdquirido) ...[
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -1182,14 +1175,16 @@ class _CardPoderEvolucao extends StatelessWidget {
           borderRadius: BorderRadius.circular(6),
           border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.5)),
         ),
-        child: const Row(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.check_circle, size: 13, color: Colors.blueAccent),
-            SizedBox(width: 4),
+            const Icon(Icons.check_circle, size: 13, color: Colors.blueAccent),
+            const SizedBox(width: 4),
             Text(
-              'Adquirido',
-              style: TextStyle(
+              item.permiteMultiplas && item.quantidadeAdquirida > 0
+                  ? 'Adquirido (${item.quantidadeAdquirida}x)'
+                  : 'Adquirido',
+              style: const TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.bold,
                 color: Colors.blueAccent,
@@ -1211,7 +1206,7 @@ class _CardPoderEvolucao extends StatelessWidget {
         child: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.auto_awesome, size: 13, color: Colors.greenAccent),
+            Icon(Icons.check_circle_outline_rounded, size: 13, color: Colors.greenAccent),
             SizedBox(width: 4),
             Text(
               'Disponível',

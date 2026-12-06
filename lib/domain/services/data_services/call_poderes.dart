@@ -190,13 +190,22 @@ class BancoDePoderes {
       final porClasse = <String, List<Poder>>{};
       final catalogoCompleto = <String, Poder>{};
 
+      // Poderes excluídos da lista selecionável de classe:
+      // - caminho_do_arcanista: característica fixa de 1º nível já escolhida na criação
+      // - caminho_do_necromante: conteúdo fora do livro básico T20 Edição Jogo do Ano
+      const poderesClasseExcluidos = {
+        'caminho_do_arcanista',
+        'caminho_do_necromante',
+      };
+
       for (final row in rows) {
         final poder = Poder.fromSqliteRow(row);
         final keyLower = poder.key.trim().toLowerCase();
         if (keyLower.isNotEmpty) {
           catalogoCompleto[keyLower] = poder;
         }
-        if (row['type']?.toString() == 'poder_classe') {
+        if (row['type']?.toString() == 'poder_classe' &&
+            !poderesClasseExcluidos.contains(keyLower)) {
           final classId = (row['class_id'] ?? '').toString().trim();
           if (classId.isNotEmpty) {
             (porClasse[classId.toUpperCase()] ??= []).add(poder);
