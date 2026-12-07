@@ -1928,7 +1928,11 @@ class _CardFichaCompletaPersonagemEscudoState
     final classesRaw = snap['classes'];
     if (classesRaw is List) {
       for (final c in classesRaw.whereType<Map>()) {
-        for (final p in _lerListaStrings(c['periciasExclusivasEscolhidas'])) {
+        final excl = c['periciasExclusivasEscolhidas'];
+        final listaExcl = excl is Map
+            ? excl.values.map((v) => v.toString()).where((s) => s.trim().isNotEmpty)
+            : _lerListaStrings(excl);
+        for (final p in listaExcl) {
           if (!pericias.contains(p)) pericias.add(p);
         }
       }
@@ -1969,8 +1973,9 @@ class _CardFichaCompletaPersonagemEscudoState
         e.statusRevisao == StatusRevisaoFicha.pendente ||
         e.statusRevisao == StatusRevisaoFicha.desatualizada;
 
-    final attrs = snap?['atributos'] is Map
-        ? Map<String, dynamic>.from(snap!['atributos'] as Map)
+    final rawAttrs = snap?['atributosFinais'] ?? snap?['atributos'];
+    final attrs = rawAttrs is Map
+        ? Map<String, dynamic>.from(rawAttrs)
         : const <String, dynamic>{};
     final raca = (snap?['racaNome'] ?? snap?['racaId'] ?? '').toString().trim();
     final origem = (snap?['origemId'] ?? '').toString().trim();

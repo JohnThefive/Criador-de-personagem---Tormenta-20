@@ -214,26 +214,96 @@ class AprendizadoMagiaService {
     return maxCirc;
   }
 
-  /// RV07 — Verifica se o personagem cumpre os requisitos de classe e círculo individual
-  /// para aprender uma magia sem usar o nível de outra classe para destravar círculos superiores.
+  static String _normalizarEscola(String raw) {
+    return raw
+        .trim()
+        .toLowerCase()
+        .replaceAll('ç', 'c')
+        .replaceAll('ã', 'a')
+        .replaceAll('á', 'a')
+        .replaceAll('à', 'a')
+        .replaceAll('â', 'a')
+        .replaceAll('é', 'e')
+        .replaceAll('ê', 'e')
+        .replaceAll('í', 'i')
+        .replaceAll('ó', 'o')
+        .replaceAll('ô', 'o')
+        .replaceAll('õ', 'o')
+        .replaceAll('ú', 'u');
+  }
+
+  static bool _escolaPermitidaParaClasse(
+    Personagem p,
+    String classeId,
+    String escolaMagia,
+  ) {
+    final id = classeId.trim().toLowerCase();
+    if (id != 'bardo' && id != 'druida') return true;
+    final permitidas = p.escolasMagiaDaClasse(id);
+    if (permitidas.isEmpty) return true;
+    final escolaNorm = _normalizarEscola(escolaMagia);
+    return permitidas.any((e) => _normalizarEscola(e) == escolaNorm);
+  }
+
+  /// RV07 — Verifica se o personagem cumpre os requisitos de classe, círculo individual
+  /// e escolas escolhidas (Bardo/Druida) para aprender uma magia sem usar o nível de
+  /// outra classe para destravar círculos superiores.
   /// Também respeita o poder concedido Teurgista Místico (Wynna): até 1 magia por círculo
   /// da tradição oposta (divina para conjurador arcano, ou arcana para conjurador divino).
   static bool podeAprenderMagiaNoPersonagem(Personagem p, Magia magia) {
-    final circuloLiberado = obterCirculoMaximoPorTipoMagia(p, magia.tipo);
-    if (circuloLiberado > 0 && magia.circulo <= circuloLiberado) return true;
-
     final tipo = magia.tipo.trim().toLowerCase();
+
+    // 1. Verifica cada classe conjuradora individualmente (respeitando círculo + 3 escolas de Bardo/Druida)
+    for (final c in p.classes) {
+      final id = c.classeDefinicao.idClasse;
+      final regras = obterRegrasIniciais(
+        id,
+        caminhoId: c.caminhoEscolhido?.nome,
+      );
+      if (!regras.isConjurador || regras.tipoMagia == null) continue;
+      final circ = obterCirculoMaximoClasse(id, c.nivel);
+      if (circ < magia.circulo) continue;
+
+      final bateTradicao =
+          tipo == 'universal' || regras.tipoMagia!.toLowerCase() == tipo;
+      if (bateTradicao && _escolaPermitidaParaClasse(p, id, magia.escola)) {
+        return true;
+      }
+    }
+
+    // Qareen (Tatuagem Mística): 1º círculo arcano
+    if (magia.circulo == 1 &&
+        (tipo == 'arcana' || tipo == 'universal') &&
+        p.raca?.id.toLowerCase() == 'qareen') {
+      return true;
+    }
+
+    // 2. Teurgista Místico (Wynna): até 1 magia por círculo da tradição oposta
     if ((tipo == 'arcana' || tipo == 'divina') && possuiTeurgistaMistico(p)) {
       final tipoOposto = tipo == 'arcana' ? 'divina' : 'arcana';
-      final circuloOposto = obterCirculoMaximoPorTipoMagia(p, tipoOposto);
-      if (circuloOposto > 0 && magia.circulo <= circuloOposto) {
-        final jaAprendeuOpostaNoCirculo = p.magiasConhecidas.any((id) {
-          final m = BancoDeMagias.todas.where((x) => x.id == id).firstOrNull;
-          return m != null &&
-              m.circulo == magia.circulo &&
-              m.tipo.trim().toLowerCase() == tipo;
-        });
-        return !jaAprendeuOpostaNoCirculo;
+      final jaAprendeuOpostaNoCirculo = p.magiasConhecidas.any((id) {
+        final m = BancoDeMagias.todas.where((x) => x.id == id).firstOrNull;
+        return m != null &&
+            m.circulo == magia.circulo &&
+            m.tipo.trim().toLowerCase() == tipo;
+      });
+      if (!jaAprendeuOpostaNoCirculo) {
+        for (final c in p.classes) {
+          final id = c.classeDefinicao.idClasse;
+          final regras = obterRegrasIniciais(
+            id,
+            caminhoId: c.caminhoEscolhido?.nome,
+          );
+          if (!regras.isConjurador ||
+              regras.tipoMagia?.toLowerCase() != tipoOposto) {
+            continue;
+          }
+          final circ = obterCirculoMaximoClasse(id, c.nivel);
+          if (circ >= magia.circulo &&
+              _escolaPermitidaParaClasse(p, id, magia.escola)) {
+            return true;
+          }
+        }
       }
     }
     return false;

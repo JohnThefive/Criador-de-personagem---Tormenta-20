@@ -853,12 +853,11 @@ void main() {
         // Deve ter deduzido 1 PM e salvo no repositório automaticamente
         expect(repo.salvo?.pmAtual, equals(0));
 
-        // Próxima tentativa com 0 PM deve ser bloqueada sem deixar PM negativo
-        await tester.tap(btnLancar);
-        await tester.pumpAndSettle();
-
+        // Com 0 PM o botão fica desabilitado exibindo 'Sem PM (1)' sem deixar PM negativo
+        final btnWidget = tester.widget<FilledButton>(btnLancar);
+        expect(btnWidget.onPressed, isNull);
+        expect(find.textContaining('Sem PM'), findsOneWidget);
         expect(repo.salvo?.pmAtual, equals(0));
-        expect(find.textContaining('PM insuficiente'), findsOneWidget);
       },
     );
 

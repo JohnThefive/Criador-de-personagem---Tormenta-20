@@ -22,6 +22,7 @@ class ResultadoElegibilidadeDevocao {
 class ValidadorDivindade {
   /// Lista oficial de IDs de divindades permitidas para Paladinos (T20 JDA)
   static const Set<String> deusesPermitidosPaladino = {
+    'o-bem',
     'arsenal',
     'azgher',
     'khalmyr',
@@ -106,8 +107,12 @@ class ValidadorDivindade {
       final idDivindade = _normalizarId(divindade.id);
 
       final motivoIncompativel = switch ((idClasse, idDivindade)) {
+        (_, 'o-bem') when idClasse != 'paladino' =>
+          'A opção "Seguir o Bem" é exclusiva de Paladinos.',
+        (_, 'panteao') when idClasse != 'clerigo' && idClasse != 'clérigo' =>
+          'A opção "Cultuar o Panteão" é exclusiva de Clérigos.',
         ('paladino', _) when !deusesPermitidosPaladino.contains(idDivindade) =>
-          'Paladinos só podem cultuar deuses com tendência compatível: '
+          'Paladinos só podem seguir o Bem ou cultuar deuses compatíveis: '
               'Arsenal, Azgher, Khalmyr, Lena, Lin-Wu, Marah, Tanna-Toh, Thyatis ou Valkaria.',
         ('druida', _) when !deusesPermitidosDruida.contains(idDivindade) =>
           'Druidas só podem cultuar deuses da natureza ou do caos natural: '

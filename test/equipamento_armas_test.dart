@@ -110,16 +110,16 @@ void main() {
       // Força +3: Limite = 10 + 2*3 = 16
       expect(RegrasCargaService.calcularLimiteCarga(3), 16);
 
-      // Força -1: Limite = 10 + 2*(-1) = 8
-      expect(RegrasCargaService.calcularLimiteCarga(-1), 8);
+      // Força -1 (T20 JdA: -1 espaço por ponto negativo): Limite = 10 - 1 = 9
+      expect(RegrasCargaService.calcularLimiteCarga(-1), 9);
 
-      // Força -2: Limite = 10 + 2*(-2) = 6
-      expect(RegrasCargaService.calcularLimiteCarga(-2), 6);
+      // Força -2 (T20 JdA): Limite = 10 - 2 = 8
+      expect(RegrasCargaService.calcularLimiteCarga(-2), 8);
 
       final personagemFraco = Personagem(
         nome: 'Mago Frágil',
         atributos: {
-          'FOR': const Atributo(nome: 'Força', valor: -1), // Limite 8
+          'FOR': const Atributo(nome: 'Força', valor: -1), // Limite 9 (JdA)
           'DES': const Atributo(nome: 'Destreza', valor: 2),
           'CON': const Atributo(nome: 'Constituição', valor: 0),
           'INT': const Atributo(nome: 'Inteligência', valor: 3),
@@ -137,21 +137,22 @@ void main() {
         ],
       );
 
-      // Carga atual = 3 (armas) + 4 (itens) = 7 espaços (abaixo do limite de 8)
-      expect(personagemFraco.limiteCarga, 8);
+      // Carga atual = 3 (armas) + 4 (itens) = 7 espaços (abaixo do limite de 9)
+      expect(personagemFraco.limiteCarga, 9);
       expect(personagemFraco.cargaAtual, 7);
       expect(personagemFraco.estaSobrecarregado, false);
 
-      // Adicionando mais 2 itens de 1 espaço cada (carga total = 9 > 8)
+      // Adicionando mais 3 itens de 1 espaço cada (carga total = 10 > 9)
       final personagemSobrecarregado = personagemFraco.copyWith(
         itensInventario: [
           ...personagemFraco.itensInventario,
           'Grimório Pesado',
           'Barril Pequeno',
+          'Baú de Ferro',
         ],
       );
 
-      expect(personagemSobrecarregado.cargaAtual, 9);
+      expect(personagemSobrecarregado.cargaAtual, 10);
       expect(personagemSobrecarregado.estaSobrecarregado, true);
     });
 

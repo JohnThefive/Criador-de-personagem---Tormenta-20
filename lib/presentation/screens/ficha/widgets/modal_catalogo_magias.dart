@@ -127,12 +127,31 @@ class _ModalCatalogoMagiasState extends State<ModalCatalogoMagias> {
             const SizedBox(height: 2),
             Align(
               alignment: Alignment.centerLeft,
-              child: Text(
-                'Círculos por classe: Arcana ${circArcano > 0 ? "$circArcanoº" : "—"} • Divina ${circDivino > 0 ? "$circDivinoº" : "—"}',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: FichaTokens.textSecondary(context),
-                ),
+              child: Builder(
+                builder: (_) {
+                  final escolasBardo = widget.personagem
+                      .escolasMagiaDaClasse('bardo')
+                      .map(FichaTokens.formatarEscolaMagia)
+                      .toList();
+                  final escolasDruida = widget.personagem
+                      .escolasMagiaDaClasse('druida')
+                      .map(FichaTokens.formatarEscolaMagia)
+                      .toList();
+                  final partes = <String>[
+                    'Círculos por classe: Arcana ${circArcano > 0 ? "$circArcanoº" : "—"} • Divina ${circDivino > 0 ? "$circDivinoº" : "—"}',
+                    if (escolasBardo.isNotEmpty)
+                      'Escolas (Bardo): ${escolasBardo.join(", ")}',
+                    if (escolasDruida.isNotEmpty)
+                      'Escolas (Druida): ${escolasDruida.join(", ")}',
+                  ];
+                  return Text(
+                    partes.join('\n'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: FichaTokens.textSecondary(context),
+                    ),
+                  );
+                },
               ),
             ),
             const SizedBox(height: 8),

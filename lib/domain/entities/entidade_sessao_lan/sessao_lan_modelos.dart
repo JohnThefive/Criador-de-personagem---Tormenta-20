@@ -498,6 +498,8 @@ class AtualizacaoPersonagemSessao extends Equatable {
   final double? deslocamentoMetros;
   final int? iniciativa;
   final List<String>? condicoes;
+  final String? classeResumo;
+  final int? rdTotal;
 
   const AtualizacaoPersonagemSessao({
     required this.characterId,
@@ -509,6 +511,8 @@ class AtualizacaoPersonagemSessao extends Equatable {
     this.deslocamentoMetros,
     this.iniciativa,
     this.condicoes,
+    this.classeResumo,
+    this.rdTotal,
   });
 
   factory AtualizacaoPersonagemSessao.fromFichaState(FichaState state) {
@@ -517,6 +521,11 @@ class AtualizacaoPersonagemSessao extends Equatable {
         .where((e) => e.ativo)
         .map((e) => e.nome)
         .toList(growable: false);
+    final classes = p.classes.isEmpty
+        ? null
+        : p.classes
+            .map((c) => '${c.classeDefinicao.nome} ${c.nivel}')
+            .join(' / ');
     return AtualizacaoPersonagemSessao(
       characterId: p.id,
       pvAtual: p.pvAtual,
@@ -526,6 +535,8 @@ class AtualizacaoPersonagemSessao extends Equatable {
       defesa: p.defesaFinal,
       deslocamentoMetros: p.deslocamentoEfetivoMetros,
       condicoes: condicoesAtivas,
+      classeResumo: classes,
+      rdTotal: p.rdTotal,
     );
   }
 
@@ -540,6 +551,8 @@ class AtualizacaoPersonagemSessao extends Equatable {
           'deslocamentoMetros': deslocamentoMetros,
         if (iniciativa != null) 'iniciativa': iniciativa,
         if (condicoes != null) 'condicoes': condicoes,
+        if (classeResumo != null) 'classeResumo': classeResumo,
+        if (rdTotal != null) 'rdTotal': rdTotal,
       };
 
   factory AtualizacaoPersonagemSessao.fromJson(Map<String, dynamic> json) {
@@ -555,6 +568,8 @@ class AtualizacaoPersonagemSessao extends Equatable {
       condicoes: (json['condicoes'] as List<dynamic>?)
           ?.map((e) => e.toString())
           .toList(),
+      classeResumo: json['classeResumo']?.toString(),
+      rdTotal: (json['rdTotal'] as num?)?.toInt(),
     );
   }
 
@@ -569,6 +584,8 @@ class AtualizacaoPersonagemSessao extends Equatable {
         deslocamentoMetros,
         iniciativa,
         condicoes,
+        classeResumo,
+        rdTotal,
       ];
 }
 
@@ -764,6 +781,8 @@ class EventoMagiaLanPendente extends Equatable {
   final bool ehCura;
   final String? rotuloArea;
   final List<String> alvosPendentesIds;
+  final int? cdMagia;
+  final String? resistenciaResumo;
 
   const EventoMagiaLanPendente({
     required this.id,
@@ -776,6 +795,8 @@ class EventoMagiaLanPendente extends Equatable {
     required this.ehCura,
     this.rotuloArea,
     required this.alvosPendentesIds,
+    this.cdMagia,
+    this.resistenciaResumo,
   });
 
   int get valorMetade => (valorRolado / 2).floor();
@@ -792,6 +813,8 @@ class EventoMagiaLanPendente extends Equatable {
       ehCura: ehCura,
       rotuloArea: rotuloArea,
       alvosPendentesIds: alvosPendentesIds ?? this.alvosPendentesIds,
+      cdMagia: cdMagia,
+      resistenciaResumo: resistenciaResumo,
     );
   }
 

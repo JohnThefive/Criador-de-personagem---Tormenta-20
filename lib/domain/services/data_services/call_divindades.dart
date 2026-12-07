@@ -212,7 +212,12 @@ class BancoDeDivindades {
   static List<Divindade> get todas => UnmodifiableListView(_dados);
   static bool get estaCarregado => _dados.isNotEmpty;
 
-  static Divindade? getById(String id) => _indexPorId[id.trim().toLowerCase()];
+  static Divindade? getById(String id) {
+    final norm = id.trim().toLowerCase();
+    if (norm == 'o_bem' || norm == 'o-bem') return Divindade.seguirOBem;
+    if (norm == 'panteao' || norm == 'panteão') return Divindade.panteao;
+    return _indexPorId[norm];
+  }
   static Divindade? getByNome(String nome) =>
       _indexPorNome[nome.trim().toLowerCase()];
 

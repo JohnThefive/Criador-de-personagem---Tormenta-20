@@ -4,7 +4,14 @@ import 'package:t20_creator/domain/entities/combate/monstro.dart';
 import 'package:t20_creator/domain/entities/combate/tipo_acao.dart';
 import 'package:t20_creator/domain/entities/entidade_sessao_lan/sessao_lan_modelos.dart';
 import 'package:t20_creator/domain/entities/equipamento/arma.dart';
+import 'package:t20_creator/domain/entities/magia/magia.dart';
 import 'package:t20_creator/domain/entities/mestre/modelos_mestre.dart';
+import 'package:t20_creator/domain/entities/personagem/personagem.dart';
+import 'package:t20_creator/domain/services/combate_services/classificador_magia_combate.dart';
+import 'package:t20_creator/domain/services/combate_services/motor_ataque_generico_service.dart';
+import 'package:t20_creator/domain/services/combate_services/motor_reacao_service.dart';
+import 'package:t20_creator/domain/services/combate_services/seletor_alvo_magia_service.dart';
+import 'package:t20_creator/domain/services/data_services/call_magias.dart';
 import 'package:t20_creator/domain/services/ficha_services/calculo_ficha_service.dart';
 import 'package:t20_creator/presentation/controllers/combate_controller/combate_state.dart';
 import 'package:t20_creator/presentation/controllers/ficha_controller/ficha_state.dart';
@@ -28,12 +35,21 @@ class ContextoTaticoBuilder {
       );
     }
 
+    final efeitosAtivosAtorLower = state.efeitosAtivos
+        .where((e) => e.combatenteId == atual.id)
+        .map((e) => e.nome.toLowerCase())
+        .toSet();
+
     final combatentes = <CombatenteTaticoSnapshot>[];
     for (final c in state.filaIniciativa) {
       final pos = state.posicoesCombatentes[c.id];
       if (pos == null) continue;
       final ehAliado = c.time == atual.time;
       final ehAtor = c.id == atual.id;
+      final fichaHeroi = c is CombatenteJogador ? c.ficha : null;
+      final reacoesInfo = (ehAtor && fichaHeroi != null)
+          ? _reacoesDePersonagem(fichaHeroi, pmAtual: c.pmAtual)
+          : (resumos: const <String>[], pmReserva: 0);
 
       combatentes.add(
         CombatenteTaticoSnapshot(
@@ -48,9 +64,24 @@ class ContextoTaticoBuilder {
           pmMax: c.pmMax,
           defesa: c.defesa,
           deslocamentoMetros: c.deslocamentoMetros,
+          nivelTotal: fichaHeroi?.nivelPersonagem ?? 1,
           condicoesAtivas: c.condicoesAtivas.map((e) => e.name).toList(),
-          ataques: ehAtor ? _ataquesDeCombatente(c) : const [],
-          habilidades: ehAtor ? _habilidadesDeCombatente(c) : const [],
+          ataques: ehAtor
+              ? (fichaHeroi != null
+                    ? _ataquesDePersonagem(fichaHeroi, pmAtual: c.pmAtual)
+                    : _ataquesDeCombatente(c))
+              : const [],
+          habilidades: ehAtor
+              ? (fichaHeroi != null
+                    ? _magiasDePersonagem(
+                        fichaHeroi,
+                        pmAtual: c.pmAtual,
+                        nomesEfeitosAtivosLower: efeitosAtivosAtorLower,
+                      )
+                    : _habilidadesDeCombatente(c))
+              : const [],
+          reacoesDefensivasResumo: reacoesInfo.resumos,
+          pmReservaReacaoSugerido: reacoesInfo.pmReserva,
         ),
       );
     }
@@ -164,20 +195,17 @@ class ContextoTaticoBuilder {
       );
     }
 
-    final ataquesHeroi = p.armas.map((arma) {
-      final prev = CalculoFichaService.prepararPreviewAtaqueArma(p, arma);
-      return AtaqueTaticoCandidato(
-        id: arma.key,
-        nome: arma.nome,
-        bonusAtaque: prev.bonusAtaqueFinal,
-        expressaoDano: arma.dano,
-        bonusDanoFixo: prev.bonusDanoAtributo,
-        margemAmeaca: arma.margemAmeaca,
-        multiplicadorCritico: arma.multiplicadorCritico,
-        alcanceMetros: _parseAlcanceMetros(arma.alcance, arma.ehCorpoACorpo),
-        ehCorpoACorpo: arma.ehCorpoACorpo,
-      );
-    }).toList(growable: false);
+    final ataquesHeroi = _ataquesDePersonagem(p, pmAtual: p.pmAtual);
+    final efeitosAtivosLower = {
+      ...p.efeitosTemporarios.map((e) => e.nome.toLowerCase()),
+      ...meuToken.efeitos.map((e) => e.nome.toLowerCase()),
+    };
+    final habilidadesHeroi = _magiasDePersonagem(
+      p,
+      pmAtual: p.pmAtual,
+      nomesEfeitosAtivosLower: efeitosAtivosLower,
+    );
+    final reacoesInfo = _reacoesDePersonagem(p, pmAtual: p.pmAtual);
 
     // ponytail: inimigos com statsOcultos usam estimativa neutra (DEF 15 + PV qualitativo)
     // para sugerir tática sem vazar ficha real; substituir se houver conhecimento de criatura.
@@ -205,6 +233,9 @@ class ContextoTaticoBuilder {
         nivelTotal: ehMeu ? p.nivelPersonagem : 1,
         condicoesAtivas: t.condicoes,
         ataques: ehMeu ? ataquesHeroi : const [],
+        habilidades: ehMeu ? habilidadesHeroi : const [],
+        reacoesDefensivasResumo: ehMeu ? reacoesInfo.resumos : const [],
+        pmReservaReacaoSugerido: ehMeu ? reacoesInfo.pmReserva : 0,
       );
     }).toList(growable: false);
 
@@ -229,6 +260,186 @@ class ContextoTaticoBuilder {
       combatentes: List.unmodifiable(combatentes),
       celulasZonaHostil: Set.unmodifiable(zonasHostis),
     );
+  }
+
+  static List<AtaqueTaticoCandidato> _ataquesDePersonagem(
+    Personagem p, {
+    required int pmAtual,
+  }) {
+    final lista = <AtaqueTaticoCandidato>[];
+    for (final arma in p.armasEfetivas) {
+      final prev = CalculoFichaService.prepararPreviewAtaqueArma(p, arma);
+      final alcance = _parseAlcanceMetros(arma.alcance, arma.ehCorpoACorpo);
+      lista.add(
+        AtaqueTaticoCandidato(
+          id: arma.key,
+          armaKeyBase: arma.key,
+          nome: arma.nome,
+          bonusAtaque: prev.bonusAtaqueFinal,
+          expressaoDano: arma.dano,
+          bonusDanoFixo: prev.bonusDanoAtributo,
+          margemAmeaca: arma.margemAmeaca,
+          multiplicadorCritico: arma.multiplicadorCritico,
+          alcanceMetros: alcance,
+          ehCorpoACorpo: arma.ehCorpoACorpo,
+        ),
+      );
+
+      // Adiciona variantes pagáveis de poderes de classe/raça/combate (MotorAtaqueGenericoService)
+      final opcoesPoder = MotorAtaqueGenericoService.opcoesPara(p, arma)
+          .where((o) => o.custoPm <= pmAtual)
+          .where(
+            (o) =>
+                o.bonusAtaque > 0 ||
+                o.bonusDano > 0 ||
+                (o.dadoExtra != null && o.dadoExtra!.isNotEmpty) ||
+                o.ataqueAdicional,
+          )
+          .take(3);
+
+      for (final op in opcoesPoder) {
+        final danoExtraMedio = _mediaDadoSimples(op.dadoExtra);
+        lista.add(
+          AtaqueTaticoCandidato(
+            id: '${arma.key}__${op.id}',
+            armaKeyBase: arma.key,
+            nome: '${arma.nome} + ${op.nome}',
+            bonusAtaque: prev.bonusAtaqueFinal + op.bonusAtaque,
+            expressaoDano: arma.dano,
+            bonusDanoFixo:
+                prev.bonusDanoAtributo + op.bonusDano + danoExtraMedio,
+            bonusAtaquePoder: op.bonusAtaque,
+            bonusDanoPoder: op.bonusDano,
+            ehAtaqueAdicional: op.ataqueAdicional,
+            margemAmeaca: arma.margemAmeaca,
+            multiplicadorCritico: arma.multiplicadorCritico,
+            alcanceMetros: alcance,
+            ehCorpoACorpo: arma.ehCorpoACorpo,
+            acao: op.ataqueAdicional ? TipoAcao.livre : TipoAcao.padrao,
+            custoPm: op.custoPm,
+            descricaoEfeito: op.resumo,
+          ),
+        );
+      }
+    }
+    return List.unmodifiable(lista);
+  }
+
+  static int _mediaDadoSimples(String? expr) {
+    if (expr == null || expr.trim().isEmpty) return 0;
+    final m = RegExp(r'(\d+)\s*d\s*(\d+)', caseSensitive: false).firstMatch(expr);
+    if (m == null) return 0;
+    final n = int.tryParse(m.group(1)!) ?? 0;
+    final faces = int.tryParse(m.group(2)!) ?? 0;
+    return (n * (faces + 1) / 2).round();
+  }
+
+  static List<HabilidadeTaticaCandidata> _magiasDePersonagem(
+    Personagem p, {
+    required int pmAtual,
+    required Set<String> nomesEfeitosAtivosLower,
+  }) {
+    if (p.magiasConhecidas.isEmpty || BancoDeMagias.todas.isEmpty) {
+      return const [];
+    }
+    const custosPorCirculo = [1, 3, 6, 10, 15];
+    final int modInt = p.atributos['int']?.modificador ?? 0;
+    final int modSab = p.atributos['sab']?.modificador ?? 0;
+    final int modCar = p.atributos['car']?.modificador ?? 0;
+    final int maiorMental = [modInt, modSab, modCar].reduce((a, b) => a > b ? a : b);
+    final int cdBase = 10 + (p.nivelPersonagem ~/ 2) + maiorMental;
+    final candidatas = <HabilidadeTaticaCandidata>[];
+
+    for (final magiaKey in p.magiasConhecidas) {
+      Magia? magia;
+      final keyLower = magiaKey.trim().toLowerCase();
+      for (final m in BancoDeMagias.todas) {
+        if (m.id.toLowerCase() == keyLower ||
+            m.nome.toLowerCase() == keyLower) {
+          magia = m;
+          break;
+        }
+      }
+      if (magia == null) continue;
+
+      final execLower = magia.execucao.tipo.toLowerCase();
+      // Reações puras são tratadas pelo aviso de reserva de PM, não como ação do turno
+      if (execLower.contains('rea')) continue;
+
+      final custoBase = custosPorCirculo[(magia.circulo - 1).clamp(0, 4)];
+      if (custoBase > pmAtual) continue;
+
+      final sug = ClassificadorMagiaCombate.analisar(magia);
+      if (sug.modoInicial == ModoAplicacaoMagia.utilidadeLog) continue;
+
+      final alcanceMetros = SeletorAlvoMagiaService.alcanceMetros(
+        magia.alcance.tipo,
+      );
+      final alcanceFinito = alcanceMetros.isFinite ? alcanceMetros : 90.0;
+      final ehPessoal = magia.alcance.tipo.toLowerCase().contains('pessoal');
+      final areaPadrao = magia.efeito.extrairAreaPadrao(
+        alcanceDetalhes: magia.alcance.detalhes,
+      );
+      final tipoArea = areaPadrao?.tipo;
+      final tamArea = areaPadrao?.tamanhoMetros;
+
+      final exprDado = magia.formulaBase ?? _extrairDadoTexto(magia.descricao);
+      final ehBuff = sug.modoInicial == ModoAplicacaoMagia.efeitoStat &&
+          (sug.modificadoresSugeridos.isEmpty ||
+              sug.modificadoresSugeridos.any((m) => m.valor >= 0)) &&
+          sug.condicaoSugerida == null;
+      final nomeLower = magia.nome.toLowerCase();
+      final jaAtiva = nomesEfeitosAtivosLower.any(
+        (ef) => ef.contains(nomeLower) || nomeLower.contains(ef),
+      );
+
+      candidatas.add(
+        HabilidadeTaticaCandidata(
+          id: 'magia_${magia.id}',
+          magiaId: magia.id,
+          nome: magia.nome,
+          acao: _parseTipoAcao(magia.execucao.tipo),
+          custoPm: custoBase,
+          alcanceMetros: alcanceFinito,
+          ehAlcancePessoal: ehPessoal,
+          tipoArea: tipoArea,
+          tamanhoAreaMetros: tamArea,
+          expressaoDanoOuCura: exprDado,
+          ehCura: sug.ehCura,
+          ehBuff: ehBuff,
+          jaAtiva: jaAtiva,
+          cdResistencia: magia.resistencia != null ? cdBase : null,
+          descricao: magia.descricao,
+        ),
+      );
+    }
+    return List.unmodifiable(candidatas);
+  }
+
+  static ({List<String> resumos, int pmReserva}) _reacoesDePersonagem(
+    Personagem p, {
+    required int pmAtual,
+  }) {
+    final opcoes = MotorReacaoService.opcoesParaHeroi(p, pmAtual: pmAtual);
+    if (opcoes.isEmpty) return (resumos: const <String>[], pmReserva: 0);
+    int menorPm = opcoes.first.custoPm;
+    final resumos = <String>[];
+    for (final op in opcoes) {
+      if (op.custoPm < menorPm) menorPm = op.custoPm;
+      resumos.add('${op.nome} (${op.custoPm} PM)');
+    }
+    return (resumos: List.unmodifiable(resumos), pmReserva: menorPm);
+  }
+
+  static String? _extrairDadoTexto(String texto) {
+    final m = RegExp(
+      r'(\d+)\s*d\s*(4|6|8|10|12)(?:\s*([+-])\s*(\d+))?',
+      caseSensitive: false,
+    ).firstMatch(texto);
+    if (m == null) return null;
+    final sinal = m.group(3);
+    final mod = m.group(4);
+    return '${m.group(1)}d${m.group(2)}${sinal != null && mod != null ? "$sinal$mod" : ""}';
   }
 
   static List<AtaqueTaticoCandidato> _ataquesDeCombatente(Combatente c) {

@@ -44,6 +44,144 @@ class _ArenaScreenState extends State<ArenaScreen> {
   final List<Combatente> _inimigosEscolhidos = [];
 
   bool _relatorioExibido = false;
+  bool _confirmandoSaida = false;
+  bool _dialogReacaoAberto = false;
+
+  Future<void> _exibirDialogReacao(
+    BuildContext context,
+    CombateCubit cubit,
+    ReacaoPendenteCombate reacao,
+  ) async {
+    if (_dialogReacaoAberto) return;
+    _dialogReacaoAberto = true;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF1E293B),
+          title: const Row(
+            children: [
+              Icon(Icons.shield, color: Color(0xFFFBBF24), size: 22),
+              SizedBox(width: 8),
+              Text(
+                'Reação Defensiva!',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '${reacao.atacanteNome} acertou ${reacao.defensorNome} com ${reacao.armaNome} '
+                  '(${reacao.totalAtaque} vs DEF ${reacao.defesaAlvo}) — ${reacao.danoBruto} de dano.',
+                  style: const TextStyle(color: Color(0xFFE2E8F0), fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                for (final op in reacao.opcoes) ...[
+                  FilledButton.tonal(
+                    key: Key('btn_reacao_arena_${op.id}'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF4338CA),
+                      foregroundColor: Colors.white,
+                      alignment: Alignment.centerLeft,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                    ),
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      cubit.resolverReacaoDefensiva(opcaoId: op.id);
+                    },
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '🛡️ ${op.nome} (${op.custoPm} PM)',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                        ),
+                        Text(
+                          op.resumo,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                OutlinedButton(
+                  key: const Key('btn_reacao_arena_aceitar_dano'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFF87171),
+                    side: const BorderSide(color: Color(0xFFEF4444)),
+                  ),
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    cubit.resolverReacaoDefensiva();
+                  },
+                  child: Text('Aceitar ${reacao.danoBruto} de dano (0 PM)'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } finally {
+      _dialogReacaoAberto = false;
+    }
+  }
+
+  Future<void> _confirmarSaidaArena(BuildContext context) async {
+    if (_confirmandoSaida) return;
+    _confirmandoSaida = true;
+    try {
+      final sair = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF1E293B),
+          title: const Text(
+            'Sair do Modo Arena?',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          ),
+          content: Text(
+            _fase == FaseArena.combateAtivo
+                ? 'Há um combate em andamento. Se sair agora, o progresso desta batalha será perdido.'
+                : 'Deseja sair da Arena Tática e voltar para a ficha?',
+            style: const TextStyle(color: Color(0xFFCBD5E1)),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Continuar'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFC62828),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Sair da Arena'),
+            ),
+          ],
+        ),
+      );
+      if (sair == true && context.mounted) {
+        Navigator.of(context).pop();
+      }
+    } finally {
+      _confirmandoSaida = false;
+    }
+  }
 
   @override
   void initState() {
@@ -116,6 +254,13 @@ class _ArenaScreenState extends State<ArenaScreen> {
               hashAtual,
             );
           }
+          if (state.reacaoPendente != null && !_dialogReacaoAberto) {
+            _exibirDialogReacao(
+              context,
+              context.read<CombateCubit>(),
+              state.reacaoPendente!,
+            );
+          }
           if (state.combateTerminado &&
               !_relatorioExibido &&
               _fase == FaseArena.combateAtivo) {
@@ -133,16 +278,51 @@ class _ArenaScreenState extends State<ArenaScreen> {
           builder: (context) {
             final cubit = context.read<CombateCubit>();
 
-            return Scaffold(
+            return PopScope(
+              canPop: false,
+              onPopInvokedWithResult: (didPop, _) {
+                if (!didPop) {
+                  _confirmarSaidaArena(context);
+                }
+              },
+              child: Scaffold(
               backgroundColor: const Color(0xFF0F172A),
               appBar: AppBar(
                 systemOverlayStyle: T20SystemUi.estiloEscuro,
                 backgroundColor: const Color(0xFFC62828),
+                leading: IconButton(
+                  icon: const Icon(Icons.arrow_back),
+                  tooltip: 'Sair da Arena',
+                  onPressed: () => _confirmarSaidaArena(context),
+                ),
                 title: const Text(
                   'Arena Tática T20',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 actions: [
+                  if (_fase == FaseArena.combateAtivo)
+                    PopupMenuButton<String>(
+                      key: const Key('menu_duracao_arena'),
+                      icon: const Icon(Icons.hourglass_bottom, color: Colors.white),
+                      tooltip: 'Fim de Cena / Fim de Dia',
+                      onSelected: (v) {
+                        if (v == 'cena') {
+                          cubit.encerrarCena();
+                        } else if (v == 'dia') {
+                          cubit.encerrarDia();
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: 'cena',
+                          child: Text('🎬 Fim de Cena (encerra efeitos de cena)'),
+                        ),
+                        PopupMenuItem(
+                          value: 'dia',
+                          child: Text('🌙 Fim de Dia (encerra dia e restaura PM)'),
+                        ),
+                      ],
+                    ),
                   const BotaoAjudaTela(
                     chave: ChaveDicaTela.arena,
                     corIcone: Colors.white,
@@ -204,6 +384,7 @@ class _ArenaScreenState extends State<ArenaScreen> {
                     ),
                   ],
                 ),
+              ),
               ),
             );
           },

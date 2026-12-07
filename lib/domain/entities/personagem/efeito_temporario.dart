@@ -21,6 +21,32 @@ enum TipoEfeitoTemporario {
   }
 }
 
+enum DuracaoEfeito {
+  cena,
+  dia,
+  sustentada,
+  rodadas,
+  permanente;
+
+  String get label => switch (this) {
+        DuracaoEfeito.cena => 'Cena',
+        DuracaoEfeito.dia => 'Dia',
+        DuracaoEfeito.sustentada => 'Sustentada',
+        DuracaoEfeito.rodadas => 'Rodadas',
+        DuracaoEfeito.permanente => 'Permanente',
+      };
+
+  static DuracaoEfeito fromString(String? raw) {
+    return switch (raw?.toLowerCase().trim()) {
+      'dia' => DuracaoEfeito.dia,
+      'sustentada' => DuracaoEfeito.sustentada,
+      'rodadas' || 'definida' => DuracaoEfeito.rodadas,
+      'permanente' => DuracaoEfeito.permanente,
+      _ => DuracaoEfeito.cena,
+    };
+  }
+}
+
 class EfeitoTemporario {
   final String id;
   final String nome;
@@ -30,6 +56,8 @@ class EfeitoTemporario {
   final int modPericias;
   final int modDefesa;
   final int modRd;
+  final DuracaoEfeito duracao;
+  final int? rodadasRestantes;
 
   const EfeitoTemporario({
     required this.id,
@@ -40,6 +68,8 @@ class EfeitoTemporario {
     this.modPericias = 0,
     this.modDefesa = 0,
     this.modRd = 0,
+    this.duracao = DuracaoEfeito.cena,
+    this.rodadasRestantes,
   });
 
   bool get possuiModificadorNumerico =>
@@ -72,6 +102,8 @@ class EfeitoTemporario {
     int? modPericias,
     int? modDefesa,
     int? modRd,
+    DuracaoEfeito? duracao,
+    int? rodadasRestantes,
   }) {
     return EfeitoTemporario(
       id: id ?? this.id,
@@ -82,6 +114,8 @@ class EfeitoTemporario {
       modPericias: modPericias ?? this.modPericias,
       modDefesa: modDefesa ?? this.modDefesa,
       modRd: modRd ?? this.modRd,
+      duracao: duracao ?? this.duracao,
+      rodadasRestantes: rodadasRestantes ?? this.rodadasRestantes,
     );
   }
 
@@ -95,6 +129,8 @@ class EfeitoTemporario {
       'modPericias': modPericias,
       'modDefesa': modDefesa,
       'modRd': modRd,
+      'duracao': duracao.name,
+      'rodadasRestantes': ?rodadasRestantes,
     };
   }
 
@@ -109,6 +145,8 @@ class EfeitoTemporario {
       modPericias: (json['modPericias'] as num?)?.toInt() ?? 0,
       modDefesa: (json['modDefesa'] as num?)?.toInt() ?? 0,
       modRd: (json['modRd'] as num?)?.toInt() ?? 0,
+      duracao: DuracaoEfeito.fromString(json['duracao']?.toString()),
+      rodadasRestantes: (json['rodadasRestantes'] as num?)?.toInt(),
     );
   }
 }

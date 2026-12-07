@@ -13,10 +13,14 @@ enum EscopoTatico {
 /// Ataque candidato normalizado em Dart puro (independente de UI/Flutter).
 class AtaqueTaticoCandidato extends Equatable {
   final String id;
+  final String? armaKeyBase;
   final String nome;
   final int bonusAtaque;
   final String expressaoDano;
   final int bonusDanoFixo;
+  final int bonusAtaquePoder;
+  final int bonusDanoPoder;
+  final bool ehAtaqueAdicional;
   final int margemAmeaca;
   final int multiplicadorCritico;
   final double alcanceMetros;
@@ -27,10 +31,14 @@ class AtaqueTaticoCandidato extends Equatable {
 
   const AtaqueTaticoCandidato({
     required this.id,
+    this.armaKeyBase,
     required this.nome,
     required this.bonusAtaque,
     required this.expressaoDano,
     this.bonusDanoFixo = 0,
+    this.bonusAtaquePoder = 0,
+    this.bonusDanoPoder = 0,
+    this.ehAtaqueAdicional = false,
     this.margemAmeaca = 20,
     this.multiplicadorCritico = 2,
     this.alcanceMetros = 1.5,
@@ -43,10 +51,14 @@ class AtaqueTaticoCandidato extends Equatable {
   @override
   List<Object?> get props => [
     id,
+    armaKeyBase,
     nome,
     bonusAtaque,
     expressaoDano,
     bonusDanoFixo,
+    bonusAtaquePoder,
+    bonusDanoPoder,
+    ehAtaqueAdicional,
     margemAmeaca,
     multiplicadorCritico,
     alcanceMetros,
@@ -60,6 +72,7 @@ class AtaqueTaticoCandidato extends Equatable {
 /// Habilidade ou ação especial candidata normalizada em Dart puro.
 class HabilidadeTaticaCandidata extends Equatable {
   final String id;
+  final String? magiaId;
   final String nome;
   final TipoAcao acao;
   final int custoPm;
@@ -71,11 +84,14 @@ class HabilidadeTaticaCandidata extends Equatable {
   final double? tamanhoAreaMetros;
   final String? expressaoDanoOuCura;
   final bool ehCura;
+  final bool ehBuff;
+  final bool jaAtiva;
   final int? cdResistencia;
   final String descricao;
 
   const HabilidadeTaticaCandidata({
     required this.id,
+    this.magiaId,
     required this.nome,
     this.acao = TipoAcao.padrao,
     this.custoPm = 0,
@@ -87,6 +103,8 @@ class HabilidadeTaticaCandidata extends Equatable {
     this.tamanhoAreaMetros,
     this.expressaoDanoOuCura,
     this.ehCura = false,
+    this.ehBuff = false,
+    this.jaAtiva = false,
     this.cdResistencia,
     this.descricao = '',
   });
@@ -96,6 +114,7 @@ class HabilidadeTaticaCandidata extends Equatable {
   @override
   List<Object?> get props => [
     id,
+    magiaId,
     nome,
     acao,
     custoPm,
@@ -107,6 +126,8 @@ class HabilidadeTaticaCandidata extends Equatable {
     tamanhoAreaMetros,
     expressaoDanoOuCura,
     ehCura,
+    ehBuff,
+    jaAtiva,
     cdResistencia,
     descricao,
   ];
@@ -129,6 +150,8 @@ class CombatenteTaticoSnapshot extends Equatable {
   final List<String> condicoesAtivas;
   final List<AtaqueTaticoCandidato> ataques;
   final List<HabilidadeTaticaCandidata> habilidades;
+  final List<String> reacoesDefensivasResumo;
+  final int pmReservaReacaoSugerido;
 
   const CombatenteTaticoSnapshot({
     required this.id,
@@ -146,6 +169,8 @@ class CombatenteTaticoSnapshot extends Equatable {
     this.condicoesAtivas = const [],
     this.ataques = const [],
     this.habilidades = const [],
+    this.reacoesDefensivasResumo = const [],
+    this.pmReservaReacaoSugerido = 0,
   });
 
   bool get estaAtivo => pvAtual > 0;
@@ -171,6 +196,8 @@ class CombatenteTaticoSnapshot extends Equatable {
     condicoesAtivas,
     ataques,
     habilidades,
+    reacoesDefensivasResumo,
+    pmReservaReacaoSugerido,
   ];
 }
 
@@ -301,6 +328,7 @@ enum TipoPassoTatico {
   atacar,
   usarHabilidade,
   recarregarHabilidade,
+  manobra,
   mirar,
   encerrarTurno,
 }
@@ -313,7 +341,13 @@ class PassoAcaoTatica extends Equatable {
   final String? alvoId;
   final List<String> alvosAfetadosIds;
   final String? ataqueId;
+  final String? armaKeyBase;
+  final int bonusAtaqueExtra;
+  final int bonusDanoExtra;
+  final bool ehAtaqueAdicional;
   final String? habilidadeId;
+  final String? magiaId;
+  final String? manobraTipo; // 'levantar', 'soltar', 'fintar', 'investida'
   final Posicao2D? pontoArea;
   final VerticeGrid? verticeArea;
   final int custoPm;
@@ -326,7 +360,13 @@ class PassoAcaoTatica extends Equatable {
     this.alvoId,
     this.alvosAfetadosIds = const [],
     this.ataqueId,
+    this.armaKeyBase,
+    this.bonusAtaqueExtra = 0,
+    this.bonusDanoExtra = 0,
+    this.ehAtaqueAdicional = false,
     this.habilidadeId,
+    this.magiaId,
+    this.manobraTipo,
     this.pontoArea,
     this.verticeArea,
     this.custoPm = 0,
@@ -341,7 +381,13 @@ class PassoAcaoTatica extends Equatable {
     alvoId,
     alvosAfetadosIds,
     ataqueId,
+    armaKeyBase,
+    bonusAtaqueExtra,
+    bonusDanoExtra,
+    ehAtaqueAdicional,
     habilidadeId,
+    magiaId,
+    manobraTipo,
     pontoArea,
     verticeArea,
     custoPm,

@@ -12,6 +12,7 @@ import '../../../domain/services/powers_service/effect_engine.dart';
 import '../../../domain/entities/habilidades/modelos_habilidade_duracao.dart';
 import '../../../domain/services/combate_services/calcular_stats_combatente.dart';
 import '../../../domain/services/combate_services/combate_engine.dart';
+import '../../../domain/services/combate_services/motor_reacao_service.dart';
 import '../../../domain/services/combate_services/gerenciador_duracao_combate.dart';
 import '../../../domain/services/combate_services/movimento_engine.dart';
 import '../../../domain/services/combate_services/resolver_magia_service.dart';
@@ -48,6 +49,7 @@ class CombateCubit extends Cubit<CombateState> {
   final GeometriaGrid _geometriaGrid;
   final void Function(EventoTurnClock evento)? onEventoTurnClock;
   final Map<String, Set<String>> _alvosFintadosPorAtacante = {};
+  final Map<String, int> _rodadaFintaPorPar = {};
 
   CombateCubit({
     CombateEngine? engine,
@@ -557,9 +559,25 @@ class CombateCubit extends Cubit<CombateState> {
     bool alvoEngajadoEmCorpoACorpo = false,
     int bonusAtaqueExtra = 0,
     int bonusDanoExtra = 0,
+    bool ehAtaqueAdicional = false,
+    int custoPm = 0,
+    bool permitirJanelaReacao = false,
+    bool avancarTurnoAposReacao = false,
   }) {
     final atacante = state.combatenteAtual;
     if (atacante == null) return;
+
+    if (custoPm > 0 && atacante.pmAtual < custoPm) {
+      emit(
+        state.copyWith(
+          logCombate: [
+            ...state.logCombate,
+            "⚠️ ${atacante.nome} não possui PM suficiente ($custoPm PM exigidos, tem ${atacante.pmAtual} PM)!",
+          ],
+        ),
+      );
+      return;
+    }
 
     // Validação de Alcance no Grid Tático do T20 (corpo a corpo e distância)
     final posAtacante = state.posicoesCombatentes[atacante.id];
@@ -586,7 +604,7 @@ class CombateCubit extends Cubit<CombateState> {
       }
     }
 
-    if (!gastarAcao(TipoAcao.padrao)) {
+    if (!ehAtaqueAdicional && !gastarAcao(TipoAcao.padrao)) {
       emit(
         state.copyWith(
           logCombate: [
@@ -607,6 +625,13 @@ class CombateCubit extends Cubit<CombateState> {
       defensor,
       state.efeitosAtivos,
     );
+    final deltaPericiaAtq = arma.ehCorpoACorpo
+        ? (statsAtacante.modLuta - atacante.modLuta)
+        : (statsAtacante.modPontaria - atacante.modPontaria);
+    final deltaDanoFor =
+        (atacante is! CombatenteMonstro && arma.somaForcaAoDano)
+            ? (statsAtacante.modForca - atacante.modForca)
+            : 0;
     final resultado = _engine.executarAtaque(
       atacante: atacante,
       defensor: defensor,
@@ -615,13 +640,65 @@ class CombateCubit extends Cubit<CombateState> {
       mirou: state.mirouNesteTurno,
       ataqueNaoLetal: state.ataqueNaoLetalAtivo,
       bonusAtaqueExtra:
-          bonusAtaqueExtra + hooks.ataque + statsAtacante.bonusAtaque,
-      bonusDanoExtra: bonusDanoExtra + hooks.dano + statsAtacante.bonusDano,
+          bonusAtaqueExtra +
+          hooks.ataque +
+          statsAtacante.bonusAtaque +
+          deltaPericiaAtq,
+      bonusDanoExtra:
+          bonusDanoExtra + hooks.dano + statsAtacante.bonusDano + deltaDanoFor,
       bonusDefesaDefensorExtra: statsDefensor.defesa - defensor.defesa,
     );
 
-    // Aplica o dano no defensor usando as regras de ciclo de vida do T20
-    List<Combatente> novaFila = state.filaIniciativa;
+    // Janela de Reação Defensiva (T20): só pausa se o herói defensor REALMENTE
+    // tiver uma reação defensiva na ficha (Campo de Força, Durão, Armadura Arcana, etc.) e PM!
+    if (permitirJanelaReacao &&
+        resultado.acerto &&
+        resultado.danoTotal > 0 &&
+        defensor is CombatenteJogador &&
+        defensor.time == TimeCombatente.heroi) {
+      final opcoesReacao = MotorReacaoService.opcoesParaHeroi(
+        defensor.ficha,
+        pmAtual: defensor.pmAtual,
+        ehCorpoACorpo: arma.ehCorpoACorpo,
+      );
+      if (opcoesReacao.isNotEmpty) {
+        emit(
+          state.copyWith(
+            reacaoPendente: ReacaoPendenteCombate(
+              atacanteId: atacante.id,
+              atacanteNome: atacante.nome,
+              defensorId: defensor.id,
+              defensorNome: defensor.nome,
+              armaNome: arma.nome,
+              totalAtaque: resultado.totalAtaque,
+              defesaAlvo: resultado.defesaAlvo,
+              danoBruto: resultado.danoTotal,
+              rdExtraDefensor: statsDefensor.rdExtra,
+              ehCorpoACorpo: arma.ehCorpoACorpo,
+              resultadoAtaque: resultado,
+              opcoes: opcoesReacao,
+              avancarTurnoAposResolver: avancarTurnoAposReacao,
+            ),
+            logCombate: [
+              ...state.logCombate,
+              '⚡ ${atacante.nome} acertou ${defensor.nome} (${resultado.totalAtaque} vs DEF ${resultado.defesaAlvo} • ${resultado.danoTotal} dano) — aguardando reação defensiva!',
+            ],
+          ),
+        );
+        return;
+      }
+    }
+
+    // Aplica o dano no defensor e desconta PM do atacante (se Ataque Especial / Ataque Extra / Golpe Divino etc.)
+    List<Combatente> novaFila = custoPm > 0
+        ? state.filaIniciativa
+            .map(
+              (c) => c.id == atacante.id
+                  ? c.copyWith(pmAtual: max(0, c.pmAtual - custoPm))
+                  : c,
+            )
+            .toList()
+        : state.filaIniciativa;
     var novasPosicoes = state.posicoesCombatentes;
     final logsExtrasInvocacao = <String>[];
     bool defensorMorreu = false;
@@ -631,6 +708,7 @@ class CombateCubit extends Cubit<CombateState> {
           final ferido = resultado.aplicarAo(
             c,
             naoLetal: state.ataqueNaoLetalAtivo,
+            rdExtra: statsDefensor.rdExtra,
           );
           if (ferido.estaMorto && !c.estaMorto) {
             defensorMorreu = true;
@@ -775,6 +853,7 @@ class CombateCubit extends Cubit<CombateState> {
 
     if (resultado.sucesso && !jaEstavaDesprevenido) {
       (_alvosFintadosPorAtacante[atacante.id] ??= <String>{}).add(defensor.id);
+      _rodadaFintaPorPar['${atacante.id}->${defensor.id}'] = state.rodadaAtual;
     }
 
     final novaFila = state.filaIniciativa.map((c) {
@@ -797,6 +876,18 @@ class CombateCubit extends Cubit<CombateState> {
   }) {
     final atacante = state.combatenteAtual;
     if (atacante == null) return;
+
+    if (atacante.estaCaido || atacante.estaAgarrado) {
+      emit(
+        state.copyWith(
+          logCombate: [
+            ...state.logCombate,
+            "⚠️ ${atacante.nome} não pode Atropelar enquanto estiver ${atacante.estaAgarrado ? 'agarrado' : 'caído'}!",
+          ],
+        ),
+      );
+      return;
+    }
 
     final posAtacante = state.posicoesCombatentes[atacante.id];
     final posDefensor = state.posicoesCombatentes[defensor.id];
@@ -861,6 +952,21 @@ class CombateCubit extends Cubit<CombateState> {
   }) {
     final atacante = state.combatenteAtual;
     if (atacante == null) return;
+
+    if (atacante.estaCaido || atacante.estaAgarrado || atacante.estaLento) {
+      final cond = atacante.estaAgarrado
+          ? 'agarrado'
+          : (atacante.estaCaido ? 'caído' : 'lento');
+      emit(
+        state.copyWith(
+          logCombate: [
+            ...state.logCombate,
+            "⚠️ ${atacante.nome} não pode fazer Investida enquanto estiver $cond (regra T20)!",
+          ],
+        ),
+      );
+      return;
+    }
 
     if (!arma.ehCorpoACorpo) {
       emit(
@@ -1010,9 +1116,15 @@ class CombateCubit extends Cubit<CombateState> {
       defensor,
       state.efeitosAtivos,
     );
+    final deltaLutaInv = statsAtacante.modLuta - atacante.modLuta;
+    final deltaForInv =
+        (atacante is! CombatenteMonstro && arma.somaForcaAoDano)
+            ? (statsAtacante.modForca - atacante.modForca)
+            : 0;
     final resInvestida = _engine.executarInvestida(
-      bonusAtaqueExtra: hooks.ataque + statsAtacante.bonusAtaque,
-      bonusDanoExtra: hooks.dano + statsAtacante.bonusDano,
+      bonusAtaqueExtra:
+          hooks.ataque + statsAtacante.bonusAtaque + deltaLutaInv,
+      bonusDanoExtra: hooks.dano + statsAtacante.bonusDano + deltaForInv,
       bonusDefesaDefensorExtra: statsDefensor.defesa - defensor.defesa,
       atacante: atacante,
       defensor: defensor,
@@ -1026,7 +1138,10 @@ class CombateCubit extends Cubit<CombateState> {
     if (resInvestida.ataque.acerto && resInvestida.ataque.danoTotal > 0) {
       novaFila = novaFila.map((c) {
         if (c.id == defensor.id) {
-          final ferido = resInvestida.ataque.aplicarAo(c);
+          final ferido = resInvestida.ataque.aplicarAo(
+            c,
+            rdExtra: statsDefensor.rdExtra,
+          );
           if (ferido.estaMorto && !c.estaMorto) defensorMorreu = true;
           return ferido;
         }
@@ -1049,7 +1164,9 @@ class CombateCubit extends Cubit<CombateState> {
         descricaoEfeito: '-2 na Defesa até o início do próximo turno (Investida).',
         combatenteId: atacante.id,
         conjuradorId: atacante.id,
-        duracaoTipo: TipoDuracao.cena,
+        duracaoTipo: TipoDuracao.definida,
+        unidadeDuracao: UnidadeDuracao.rodada,
+        rodadasRestantes: 1,
         modificadores: const [
           ModificadorStatEfeito(alvo: AlvoStatEfeito.defesa, valor: -2),
         ],
@@ -1259,6 +1376,41 @@ class CombateCubit extends Cubit<CombateState> {
           .toList();
     }
 
+    // Expira Fintas criadas pelo combatente que está encerrando o turno em rodadas anteriores
+    // (Regra T20 R61: dura até o fim do próximo turno do atacante)
+    final combatenteEncerrando =
+        (proximoIndex >= 0 && proximoIndex < filaAtualizada.length)
+        ? filaAtualizada[proximoIndex]
+        : null;
+    if (combatenteEncerrando != null) {
+      final fintados = _alvosFintadosPorAtacante[combatenteEncerrando.id];
+      if (fintados != null && fintados.isNotEmpty) {
+        final expirados = <String>{};
+        for (final alvoId in fintados) {
+          final chave = '${combatenteEncerrando.id}->$alvoId';
+          final rodadaCriacao = _rodadaFintaPorPar[chave];
+          if (rodadaCriacao != null && rodadaCriacao < state.rodadaAtual) {
+            expirados.add(alvoId);
+            _rodadaFintaPorPar.remove(chave);
+          }
+        }
+        if (expirados.isNotEmpty) {
+          fintados.removeAll(expirados);
+          filaAtualizada = filaAtualizada.map((c) {
+            if (!expirados.contains(c.id)) return c;
+            novosLogs.add(
+              "⏱️ Finta de ${combatenteEncerrando.nome} em ${c.nome} expirou (fim do próximo turno).",
+            );
+            return c.copyWith(
+              condicoesAtivas: c.condicoesAtivas
+                  .where((cond) => cond != CondicaoCombatente.desprevenido)
+                  .toList(),
+            );
+          }).toList();
+        }
+      }
+    }
+
     // Avança até encontrar um combatente capaz de agir, processando sangramento e
     // pulando múltiplos surpreendidos na 1ª rodada (R69/R70) ou mortos/inconscientes.
     final maxPassos = filaAtualizada.length * 2;
@@ -1367,23 +1519,8 @@ class CombateCubit extends Cubit<CombateState> {
   }
 
   /// Converte o tipo de alcance da Magia para a distância máxima em metros no T20
-  double calcularAlcanceMetrosMagia(AlcanceMagia alcance) {
-    switch (alcance.tipo.toLowerCase()) {
-      case 'pessoal':
-        return 0.0;
-      case 'toque':
-        return 1.5;
-      case 'curto':
-        return 9.0;
-      case 'medio':
-      case 'médio':
-        return 30.0;
-      case 'longo':
-        return 90.0;
-      default:
-        return 9.0;
-    }
-  }
+  double calcularAlcanceMetrosMagia(AlcanceMagia alcance) =>
+      SeletorAlvoMagiaService.alcanceMetros(alcance.tipo);
 
   /// Retorna o custo base de PM em Tormenta 20 conforme o círculo da magia
   int calcularCustoPmMagia(Magia magia) {
@@ -1566,7 +1703,58 @@ class CombateCubit extends Cubit<CombateState> {
     );
   }
 
-  /// Executa o lançamento de magia com validação de PM, ação e alcance métrico
+  /// Rola teste de resistência (Fortitude, Reflexos ou Vontade) de um alvo contra a CD de uma magia.
+  ({
+    bool passou,
+    int d20,
+    int bonus,
+    int total,
+    String pericia,
+    bool anula,
+    bool reduzMetade,
+  }) _rolarTesteResistenciaMagia({
+    required Combatente alvo,
+    required ResistenciaMagia resistencia,
+    required int cdMagia,
+    Random? rng,
+  }) {
+    final tipoLower = (resistencia.tipoTeste ?? 'fortitude').toLowerCase();
+    final statsAlvo = CalcularStatsCombatente.calcular(
+      alvo,
+      state.efeitosAtivos,
+    );
+    final String periciaLabel;
+    final int bonus;
+    if (tipoLower.contains('ref')) {
+      periciaLabel = 'Reflexos';
+      bonus = statsAlvo.detalhes['reflexos']?.valorFinal ?? alvo.modReflexos;
+    } else if (tipoLower.contains('von')) {
+      periciaLabel = 'Vontade';
+      bonus = statsAlvo.detalhes['vontade']?.valorFinal ?? alvo.modVontade;
+    } else {
+      periciaLabel = 'Fortitude';
+      bonus = statsAlvo.detalhes['fortitude']?.valorFinal ?? alvo.modFortitude;
+    }
+
+    final d20 = (rng ?? Random()).nextInt(20) + 1;
+    final total = d20 + bonus;
+    final passou = total >= cdMagia;
+    final resEff = resistencia.resultadoSucesso.toLowerCase();
+    final reduzMetade = resEff.contains('metade') || resEff.contains('parcial');
+    final anula = !reduzMetade && (resEff.contains('evita') || resEff.contains('anula'));
+    return (
+      passou: passou,
+      d20: d20,
+      bonus: bonus,
+      total: total,
+      pericia: periciaLabel,
+      anula: anula,
+      reduzMetade: reduzMetade,
+    );
+  }
+
+  /// Executa o lançamento de magia com validação de PM, ação, alcance métrico
+  /// e teste de resistência do alvo contra a CD da magia (T20).
   void lancarMagia({
     required Magia magia,
     Combatente? alvo,
@@ -1578,6 +1766,10 @@ class CombateCubit extends Cubit<CombateState> {
     int? custoPmOverride,
     String? resumoRolagem,
     String? resumoArea,
+    int? cdMagiaOverride,
+    bool ignorarTesteResistencia = false,
+    Random? rngResistencia,
+    String? execucaoOverride,
   }) {
     final lancador = state.combatenteAtual;
     if (lancador == null) return;
@@ -1626,20 +1818,25 @@ class CombateCubit extends Cubit<CombateState> {
       }
     }
 
-    // 3. Validação da Ação exigida (padrão, movimento, etc.)
-    final tipoAcao = magia.execucao.tipo.toLowerCase().contains('movimento')
-        ? TipoAcao.movimento
-        : TipoAcao.padrao;
-    if (!gastarAcao(tipoAcao)) {
-      emit(
-        state.copyWith(
-          logCombate: [
-            ...state.logCombate,
-            "⚠️ ${lancador.nome} não possui ação disponível para lançar ${magia.nome}!",
-          ],
-        ),
-      );
-      return;
+    // 3. Validação da Ação exigida (livre/reação não consome ação padrão nem movimento!)
+    final execNorm = (execucaoOverride ?? magia.execucao.tipo).toLowerCase();
+    final ehLivreOuReacao =
+        execNorm.contains('livre') || execNorm.contains('rea');
+    if (!ehLivreOuReacao) {
+      final tipoAcao = execNorm.contains('movimento')
+          ? TipoAcao.movimento
+          : TipoAcao.padrao;
+      if (!gastarAcao(tipoAcao)) {
+        emit(
+          state.copyWith(
+            logCombate: [
+              ...state.logCombate,
+              "⚠️ ${lancador.nome} não possui ação disponível para lançar ${magia.nome}!",
+            ],
+          ),
+        );
+        return;
+      }
     }
     // 4. Deduz o PM do Lançador e atualiza a fila de combate
     final lancadorComMenosPm = lancador.copyWith(
@@ -1667,6 +1864,15 @@ class CombateCubit extends Cubit<CombateState> {
         : (alvo != null ? <Combatente>[alvo] : const <Combatente>[]);
     final idsAlvos = listaAlvos.map((a) => a.id).toSet();
 
+    final resMagia = magia.resistencia;
+    final exigeResistencia =
+        !ignorarTesteResistencia &&
+        !ehCura &&
+        resMagia != null &&
+        resMagia.resultadoSucesso.toLowerCase() != 'nenhuma';
+    final cdEfetiva = cdMagiaOverride ??
+        CalcularStatsCombatente.calcular(lancador, state.efeitosAtivos).cdMagias;
+
     if (idsAlvos.isNotEmpty && valorDanoOuCura != null && valorDanoOuCura > 0) {
       novaFila = novaFila.map((c) {
         if (idsAlvos.contains(c.id)) {
@@ -1690,8 +1896,36 @@ class CombateCubit extends Cubit<CombateState> {
             }
             return atualizado;
           } else {
+            int danoEfetivo = valorDanoOuCura;
+            if (exigeResistencia && c.time != lancador.time) {
+              final teste = _rolarTesteResistenciaMagia(
+                alvo: c,
+                resistencia: resMagia,
+                cdMagia: cdEfetiva,
+                rng: rngResistencia,
+              );
+              final sinalB = teste.bonus >= 0 ? '+${teste.bonus}' : '${teste.bonus}';
+              if (teste.passou) {
+                if (teste.anula) {
+                  novosLogs.add(
+                    "🛡️ ${c.nome} passou em ${teste.pericia} (d20 ${teste.d20} $sinalB = ${teste.total} ≥ CD $cdEfetiva) e anulou ${magia.nome}!",
+                  );
+                  return c;
+                }
+                if (teste.reduzMetade) {
+                  danoEfetivo = valorDanoOuCura ~/ 2;
+                  novosLogs.add(
+                    "🛡️ ${c.nome} passou em ${teste.pericia} (d20 ${teste.d20} $sinalB = ${teste.total} ≥ CD $cdEfetiva) — dano reduzido à metade ($danoEfetivo)!",
+                  );
+                }
+              } else {
+                novosLogs.add(
+                  "🎯 ${c.nome} falhou em ${teste.pericia} (d20 ${teste.d20} $sinalB = ${teste.total} < CD $cdEfetiva)!",
+                );
+              }
+            }
             final atualizado = c.aplicarDano(
-              valorDanoOuCura,
+              danoEfetivo,
               tipo: tipoDano,
             );
             final delta = atualizado.pvAtual - c.pvAtual;
@@ -1727,6 +1961,193 @@ class CombateCubit extends Cubit<CombateState> {
         logCombate: [...state.logCombate, ...novosLogs],
       ),
     );
+  }
+
+  /// 7f. Manobras Opostas oficiais do T20 (Derrubar, Agarrar, Empurrar — Luta vs Luta, 1,5m)
+  void executarManobraOposta({
+    required Combatente defensor,
+    required String tipo, // 'derrubar' | 'agarrar' | 'empurrar'
+    int? d20Atacante,
+    int? d20Defensor,
+  }) {
+    final atacante = state.combatenteAtual;
+    if (atacante == null) return;
+
+    final posAtacante = state.posicoesCombatentes[atacante.id];
+    final posDefensor = state.posicoesCombatentes[defensor.id];
+    if (posAtacante != null && posDefensor != null) {
+      final distMetros = posAtacante.distanciaMetrosAreas(
+        posDefensor,
+        tamanhoEsta: atacante.tamanhoQuadrados,
+        tamanhoOutra: defensor.tamanhoQuadrados,
+      );
+      if (distMetros > 1.5 + 0.001) {
+        emit(
+          state.copyWith(
+            logCombate: [
+              ...state.logCombate,
+              "⚠️ ${defensor.nome} está fora de alcance corpo a corpo (${distMetros.toStringAsFixed(1)}m > 1,5m) para $tipo!",
+            ],
+          ),
+        );
+        return;
+      }
+    }
+
+    if (!gastarAcao(TipoAcao.padrao)) {
+      emit(
+        state.copyWith(
+          logCombate: [
+            ...state.logCombate,
+            "⚠️ ${atacante.nome} não possui Ação Padrão para $tipo!",
+          ],
+        ),
+      );
+      return;
+    }
+
+    final rng = Random();
+    final statsAtk = CalcularStatsCombatente.calcular(
+      atacante,
+      state.efeitosAtivos,
+    );
+    final statsDef = CalcularStatsCombatente.calcular(
+      defensor,
+      state.efeitosAtivos,
+    );
+    final rAtk = d20Atacante ?? (rng.nextInt(20) + 1);
+    final rDef = d20Defensor ?? (rng.nextInt(20) + 1);
+    final totAtk = rAtk + statsAtk.modLuta + statsAtk.bonusAtaque;
+    final totDef = rDef + statsDef.modLuta + statsDef.bonusAtaque;
+    final venceu = totAtk >= totDef;
+
+    var novaFila = List<Combatente>.from(state.filaIniciativa);
+    var novasPos = Map<String, Posicao2D>.from(state.posicoesCombatentes);
+    final String log;
+
+    if (!venceu) {
+      log =
+          "🛡️ ${atacante.nome} tentou ${tipo.toUpperCase()} ${defensor.nome} (Luta $totAtk vs $totDef) e falhou.";
+    } else if (tipo == 'derrubar') {
+      novaFila = novaFila.map((c) {
+        if (c.id != defensor.id) return c;
+        if (c.estaCaido) return c;
+        return c.copyWith(
+          condicoesAtivas: [...c.condicoesAtivas, CondicaoCombatente.caido],
+        );
+      }).toList();
+      log =
+          "💥 ${atacante.nome} DERRUBOU ${defensor.nome} (Luta $totAtk vs $totDef)! ${defensor.nome} está CAÍDO (-5 Def corpo a corpo; precisa de Ação de Movimento para levantar).";
+    } else if (tipo == 'agarrar') {
+      novaFila = novaFila.map((c) {
+        if (c.id == defensor.id) {
+          final conds = {...c.condicoesAtivas, CondicaoCombatente.agarrado, CondicaoCombatente.desprevenido}.toList();
+          return c.copyWith(condicoesAtivas: conds);
+        }
+        if (c.id == atacante.id) {
+          final conds = {...c.condicoesAtivas, CondicaoCombatente.agarrado}.toList();
+          return c.copyWith(condicoesAtivas: conds);
+        }
+        return c;
+      }).toList();
+      log =
+          "🤼 ${atacante.nome} AGARROU ${defensor.nome} (Luta $totAtk vs $totDef)! Ambos ficam imóveis (desl. 0m) até se soltarem.";
+    } else {
+      final quadrados = 1 + ((totAtk - totDef) ~/ 5);
+      int movidos = 0;
+      if (posAtacante != null && posDefensor != null) {
+        final dx = (posDefensor.x - posAtacante.x).sign;
+        final dy = (posDefensor.y - posAtacante.y).sign;
+        final dirX = (dx == 0 && dy == 0) ? 1 : dx;
+        var atualPos = posDefensor;
+        final ocupadas = <Posicao2D>{
+          for (final e in novasPos.entries)
+            if (e.key != defensor.id) e.value,
+        };
+        for (int q = 0; q < quadrados; q++) {
+          final prox = Posicao2D(atualPos.x + dirX, atualPos.y + dy);
+          if (prox.x < 0 ||
+              prox.y < 0 ||
+              prox.x >= state.mapaGrid.largura ||
+              prox.y >= state.mapaGrid.altura) {
+            break;
+          }
+          if (state.mapaGrid.obterTerreno(prox) == TipoTerreno.obstaculo ||
+              ocupadas.contains(prox)) {
+            break;
+          }
+          atualPos = prox;
+          movidos++;
+        }
+        novasPos[defensor.id] = atualPos;
+      }
+      log =
+          "💨 ${atacante.nome} EMPURROU ${defensor.nome} (Luta $totAtk vs $totDef) por ${(movidos * 1.5).toStringAsFixed(1)}m!";
+    }
+
+    emit(
+      state.copyWith(
+        filaIniciativa: novaFila,
+        posicoesCombatentes: novasPos,
+        logCombate: [...state.logCombate, log],
+      ),
+    );
+  }
+
+  /// 7g. Levantar-se (Ação de Movimento quando Caído) ou Soltar-se (Ação Padrão quando Agarrado)
+  void executarLevantarOuSoltar() {
+    final atual = state.combatenteAtual;
+    if (atual == null) return;
+
+    if (atual.estaCaido) {
+      if (!gastarAcao(TipoAcao.movimento)) {
+        registrarLog("⚠️ ${atual.nome} precisa de 1 Ação de Movimento para levantar-se!");
+        return;
+      }
+      final novaFila = state.filaIniciativa.map((c) {
+        if (c.id != atual.id) return c;
+        return c.copyWith(
+          condicoesAtivas: c.condicoesAtivas
+              .where((cond) => cond != CondicaoCombatente.caido)
+              .toList(),
+        );
+      }).toList();
+      emit(
+        state.copyWith(
+          filaIniciativa: novaFila,
+          deslocamentoRestanteMetros: atual.deslocamentoMetros,
+          logCombate: [
+            ...state.logCombate,
+            "🧍 ${atual.nome} gastou 1 Ação de Movimento e levantou-se.",
+          ],
+        ),
+      );
+      return;
+    }
+
+    if (atual.estaAgarrado) {
+      if (!gastarAcao(TipoAcao.padrao)) {
+        registrarLog("⚠️ ${atual.nome} precisa de 1 Ação Padrão para se soltar!");
+        return;
+      }
+      final novaFila = state.filaIniciativa.map((c) {
+        if (!c.estaAgarrado) return c;
+        return c.copyWith(
+          condicoesAtivas: c.condicoesAtivas
+              .where((cond) => cond != CondicaoCombatente.agarrado)
+              .toList(),
+        );
+      }).toList();
+      emit(
+        state.copyWith(
+          filaIniciativa: novaFila,
+          logCombate: [
+            ...state.logCombate,
+            "🔓 ${atual.nome} gastou 1 Ação Padrão e se soltou do agarrão!",
+          ],
+        ),
+      );
+    }
   }
 
   /// 10. Aplica ajuste direto de dano ou cura no combatente (Pilar VTT: Resolução Rápida na Mesa)
@@ -1802,7 +2223,21 @@ class CombateCubit extends Cubit<CombateState> {
     bool consomeAcaoPadrao = true,
     bool ehCura = false,
     TipoDano? tipoDano,
+    int custoPm = 0,
   }) {
+    final atacante = state.combatenteAtual;
+    if (custoPm > 0 && atacante != null && atacante.pmAtual < custoPm) {
+      emit(
+        state.copyWith(
+          logCombate: [
+            ...state.logCombate,
+            "⚠️ ${atacante.nome} não possui PM suficiente ($custoPm PM exigidos, tem ${atacante.pmAtual} PM)!",
+          ],
+        ),
+      );
+      return;
+    }
+
     if (consomeAcaoPadrao && !gastarAcao(TipoAcao.padrao)) {
       emit(
         state.copyWith(
@@ -1815,14 +2250,20 @@ class CombateCubit extends Cubit<CombateState> {
       return;
     }
 
+    final atacanteId = atacante?.id;
     var novaFila = state.filaIniciativa.map((c) {
-      if (c.id == alvo.id) {
-        return ehCura ? c.aplicarCura(dano) : c.aplicarDano(dano, tipo: tipoDano);
+      var atualizado = c;
+      if (custoPm > 0 && atacanteId != null && c.id == atacanteId) {
+        atualizado = atualizado.copyWith(pmAtual: max(0, atualizado.pmAtual - custoPm));
       }
-      return c;
+      if (c.id == alvo.id) {
+        atualizado = ehCura
+            ? atualizado.aplicarCura(dano)
+            : atualizado.aplicarDano(dano, tipo: tipoDano);
+      }
+      return atualizado;
     }).toList();
 
-    final atacanteId = state.combatenteAtual?.id;
     if (!ehCura && consomeAcaoPadrao && atacanteId != null) {
       novaFila = _consumirFintaAposAtaque(novaFila, atacanteId, alvo.id);
     }
@@ -1846,23 +2287,50 @@ class CombateCubit extends Cubit<CombateState> {
     emit(state.copyWith(logCombate: [...state.logCombate, mensagem]));
   }
 
-  /// Adiciona um efeito ativo (ex: buffs de magia) no combatente
+  /// Adiciona um efeito ativo (ex: buffs/debuffs de magia) no combatente alvo,
+  /// descontando PM do conjurador (e não do alvo, quando for aliado/inimigo).
   void adicionarEfeitoAtivo(EfeitoAtivoCombate efeito, {int? custoPm}) {
+    adicionarEfeitosAtivosMultiplos(
+      [efeito],
+      custoPm: custoPm,
+      conjuradorId: efeito.conjuradorId,
+    );
+  }
+
+  /// Aplica um ou mais efeitos ativos (buff/debuff em múltiplos alvos) gastando
+  /// PM uma única vez do conjurador. Se [resistencia] for informada, inimigos
+  /// rolam teste de resistência contra [cdMagia] antes de receber o efeito.
+  void adicionarEfeitosAtivosMultiplos(
+    List<EfeitoAtivoCombate> efeitos, {
+    int? custoPm,
+    String? conjuradorId,
+    String? condicaoAplicar,
+    ResistenciaMagia? resistencia,
+    int? cdMagia,
+    Random? rngResistencia,
+  }) {
+    if (efeitos.isEmpty) return;
     List<Combatente> novaFila = state.filaIniciativa;
     final novosLogs = <String>[];
 
-    if (custoPm != null && custoPm > 0) {
-      final combatente = state.filaIniciativa.firstWhere(
-        (c) => c.id == efeito.combatenteId,
-        orElse: () => state.combatenteAtual!,
-      );
+    final pagadorId =
+        conjuradorId ??
+        efeitos.first.conjuradorId ??
+        state.combatenteAtual?.id ??
+        efeitos.first.combatenteId;
 
-      if (combatente.pmAtual < custoPm) {
+    final pagador = state.filaIniciativa.firstWhere(
+      (c) => c.id == pagadorId,
+      orElse: () => state.combatenteAtual ?? state.filaIniciativa.first,
+    );
+
+    if (custoPm != null && custoPm > 0) {
+      if (pagador.pmAtual < custoPm) {
         emit(
           state.copyWith(
             logCombate: [
               ...state.logCombate,
-              "⚠️ ${combatente.nome} não tem PM suficiente (${combatente.pmAtual} PM) para ativar ${efeito.nome} ($custoPm PM)!",
+              "⚠️ ${pagador.nome} não tem PM suficiente (${pagador.pmAtual} PM) para ativar ${efeitos.first.nome} ($custoPm PM)!",
             ],
           ),
         );
@@ -1870,20 +2338,108 @@ class CombateCubit extends Cubit<CombateState> {
       }
 
       novaFila = novaFila.map((c) {
-        if (c.id == combatente.id) {
+        if (c.id == pagador.id) {
           return c.copyWith(pmAtual: c.pmAtual - custoPm);
         }
         return c;
       }).toList();
-      novosLogs.add("✨ ${combatente.nome} ativou o efeito '${efeito.nome}' gastando $custoPm PM.");
-    } else {
-      novosLogs.add("✨ Efeito '${efeito.nome}' ativado (${efeito.descricaoEfeito}).");
+    }
+
+    // Filtra efeitos contra inimigos usando Teste de Resistência vs CD da Magia
+    final exigeResistencia =
+        resistencia != null &&
+        resistencia.resultadoSucesso.toLowerCase() != 'nenhuma';
+    final cdEfetiva = cdMagia ??
+        CalcularStatsCombatente.calcular(pagador, state.efeitosAtivos).cdMagias;
+
+    final efeitosAplicados = <EfeitoAtivoCombate>[];
+    for (final ef in efeitos) {
+      final alvo = state.filaIniciativa
+          .where((c) => c.id == ef.combatenteId)
+          .firstOrNull;
+      if (exigeResistencia && alvo != null && alvo.time != pagador.time) {
+        final teste = _rolarTesteResistenciaMagia(
+          alvo: alvo,
+          resistencia: resistencia,
+          cdMagia: cdEfetiva,
+          rng: rngResistencia,
+        );
+        final sinalB = teste.bonus >= 0 ? '+${teste.bonus}' : '${teste.bonus}';
+        if (teste.passou) {
+          novosLogs.add(
+            "🛡️ ${alvo.nome} passou em ${teste.pericia} (d20 ${teste.d20} $sinalB = ${teste.total} ≥ CD $cdEfetiva) e resistiu a '${ef.nome}'!",
+          );
+          continue;
+        } else {
+          novosLogs.add(
+            "🎯 ${alvo.nome} falhou em ${teste.pericia} (d20 ${teste.d20} $sinalB = ${teste.total} < CD $cdEfetiva) — afetado por '${ef.nome}'!",
+          );
+        }
+      }
+      efeitosAplicados.add(ef);
+    }
+
+    if (custoPm != null && custoPm > 0) {
+      final nomesAlvos = efeitosAplicados
+          .map(
+            (e) => state.filaIniciativa
+                .where((c) => c.id == e.combatenteId)
+                .firstOrNull
+                ?.nome,
+          )
+          .whereType<String>()
+          .toList();
+      final alvoTxt = nomesAlvos.isEmpty ? '' : ' em ${nomesAlvos.join(", ")}';
+      final resumoMods = efeitos.first.todosModificadores
+          .map((m) => m.rotuloCurto)
+          .join(', ');
+      final detalhe = [
+        if (resumoMods.isNotEmpty) resumoMods,
+        if (condicaoAplicar != null && condicaoAplicar.trim().isNotEmpty)
+          'Condição: ${condicaoAplicar.trim()}',
+      ].join(' • ');
+      novosLogs.insert(
+        0,
+        "✨ ${pagador.nome} lançou '${efeitos.first.nome}'$alvoTxt${detalhe.isNotEmpty ? ' ($detalhe)' : ''} gastando $custoPm PM.",
+      );
+    } else if (efeitosAplicados.isNotEmpty) {
+      novosLogs.add(
+        "✨ Efeito '${efeitos.first.nome}' ativado (${efeitos.first.descricaoEfeito}).",
+      );
+    }
+
+    if (condicaoAplicar != null &&
+        condicaoAplicar.trim().isNotEmpty &&
+        efeitosAplicados.isNotEmpty) {
+      final condNorm = condicaoAplicar
+          .trim()
+          .toLowerCase()
+          .replaceAll('í', 'i')
+          .replaceAll('á', 'a')
+          .replaceAll('é', 'e')
+          .replaceAll('ó', 'o')
+          .replaceAll('ú', 'u')
+          .replaceAll('ç', 'c');
+      final condEnum = CondicaoCombatente.values
+          .where((v) => v.name.toLowerCase() == condNorm)
+          .firstOrNull;
+      if (condEnum != null) {
+        final alvosIds = efeitosAplicados.map((e) => e.combatenteId).toSet();
+        novaFila = novaFila.map((c) {
+          if (!alvosIds.contains(c.id)) return c;
+          if (c.condicoesAtivas.contains(condEnum)) return c;
+          return c.copyWith(condicoesAtivas: [...c.condicoesAtivas, condEnum]);
+        }).toList();
+      }
     }
 
     emit(
       state.copyWith(
         filaIniciativa: novaFila,
-        efeitosAtivos: [...state.efeitosAtivos, efeito],
+        efeitosAtivos: [...state.efeitosAtivos, ...efeitosAplicados],
+        celulasAlcanceMagia: const {},
+        celulasAreaMagia: const {},
+        limparCentroAreaMagia: true,
         logCombate: [...state.logCombate, ...novosLogs],
       ),
     );
@@ -1939,10 +2495,13 @@ class CombateCubit extends Cubit<CombateState> {
 
   /// Cria uma entidade invocada em um ponto desocupado dentro do alcance da magia,
   /// inserindo-a na ordem de iniciativa com o snapshot congelado da [ConjuracaoResolvida].
+  /// Se [ajustarPontoProximoSeOcupado] for true e o ponto escolhido estiver ocupado,
+  /// escolhe automaticamente a célula desocupada mais próxima dentro do alcance.
   bool conjurarEntidade({
     required ConjuracaoResolvida conjuracao,
     required Posicao2D ponto,
     int? iniciativaValor,
+    bool ajustarPontoProximoSeOcupado = false,
   }) {
     if (conjuracao.invocacaoResolvida == null) return false;
     final conjurador = state.filaIniciativa
@@ -1961,13 +2520,24 @@ class CombateCubit extends Cubit<CombateState> {
       conjuracao,
       apenasPontosDesocupados: true,
     );
+    var pontoFinal = ponto;
     final check = SeletorAlvoMagiaService.validarPonto(
-      ponto: ponto,
+      ponto: pontoFinal,
       opcoes: opcoes,
     );
     if (!check.valido) {
-      registrarLog('⚠️ ${check.motivo}');
-      return false;
+      if (ajustarPontoProximoSeOcupado && opcoes.pontosValidos.isNotEmpty) {
+        final lista = opcoes.pontosValidos.toList()
+          ..sort(
+            (a, b) => a
+                .distanciaMetros(ponto)
+                .compareTo(b.distanciaMetros(ponto)),
+          );
+        pontoFinal = lista.first;
+      } else {
+        registrarLog('⚠️ ${check.motivo}');
+        return false;
+      }
     }
 
     final idAtualAntes = state.combatenteAtual?.id;
@@ -1994,7 +2564,7 @@ class CombateCubit extends Cubit<CombateState> {
         : state.indiceTurnoAtual;
 
     final novasPosicoes = Map<String, Posicao2D>.from(state.posicoesCombatentes)
-      ..[invocacao.id] = ponto;
+      ..[invocacao.id] = pontoFinal;
 
     emit(
       state.copyWith(
@@ -2329,6 +2899,94 @@ class CombateCubit extends Cubit<CombateState> {
     );
   }
 
+  /// Resolve a janela de reação defensiva pendente na Arena (1 toque: usar reação ou aceitar dano).
+  void resolverReacaoDefensiva({String? opcaoId, Random? rng}) {
+    final pendente = state.reacaoPendente;
+    if (pendente == null) return;
+
+    final defensor = state.filaIniciativa
+        .where((c) => c.id == pendente.defensorId)
+        .firstOrNull;
+    if (defensor == null) {
+      emit(state.copyWith(limparReacaoPendente: true));
+      if (pendente.avancarTurnoAposResolver) proximoTurno();
+      return;
+    }
+
+    final opcao = opcaoId == null
+        ? null
+        : pendente.opcoes.where((o) => o.id == opcaoId).firstOrNull;
+
+    int danoFinal = pendente.danoBruto;
+    int custoPm = 0;
+    bool ficouCaido = false;
+    final logs = <String>[];
+
+    if (opcao != null && defensor.pmAtual >= opcao.custoPm) {
+      final resReacao = MotorReacaoService.aplicarReacao(
+        opcao: opcao,
+        defensorNome: defensor.nome,
+        totalAtaqueInimigo: pendente.totalAtaque,
+        defesaOriginal: pendente.defesaAlvo,
+        danoOriginal: pendente.danoBruto,
+        bonusAtaqueDefensor: defensor.modLuta,
+        rng: rng,
+      );
+      danoFinal = resReacao.danoFinal;
+      custoPm = resReacao.custoPm;
+      ficouCaido = resReacao.ficouCaido;
+      logs.add(resReacao.logResumo);
+    } else {
+      logs.add(pendente.resultadoAtaque.logResumo);
+    }
+
+    bool defensorMorreu = false;
+    final novaFila = state.filaIniciativa.map((c) {
+      if (c.id != defensor.id) return c;
+      var atualizado = custoPm > 0
+          ? c.copyWith(pmAtual: max(0, c.pmAtual - custoPm))
+          : c;
+      if (ficouCaido && !atualizado.estaCaido) {
+        atualizado = atualizado.copyWith(
+          condicoesAtivas: [...atualizado.condicoesAtivas, CondicaoCombatente.caido],
+        );
+      }
+      if (danoFinal > 0) {
+        final danoComRdExtra = max(0, danoFinal - pendente.rdExtraDefensor);
+        final ferido = atualizado.aplicarDano(
+          danoComRdExtra,
+          tipo: pendente.resultadoAtaque.tipoDano,
+        );
+        if (ferido.estaMorto && !atualizado.estaMorto) defensorMorreu = true;
+        atualizado = ferido;
+        logs.add(
+          '💥 ${atualizado.nome} sofreu ${max(0, c.pvAtual - atualizado.pvAtual)} de dano final (PV: ${atualizado.pvAtual}/${atualizado.pvMax}).',
+        );
+      }
+      return atualizado;
+    }).toList();
+
+    if (defensorMorreu) {
+      onEventoTurnClock?.call(PersonagemMorreu(defensor.id));
+    }
+
+    final statusFinal = _engine.verificarFimDeCombate(novaFila);
+    emit(
+      state.copyWith(
+        filaIniciativa: novaFila,
+        statusCombate: statusFinal,
+        ultimoResultadoAtaque: pendente.resultadoAtaque,
+        limparReacaoPendente: true,
+        logCombate: [...state.logCombate, ...logs],
+      ),
+    );
+
+    if (pendente.avancarTurnoAposResolver &&
+        statusFinal == StatusCombate.emAndamento) {
+      proximoTurno();
+    }
+  }
+
   /// 12. IA Tática do Bot: move-se no grid em direção ao herói se necessário e agride
   void executarTurnoBot() {
     final bot = state.combatenteAtual;
@@ -2411,7 +3069,15 @@ class CombateCubit extends Cubit<CombateState> {
               arma.alcanceMetros + 0.001;
 
       if (podeAtacar) {
-        executarAtaque(defensor: heroiAlvo, arma: arma);
+        executarAtaque(
+          defensor: heroiAlvo,
+          arma: arma,
+          permitirJanelaReacao: true,
+          avancarTurnoAposReacao: true,
+        );
+        if (state.reacaoPendente != null) {
+          return;
+        }
       } else {
         emit(
           state.copyWith(

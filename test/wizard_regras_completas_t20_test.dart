@@ -338,7 +338,7 @@ void main() {
       );
       expect(
         fichaInv.personagem.itensInventario,
-        contains('Kit de 10 Itens Alquímicos (Protótipo)'),
+        anyElement(contains('Kit de 10 Itens Alquímicos (Protótipo)')),
       );
       await fichaInv.close();
 

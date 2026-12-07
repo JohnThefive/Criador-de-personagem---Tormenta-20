@@ -8,6 +8,31 @@ import '../../../../domain/entities/personagem/personagem.dart';
 import '../../../../domain/services/ficha_services/calculo_ficha_service.dart';
 import 'ficha_tokens.dart';
 
+int _nivelClasseRolagem(Personagem p, String classeId) {
+  final alvo = classeId.trim().toLowerCase();
+  for (final c in p.classes) {
+    if (c.classeDefinicao.idClasse.trim().toLowerCase() == alvo) return c.nivel;
+  }
+  return 0;
+}
+
+bool _temSorteDeNimb(Personagem p) {
+  bool bate(String s) {
+    final norm = s.trim().toLowerCase();
+    return norm == 'sorte_de_nimb' || norm.contains('sorte de nimb');
+  }
+
+  for (final pd in p.poderesGerais) {
+    if (bate(pd.key) || bate(pd.nome)) return true;
+  }
+  for (final c in p.classes) {
+    for (final pd in c.poderesEscolhidos) {
+      if (bate(pd.key) || bate(pd.nome)) return true;
+    }
+  }
+  return false;
+}
+
 /// Abre o diálogo interativo de Ataque + Dano em 2 etapas com autonomia do jogador:
 /// 1) Escolhe dados/modificador e rola o Ataque (padrão 1d20 + Luta/Pontaria);
 /// 2) Escolhe dados/modificador/crítico e rola o Dano da arma (ex: 1d8 + FOR).
@@ -15,11 +40,19 @@ Future<void> mostrarDialogoAtaqueArma(
   BuildContext context, {
   required Personagem personagem,
   required Arma arma,
+  int bonusAtaqueInicial = 0,
+  int bonusDanoInicial = 0,
 }) {
   final cubit = context.read<FichaCubit?>();
   return showDialog<void>(
     context: context,
-    builder: (_) => _DialogoAtaqueArma(cubit: cubit, personagem: personagem, arma: arma),
+    builder: (_) => _DialogoAtaqueArma(
+      cubit: cubit,
+      personagem: personagem,
+      arma: arma,
+      bonusAtaqueInicial: bonusAtaqueInicial,
+      bonusDanoInicial: bonusDanoInicial,
+    ),
   );
 }
 
@@ -27,8 +60,16 @@ class _DialogoAtaqueArma extends StatefulWidget {
   final FichaCubit? cubit;
   final Personagem personagem;
   final Arma arma;
+  final int bonusAtaqueInicial;
+  final int bonusDanoInicial;
 
-  const _DialogoAtaqueArma({required this.cubit, required this.personagem, required this.arma});
+  const _DialogoAtaqueArma({
+    required this.cubit,
+    required this.personagem,
+    required this.arma,
+    this.bonusAtaqueInicial = 0,
+    this.bonusDanoInicial = 0,
+  });
 
   @override
   State<_DialogoAtaqueArma> createState() => _DialogoAtaqueArmaState();
@@ -55,6 +96,7 @@ class _DialogoAtaqueArmaState extends State<_DialogoAtaqueArma> {
   int _modExtraDano = 0;
   bool _criticoAtivo = false;
   List<int>? _ultimosDadosDano;
+  bool _panacheUsadoNesteAtaque = false;
 
   late final String _periciaAtaqueKey;
   late final ComposicaoPericia _compAtaque;
@@ -81,6 +123,8 @@ class _DialogoAtaqueArmaState extends State<_DialogoAtaqueArma> {
         : widget.personagem.getValorFinal('FOR');
     _qtdDano = _qtdDanoBase;
     _modFixoDano = bonusForca + bonusTexto;
+    _modExtraAtaque = widget.bonusAtaqueInicial;
+    _modExtraDano = widget.bonusDanoInicial;
   }
 
   ({int ataque, int dano}) _hooks = (ataque: 0, dano: 0);
@@ -94,6 +138,7 @@ class _DialogoAtaqueArmaState extends State<_DialogoAtaqueArma> {
         rolados.any((v) => v >= widget.arma.margemAmeaca);
     setState(() {
       _ultimosDadosAtaque = rolados;
+      _panacheUsadoNesteAtaque = false;
       if (ameacouCritico) {
         _criticoAtivo = true;
         _qtdDano = _qtdDanoBase * widget.arma.multiplicadorCritico;
@@ -524,11 +569,126 @@ class _DialogoAtaqueArmaState extends State<_DialogoAtaqueArma> {
                   label: Text('Acertou? Rolar Dano (${widget.arma.dano})'),
                 ),
               ],
+              // Gatilhos manuais de ataque (Panache / Sorte de Nimb)
+              ..._buildGatilhosAtaque(context, ehAtaque, rolados != null),
             ],
           ),
         ),
       ),
     );
+  }
+
+  List<Widget> _buildGatilhosAtaque(
+    BuildContext context,
+    bool ehAtaque,
+    bool jaRolou,
+  ) {
+    final p = widget.cubit?.personagem ?? widget.personagem;
+    final temPanache = _nivelClasseRolagem(p, 'bucaneiro') >= 5;
+    final temSorteNimb = _temSorteDeNimb(p);
+    if (!temPanache && !(ehAtaque && jaRolou && temSorteNimb)) {
+      return const [];
+    }
+    final pmAtual = p.pmAtual;
+    final descricoes = <String>[
+      if (temPanache)
+        'Panache (Bucaneiro Nv. 5): recupera 1 PM ao acertar um acerto crítico ou reduzir um inimigo a 0 PV.',
+      if (ehAtaque && jaRolou && temSorteNimb)
+        'Sorte de Nimb (Poder Concedido): gasta 2 PM para rolar novamente um teste recém-realizado.',
+    ];
+    return [
+      const SizedBox(height: 10),
+      Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'PODERES & GATILHOS DO ATAQUE',
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.5,
+                color: Color(0xFF475569),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (temPanache)
+                  ActionChip(
+                    key: const Key('btn_gatilho_panache'),
+                    avatar: Icon(
+                      _panacheUsadoNesteAtaque
+                          ? Icons.check_circle_rounded
+                          : Icons.bolt_rounded,
+                      size: 16,
+                      color: const Color(0xFF0F766E),
+                    ),
+                    label: Text(
+                      _panacheUsadoNesteAtaque
+                          ? 'Panache (+1 PM aplicado)'
+                          : 'Panache (+1 PM • Crítico/Abate)',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    onPressed: _panacheUsadoNesteAtaque
+                        ? null
+                        : () {
+                            widget.cubit?.recuperarPM(1);
+                            setState(() => _panacheUsadoNesteAtaque = true);
+                          },
+                  ),
+                if (ehAtaque && jaRolou && temSorteNimb)
+                  ActionChip(
+                    key: const Key('btn_gatilho_sorte_nimb_ataque'),
+                    avatar: const Icon(
+                      Icons.casino_outlined,
+                      size: 16,
+                      color: Color(0xFF7C3AED),
+                    ),
+                    label: const Text(
+                      'Sorte de Nimb (Rerrolar • -2 PM)',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    onPressed: pmAtual >= 2
+                        ? () {
+                            widget.cubit?.gastarPM(2);
+                            _rolarAtaque();
+                          }
+                        : null,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            for (final d in descricoes)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Text(
+                  '• $d',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFF64748B),
+                    height: 1.25,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ];
   }
 }
 
@@ -538,12 +698,18 @@ Future<void> mostrarDialogoRolagemPericia(
   BuildContext context, {
   required Personagem personagem,
   required String periciaKey,
+  FichaCubit? cubit,
 }) {
+  final cubitResolvido = cubit ?? context.read<FichaCubit?>();
   return showDialog<void>(
     context: context,
     builder: (_) => _DialogoRolagemInteligente(
+      personagem: personagem,
+      cubit: cubitResolvido,
+      ehPericia: true,
+      periciaKey: periciaKey,
       gerarRolagem: (modSituacional) => CalculoFichaService.rolarPericia(
-        personagem,
+        cubitResolvido?.personagem ?? personagem,
         periciaKey,
         modificadorSituacional: modSituacional,
       ),
@@ -556,12 +722,17 @@ Future<void> mostrarDialogoRolagemAtributo(
   BuildContext context, {
   required Personagem personagem,
   required String siglaAtributo,
+  FichaCubit? cubit,
 }) {
+  final cubitResolvido = cubit ?? context.read<FichaCubit?>();
   return showDialog<void>(
     context: context,
     builder: (_) => _DialogoRolagemInteligente(
+      personagem: personagem,
+      cubit: cubitResolvido,
+      ehPericia: false,
       gerarRolagem: (modSituacional) => CalculoFichaService.rolarAtributo(
-        personagem,
+        cubitResolvido?.personagem ?? personagem,
         siglaAtributo,
         modificadorSituacional: modSituacional,
       ),
@@ -570,9 +741,19 @@ Future<void> mostrarDialogoRolagemAtributo(
 }
 
 class _DialogoRolagemInteligente extends StatefulWidget {
+  final Personagem personagem;
+  final FichaCubit? cubit;
+  final bool ehPericia;
+  final String? periciaKey;
   final ResultadoRolagemDado Function(int modSituacional) gerarRolagem;
 
-  const _DialogoRolagemInteligente({required this.gerarRolagem});
+  const _DialogoRolagemInteligente({
+    required this.personagem,
+    required this.gerarRolagem,
+    this.cubit,
+    this.ehPericia = false,
+    this.periciaKey,
+  });
 
   @override
   State<_DialogoRolagemInteligente> createState() =>
@@ -583,6 +764,10 @@ class _DialogoRolagemInteligenteState
     extends State<_DialogoRolagemInteligente> {
   int _modSituacional = 0;
   late ResultadoRolagemDado _resultado;
+  final Set<String> _gatilhosAplicados = {};
+  int _pmOrgulho = 1;
+
+  Personagem get _p => widget.cubit?.personagem ?? widget.personagem;
 
   @override
   void initState() {
@@ -594,6 +779,25 @@ class _DialogoRolagemInteligenteState
     setState(() {
       _resultado = widget.gerarRolagem(_modSituacional);
     });
+  }
+
+  void _aplicarGatilhoManual({
+    required String id,
+    required int custoPm,
+    required int bonus,
+    VoidCallback? acaoExtra,
+  }) {
+    if (_gatilhosAplicados.contains(id)) return;
+    if (custoPm > 0) {
+      widget.cubit?.gastarPM(custoPm);
+    }
+    acaoExtra?.call();
+    setState(() {
+      _gatilhosAplicados.add(id);
+    });
+    if (bonus != 0) {
+      _ajustarSituacional(_modSituacional + bonus);
+    }
   }
 
   void _ajustarSituacional(int novoMod) {
@@ -905,6 +1109,7 @@ class _DialogoRolagemInteligenteState
               ),
 
               const SizedBox(height: 12),
+              ..._buildGatilhosManuais(context),
               Wrap(
                 alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -1016,6 +1221,329 @@ class _DialogoRolagemInteligenteState
         ),
       ),
     );
+  }
+
+  List<Widget> _buildGatilhosManuais(BuildContext context) {
+    final p = _p;
+    final pmAtual = p.pmAtual;
+    final nivBucaneiro = _nivelClasseRolagem(p, 'bucaneiro');
+    final nivInventor = _nivelClasseRolagem(p, 'inventor');
+    final nivNobre = _nivelClasseRolagem(p, 'nobre');
+    final nivBardo = _nivelClasseRolagem(p, 'bardo');
+    final nivLadino = _nivelClasseRolagem(p, 'ladino');
+    final temSorteNimb = _temSorteDeNimb(p);
+
+    final car = max(1, p.getValorFinal('CAR'));
+    final intVal = max(1, p.getValorFinal('INT'));
+    final periciaUpper = widget.periciaKey?.trim().toUpperCase() ?? '';
+    final ehReflexos = widget.ehPericia && periciaUpper == 'REFLEXOS';
+    final temEvasaoAprimorada = nivBucaneiro >= 10 || nivLadino >= 10;
+    final temEvasao = nivBucaneiro >= 2 || nivLadino >= 2;
+
+    final chips = <Widget>[];
+    final descricoes = <String>[];
+
+    if (widget.ehPericia && nivBucaneiro > 0) {
+      final usado = _gatilhosAplicados.contains('audacia');
+      descricoes.add(
+        'Audácia (Bucaneiro Nv. 1): gasta 2 PM para somar seu Carisma (+$car) ao teste de perícia.',
+      );
+      chips.add(
+        ActionChip(
+          key: const Key('btn_gatilho_audacia'),
+          avatar: Icon(
+            usado ? Icons.check_circle_rounded : Icons.flash_on_rounded,
+            size: 16,
+            color: const Color(0xFF0F766E),
+          ),
+          label: Text(
+            usado ? 'Audácia (+$car aplicada)' : 'Audácia (+$car • -2 PM)',
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+          ),
+          onPressed: (!usado && pmAtual >= 2)
+              ? () => _aplicarGatilhoManual(
+                    id: 'audacia',
+                    custoPm: 2,
+                    bonus: car,
+                  )
+              : null,
+        ),
+      );
+    }
+
+    if (widget.ehPericia && nivInventor > 0) {
+      final usado = _gatilhosAplicados.contains('engenhosidade');
+      descricoes.add(
+        'Engenhosidade (Inventor Nv. 1): gasta 2 PM para somar sua Inteligência (+$intVal) ao teste de perícia.',
+      );
+      chips.add(
+        ActionChip(
+          key: const Key('btn_gatilho_engenhosidade'),
+          avatar: Icon(
+            usado ? Icons.check_circle_rounded : Icons.lightbulb_outline_rounded,
+            size: 16,
+            color: const Color(0xFFB45309),
+          ),
+          label: Text(
+            usado
+                ? 'Engenhosidade (+$intVal aplicada)'
+                : 'Engenhosidade (+$intVal • -2 PM)',
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+          ),
+          onPressed: (!usado && pmAtual >= 2)
+              ? () => _aplicarGatilhoManual(
+                    id: 'engenhosidade',
+                    custoPm: 2,
+                    bonus: intVal,
+                  )
+              : null,
+        ),
+      );
+    }
+
+    if (widget.ehPericia && nivNobre > 0) {
+      final usado = _gatilhosAplicados.contains('orgulho');
+      final maxPmOrgulho = min(5, max(1, p.getValorFinal('CAR')));
+      descricoes.add(
+        'Orgulho (Nobre Nv. 1): gasta 1 a $maxPmOrgulho PM para receber +2 por PM no teste de perícia.',
+      );
+      final pmEscolhido = _pmOrgulho.clamp(1, maxPmOrgulho);
+      final bonusOrgulho = pmEscolhido * 2;
+      chips.add(
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 4,
+          runSpacing: 4,
+          children: [
+            if (!usado && maxPmOrgulho > 1)
+              InkWell(
+                key: const Key('btn_orgulho_pm_menos'),
+                borderRadius: BorderRadius.circular(14),
+                onTap: pmEscolhido > 1
+                    ? () => setState(() => _pmOrgulho = pmEscolhido - 1)
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.remove_circle_outline,
+                    size: 18,
+                    color: pmEscolhido > 1
+                        ? const Color(0xFF7C3AED)
+                        : const Color(0xFFCBD5E1),
+                  ),
+                ),
+              ),
+            ActionChip(
+              key: const Key('btn_gatilho_orgulho'),
+              visualDensity: VisualDensity.compact,
+              avatar: Icon(
+                usado ? Icons.check_circle_rounded : Icons.workspace_premium_rounded,
+                size: 16,
+                color: const Color(0xFF7C3AED),
+              ),
+              label: Text(
+                usado
+                    ? 'Orgulho (+$bonusOrgulho)'
+                    : 'Orgulho +$bonusOrgulho (-$pmEscolhido PM)',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              onPressed: (!usado && pmAtual >= pmEscolhido)
+                  ? () => _aplicarGatilhoManual(
+                        id: 'orgulho',
+                        custoPm: pmEscolhido,
+                        bonus: bonusOrgulho,
+                      )
+                  : null,
+            ),
+            if (!usado && maxPmOrgulho > 1)
+              InkWell(
+                key: const Key('btn_orgulho_pm_mais'),
+                borderRadius: BorderRadius.circular(14),
+                onTap: pmEscolhido < maxPmOrgulho
+                    ? () => setState(() => _pmOrgulho = pmEscolhido + 1)
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.add_circle_outline,
+                    size: 18,
+                    color: pmEscolhido < maxPmOrgulho
+                        ? const Color(0xFF7C3AED)
+                        : const Color(0xFFCBD5E1),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    if (widget.ehPericia && nivBardo > 0) {
+      final bonusInsp = 1 + ((nivBardo - 1) ~/ 4);
+      descricoes.add(
+        'Inspiração (Bardo Nv. 1): gasta 2 PM (ação padrão) para receber +$bonusInsp em testes de perícia na cena.',
+      );
+      final inspAtiva = p.togglesCombateAtivos.contains('inspiracao');
+      final usadoAgora = _gatilhosAplicados.contains('inspiracao');
+      if (inspAtiva || usadoAgora) {
+        chips.add(
+          Chip(
+            key: const Key('badge_gatilho_inspiracao_ativa'),
+            visualDensity: VisualDensity.compact,
+            backgroundColor: const Color(0xFFECFDF5),
+            side: const BorderSide(color: Color(0xFF10B981)),
+            avatar: const Icon(
+              Icons.music_note_rounded,
+              size: 15,
+              color: Color(0xFF047857),
+            ),
+            label: Text(
+              'Inspiração (+$bonusInsp) ativa',
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF047857),
+              ),
+            ),
+          ),
+        );
+      } else {
+        chips.add(
+          ActionChip(
+            key: const Key('btn_gatilho_inspiracao'),
+            avatar: const Icon(
+              Icons.music_note_rounded,
+              size: 16,
+              color: Color(0xFFDB2777),
+            ),
+            label: Text(
+              'Ativar Inspiração (+$bonusInsp • -2 PM)',
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            onPressed: pmAtual >= 2
+                ? () => _aplicarGatilhoManual(
+                      id: 'inspiracao',
+                      custoPm: 0,
+                      bonus: bonusInsp,
+                      acaoExtra: () {
+                        widget.cubit?.alternarToggleClasse(
+                          'inspiracao',
+                          custoPmAoAtivar: 2,
+                          nomeAcao: 'Inspiração',
+                        );
+                      },
+                    )
+                : null,
+          ),
+        );
+      }
+    }
+
+    if (temSorteNimb) {
+      descricoes.add(
+        'Sorte de Nimb (Poder Concedido): gasta 2 PM para rolar novamente o teste recém-realizado.',
+      );
+      chips.add(
+        ActionChip(
+          key: const Key('btn_gatilho_sorte_de_nimb'),
+          avatar: const Icon(
+            Icons.casino_outlined,
+            size: 16,
+            color: Color(0xFF7C3AED),
+          ),
+          label: const Text(
+            'Sorte de Nimb (Rerrolar • -2 PM)',
+            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+          ),
+          onPressed: pmAtual >= 2
+              ? () {
+                  widget.cubit?.gastarPM(2);
+                  _rerrolar();
+                }
+              : null,
+        ),
+      );
+    }
+
+    if (ehReflexos && temEvasao) {
+      final origemEvasao = nivBucaneiro >= 2 && nivLadino >= 2
+          ? 'Bucaneiro/Ladino'
+          : (nivBucaneiro >= 2 ? 'Bucaneiro' : 'Ladino');
+      descricoes.add(
+        temEvasaoAprimorada
+            ? 'Evasão Aprimorada ($origemEvasao Nv. 10): sofre 0 de dano se passar em Reflexos e metade se falhar.'
+            : 'Evasão ($origemEvasao Nv. 2): sofre 0 de dano em vez de metade ao passar em Reflexos.',
+      );
+      chips.add(
+        Chip(
+          key: const Key('badge_lembrete_evasao'),
+          visualDensity: VisualDensity.compact,
+          backgroundColor: const Color(0xFFEFF6FF),
+          side: const BorderSide(color: Color(0xFF93C5FD)),
+          label: Text(
+            temEvasaoAprimorada
+                ? 'Evasão Aprimorada: 0 dano no sucesso, ½ na falha'
+                : 'Evasão: 0 dano ao passar em Reflexos',
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF1D4ED8),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (chips.isEmpty) return const [];
+
+    return [
+      Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'PODERES & GATILHOS DA ROLAGEM',
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.5,
+                color: Color(0xFF475569),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 6, children: chips),
+            if (descricoes.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              for (final d in descricoes)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: Text(
+                    '• $d',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF64748B),
+                      height: 1.25,
+                    ),
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
+      const SizedBox(height: 10),
+    ];
   }
 
   Widget _buildChipParcela({

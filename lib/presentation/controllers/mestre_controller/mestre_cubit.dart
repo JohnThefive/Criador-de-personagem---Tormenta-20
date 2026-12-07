@@ -46,6 +46,7 @@ class MestreCubit extends Cubit<MestreState> {
   StreamSubscription<Map<String, dynamic>>? _acoesMapaLanSub;
   StreamSubscription<String>? _desconexoesLanSub;
   final Map<String, Map<String, dynamic>> _snapshotsFichasLan = {};
+  final Map<String, int> _rdHeroisLan = {};
   final Map<String, ArenaStatsCollector> _statsCombatePorHeroi = {};
   int _turnRev = 0;
   int _seqEventoEstruturado = 0;
@@ -253,7 +254,8 @@ class MestreCubit extends Cubit<MestreState> {
     return super.close();
   }
 
-  /// Carrega o último estado salvo do Mestre e mescla ameaças customizadas.
+  /// Carrega o último estado salvo do Mestre, mescla ameaças customizadas
+  /// e reidrata fichas de catálogo omitidas na serialização (`omitirMonstroCatalogo`).
   Future<void> carregarDoDisco() async {
     final snap = await MestreStorageService.carregar();
     if (snap == null || isClosed) return;
@@ -261,10 +263,14 @@ class MestreCubit extends Cubit<MestreState> {
     _hidratando = true;
     try {
       BancoDeAmeacas.mesclarCustomizadas(snap.ameacasCustomizadas);
-      final temCampanhas = snap.campanhas.isNotEmpty;
+      final campanhasHidratadas = await _hidratarMonstrosCatalogo(
+        snap.campanhas,
+      );
+      if (isClosed) return;
+      final temCampanhas = campanhasHidratadas.isNotEmpty;
       emit(
         state.copyWith(
-          campanhas: snap.campanhas,
+          campanhas: campanhasHidratadas,
           limparSelecaoContexto: true,
           campanhaSelecionadaId: temCampanhas
               ? snap.campanhaSelecionadaId
@@ -288,6 +294,65 @@ class MestreCubit extends Cubit<MestreState> {
     } finally {
       _hidratando = false;
     }
+  }
+
+  Future<List<CampanhaMestre>> _hidratarMonstrosCatalogo(
+    List<CampanhaMestre> campanhas,
+  ) async {
+    final idsPendentes = <String>{};
+    void coletar(List<MapaBatalhaMestre> mapas) {
+      for (final m in mapas) {
+        for (final t in m.tokens) {
+          if (t.monstro == null &&
+              t.monstroId != null &&
+              t.monstroId!.trim().isNotEmpty) {
+            idsPendentes.add(t.monstroId!.trim());
+          }
+        }
+      }
+    }
+
+    for (final c in campanhas) {
+      coletar(c.mapas);
+      for (final a in c.aventuras) {
+        coletar(a.mapas);
+      }
+    }
+    if (idsPendentes.isEmpty) return campanhas;
+
+    if (!BancoDeAmeacas.indiceCarregado) {
+      await BancoDeAmeacas.carregar();
+    }
+    final resolvidos = <String, Monstro>{};
+    for (final id in idsPendentes) {
+      final m = await BancoDeAmeacas.getByIdAsync(id);
+      if (m != null) resolvidos[id] = m;
+    }
+    if (resolvidos.isEmpty) return campanhas;
+
+    MapaBatalhaMestre hidratarMapa(MapaBatalhaMestre mapa) {
+      var mudou = false;
+      final novosTokens = mapa.tokens.map((t) {
+        if (t.monstro == null && t.monstroId != null) {
+          final m = resolvidos[t.monstroId!.trim()];
+          if (m != null) {
+            mudou = true;
+            return t.copyWith(monstro: m);
+          }
+        }
+        return t;
+      }).toList();
+      return mudou ? mapa.copyWith(tokens: novosTokens) : mapa;
+    }
+
+    return campanhas.map((c) {
+      return c.copyWith(
+        mapas: c.mapas.map(hidratarMapa).toList(),
+        aventuras: c.aventuras
+            .map((a) => a.copyWith(mapas: a.mapas.map(hidratarMapa).toList()))
+            .toList(),
+      );
+    }).toList();
   }
 
   /// Persiste imediatamente o estado atual do Mestre e suas ameaças customizadas.
@@ -1017,6 +1082,11 @@ class MestreCubit extends Cubit<MestreState> {
     if (solicitacao.snapshotPersonagem != null) {
       _snapshotsFichasLan[solicitacao.characterId] =
           solicitacao.snapshotPersonagem!;
+      final rdSnap = (solicitacao.snapshotPersonagem!['rdTotal'] as num?)?.toInt() ??
+          (solicitacao.snapshotPersonagem!['rdPadrao'] as num?)?.toInt();
+      if (rdSnap != null && rdSnap >= 0) {
+        _rdHeroisLan[solicitacao.characterId] = rdSnap;
+      }
     }
 
     final ipFinal = ipJogador ?? solicitacao.ipRemoto ?? 'LAN';
@@ -1082,9 +1152,14 @@ class MestreCubit extends Cubit<MestreState> {
     final ses = state.sessaoAtual;
     if (ses == null) return;
 
+    if (dto.rdTotal != null && dto.rdTotal! >= 0) {
+      _rdHeroisLan[dto.characterId] = dto.rdTotal!;
+    }
+
     final novoElenco = ses.elenco.map((e) {
       if (e.characterId != dto.characterId) return e;
       return e.copyWith(
+        classeResumo: dto.classeResumo ?? e.classeResumo,
         pvAtual: dto.pvAtual,
         pvMax: dto.pvMax,
         pmAtual: dto.pmAtual,
@@ -1233,10 +1308,50 @@ class MestreCubit extends Cubit<MestreState> {
   // ===========================================================================
 
   void selecionarMapa(String mapaId) {
+    // Migra automaticamente efeitos de duração "dia" e "permanente" dos heróis do mapa anterior
+    // para o novo mapa, evitando que o jogador precise gastar PM de novo ao trocar de mapa!
+    final mapaAnterior = state.mapaAtual;
+    final efeitosPersistentesPorHeroi = <String, List<EfeitoTokenMapa>>{};
+    if (mapaAnterior != null && mapaAnterior.id != mapaId) {
+      for (final tok in mapaAnterior.tokens) {
+        if (!tok.ehHeroi) continue;
+        final persistentes = tok.efeitos
+            .where((e) => e.ativo && e.persisteEntreMapas)
+            .toList();
+        if (persistentes.isNotEmpty) {
+          efeitosPersistentesPorHeroi[tok.id] = persistentes;
+        }
+      }
+    }
+
     final ses = state.sessaoAtual;
-    final campanhas = ses != null
-        ? _substituirSessao(ses.copyWith(mapaAtivoId: mapaId))
-        : null;
+    var campanhas = (ses != null
+            ? _substituirSessao(ses.copyWith(mapaAtivoId: mapaId))
+            : null) ??
+        state.campanhas;
+
+    if (efeitosPersistentesPorHeroi.isNotEmpty) {
+      campanhas = campanhas.map((camp) {
+        final novasAventuras = camp.aventuras.map((av) {
+          final novosMapas = av.mapas.map((m) {
+            if (m.id != mapaId) return m;
+            final novosTokens = m.tokens.map((t) {
+              final extras = efeitosPersistentesPorHeroi[t.id];
+              if (extras == null || extras.isEmpty) return t;
+              final idsExistentes = t.efeitos.map((e) => e.id).toSet();
+              final faltantes =
+                  extras.where((e) => !idsExistentes.contains(e.id)).toList();
+              if (faltantes.isEmpty) return t;
+              return t.copyWith(efeitos: [...t.efeitos, ...faltantes]);
+            }).toList();
+            return m.copyWith(tokens: novosTokens);
+          }).toList();
+          return av.copyWith(mapas: novosMapas);
+        }).toList();
+        return camp.copyWith(aventuras: novasAventuras);
+      }).toList();
+    }
+
     emit(
       state.copyWith(
         campanhas: campanhas,
@@ -1255,6 +1370,55 @@ class MestreCubit extends Cubit<MestreState> {
           _criarSnapshotLanSeguro(mapa),
         ),
       );
+    }
+  }
+
+  /// Fim de Cena no Modo Mestre: remove efeitos de duração 'cena', 'sustentada' e 'rodadas'
+  /// de todos os tokens do mapa atual, MANTENDO efeitos de 'dia' e 'permanente'.
+  void encerrarCenaNoMapa() {
+    final mapa = state.mapaAtual;
+    if (mapa == null) return;
+    int removidos = 0;
+    final novosTokens = mapa.tokens.map((t) {
+      final mantidos = t.efeitos.where((e) => e.persisteEntreMapas).toList();
+      removidos += t.efeitos.length - mantidos.length;
+      return t.copyWith(efeitos: mantidos);
+    }).toList();
+    final msg =
+        '🎬 Fim de Cena: $removidos efeito(s) de cena/rodadas encerrado(s) (efeitos de 1 Dia mantidos).';
+    _atualizarMapaAtual(
+      _anexarLogCombateMapa(mapa.copyWith(tokens: novosTokens), msg),
+    );
+  }
+
+  /// Fim de Dia (Descanso) no Modo Mestre: remove efeitos de 'cena', 'sustentada', 'rodadas'
+  /// e 'dia' de TODOS os mapas da campanha atual, MANTENDO apenas 'permanente'.
+  void encerrarDiaNaSessao() {
+    final campAtual = state.campanhaAtual;
+    if (campAtual == null) return;
+    int removidos = 0;
+    final novasCampanhas = state.campanhas.map((c) {
+      if (c.id != campAtual.id) return c;
+      final novasAventuras = c.aventuras.map((av) {
+        final novosMapas = av.mapas.map((m) {
+          final novosTokens = m.tokens.map((t) {
+            final mantidos =
+                t.efeitos.where((e) => e.duracao == 'permanente').toList();
+            removidos += t.efeitos.length - mantidos.length;
+            return t.copyWith(efeitos: mantidos);
+          }).toList();
+          return m.copyWith(tokens: novosTokens);
+        }).toList();
+        return av.copyWith(mapas: novosMapas);
+      }).toList();
+      return c.copyWith(aventuras: novasAventuras);
+    }).toList();
+    emit(state.copyWith(campanhas: novasCampanhas));
+    final mapa = state.mapaAtual;
+    if (mapa != null) {
+      final msg =
+          '🌙 Fim de Dia (Descanso): $removidos efeito(s) de cena/dia encerrado(s).';
+      _atualizarMapaAtual(_anexarLogCombateMapa(mapa, msg));
     }
   }
 
@@ -1723,11 +1887,19 @@ class MestreCubit extends Cubit<MestreState> {
 
     // Se estiver em modo Movimento Livre do Mestre, todas as células livres são válidas
     if (state.movimentoLivreMestre) {
-      final ocupadas = mapa.tokens.map((t) => t.posicao).toSet();
+      final ocupadas = <Posicao2D>{
+        for (final t in mapa.tokens)
+          if (t.id != token.id)
+            ...t.posicao.celulasOcupadas(t.tamanhoQuadrados),
+      };
+      final span = token.tamanhoQuadrados;
       final todasLivres = <Posicao2D>{
-        for (int y = 0; y < mapa.altura; y++)
-          for (int x = 0; x < mapa.largura; x++)
-            if (!ocupadas.contains(Posicao2D(x, y))) Posicao2D(x, y),
+        for (int y = 0; y <= max(0, mapa.altura - span); y++)
+          for (int x = 0; x <= max(0, mapa.largura - span); x++)
+            if (!Posicao2D(x, y)
+                .celulasOcupadas(span)
+                .any((c) => ocupadas.contains(c)))
+              Posicao2D(x, y),
       };
       emit(
         state.copyWith(
@@ -1790,6 +1962,7 @@ class MestreCubit extends Cubit<MestreState> {
                 modForca: 0,
                 modDestreza: 0,
                 modConstituicao: 0,
+                tamanhoQuadrados: t.tamanhoQuadrados,
               ),
     };
 
@@ -1965,6 +2138,69 @@ class MestreCubit extends Cubit<MestreState> {
       return;
     }
 
+    // Reação Defensiva T20 (infinitas por rodada enquanto houver PM; fora do turno, sem consumir ações)
+    if (tipo == 'reacao_defensiva') {
+      final nomeReacao = SanitizadorLan.limparTexto(
+        acao['nomeReacao']?.toString() ?? 'Reação Defensiva',
+        maxLen: 60,
+        fallback: 'Reação Defensiva',
+      );
+      final custoPm = ((acao['custoPm'] as num?)?.toInt() ?? 0).clamp(0, 99);
+      final pvReembolsado =
+          ((acao['pvReembolsado'] as num?)?.toInt() ?? 0).clamp(0, 999);
+      final aplicarCaido = acao['aplicarCaido'] == true;
+      final resumoRaw = acao['resumo']?.toString();
+      final resumo = (resumoRaw != null && resumoRaw.trim().isNotEmpty)
+          ? SanitizadorLan.limparTexto(resumoRaw, maxLen: 140)
+          : null;
+
+      final novosTokens = mapa.tokens.map((t) {
+        if (t.id != charId) return t;
+        final novoPm = (t.pmAtual - custoPm).clamp(0, t.pmMax * 2);
+        final novoPv = pvReembolsado > 0
+            ? (t.pvAtual + pvReembolsado).clamp(0, t.pvMax)
+            : t.pvAtual;
+        final novasConds = aplicarCaido && !t.condicoes.contains('Caído')
+            ? [...t.condicoes, 'Caído']
+            : t.condicoes;
+        return t.copyWith(
+          pmAtual: novoPm,
+          pvAtual: novoPv,
+          condicoes: novasConds,
+        );
+      }).toList();
+
+      final partes = <String>[
+        '🛡️ ${entradaElenco.nomePersonagem} usou reação $nomeReacao',
+        if (custoPm > 0) '(-$custoPm PM)',
+        if (pvReembolsado > 0) '(+$pvReembolsado PV abatido)',
+        if (aplicarCaido) '(Caído)',
+        if (resumo != null) '— $resumo',
+      ];
+      final msgReacao = '${partes.join(' ')}.';
+      _registrarEventoEstruturado(
+        tipo: 'REACAO_DEFENSIVA',
+        commandId: commandId,
+        atorId: charId,
+        atorNome: entradaElenco.nomePersonagem,
+        resumo: msgReacao,
+        dados: {
+          'nomeReacao': nomeReacao,
+          'custoPm': custoPm,
+          'pvReembolsado': pvReembolsado,
+          'aplicarCaido': aplicarCaido,
+        },
+      );
+      final mapaAtualizado = _anexarLogCombateMapa(
+        mapa.copyWith(tokens: novosTokens),
+        msgReacao,
+      );
+      _atualizarMapaAtual(mapaAtualizado);
+      emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(msgReacao)));
+      _responderComandoLan(charId, commandId, aceito: true);
+      return;
+    }
+
     if (tipo == 'passar_turno') {
       if (mapa.tokenTurnoAtualId != null && mapa.tokenTurnoAtualId == charId) {
         _registrarEventoEstruturado(
@@ -2037,11 +2273,14 @@ class MestreCubit extends Cubit<MestreState> {
       }
 
       final ehAcaoMovimento = acao['ehAcaoMovimento'] == true;
-      final aplicacaoAcao = _consumirAcaoEmCombate(
-        mapa,
-        charId,
-        movimento: ehAcaoMovimento,
-      );
+      final ehAcaoLivreOuReacao = acao['ehAcaoLivreOuReacao'] == true;
+      final aplicacaoAcao = ehAcaoLivreOuReacao
+          ? (ok: true, novoMapa: mapa, motivo: null)
+          : _consumirAcaoEmCombate(
+              mapa,
+              charId,
+              movimento: ehAcaoMovimento,
+            );
       if (!aplicacaoAcao.ok) {
         final codigoErro = _classificarErroAcaoCombate(
           mapa,
@@ -2091,6 +2330,29 @@ class MestreCubit extends Cubit<MestreState> {
           .map((t) => t.id)
           .toList();
 
+      final modoAplicacao = acao['modoAplicacao']?.toString() ?? 'dano_cura';
+      final resumoEfeitoRaw = acao['resumoEfeito']?.toString();
+      final resumoEfeito = (resumoEfeitoRaw != null && resumoEfeitoRaw.trim().isNotEmpty)
+          ? SanitizadorLan.limparTexto(resumoEfeitoRaw, maxLen: 120)
+          : null;
+      final ehBuff = acao['ehBuff'] != false;
+      final condicaoRaw = acao['condicao']?.toString();
+      final condicaoLimpa = (condicaoRaw != null && condicaoRaw.trim().isNotEmpty)
+          ? SanitizadorLan.limparTexto(condicaoRaw, maxLen: 40)
+          : null;
+      final duracaoRodadas = (acao['duracaoRodadas'] as num?)?.toInt();
+      final duracaoTipoLan = acao['duracaoTipo']?.toString() ??
+          ((duracaoRodadas != null && duracaoRodadas > 0) ? 'rodadas' : 'cena');
+      final cdMagia = (acao['cdMagia'] as num?)?.toInt();
+      final resTipo = acao['resistenciaTipo']?.toString();
+      final resEfeito = acao['resistenciaEfeito']?.toString().toLowerCase();
+      final exigeResistenciaLan =
+          cdMagia != null &&
+          cdMagia > 0 &&
+          resEfeito != null &&
+          resEfeito.isNotEmpty &&
+          resEfeito != 'nenhuma';
+
       var mapaPosAcao = aplicacaoAcao.novoMapa;
       if (custoPm > 0) {
         mapaPosAcao = mapaPosAcao.copyWith(
@@ -2102,6 +2364,168 @@ class MestreCubit extends Cubit<MestreState> {
               )
               .toList(),
         );
+      }
+
+      // Modo Efeito / Buff / Debuff / Condição na LAN: aplica EfeitoTokenMapa + condição (com teste de CD contra inimigos!)
+      if (modoAplicacao == 'efeito') {
+        final alvosEfeitoIds = alvosValidosIds.isEmpty ? [charId] : alvosValidosIds;
+        final alvosSet = alvosEfeitoIds.toSet();
+        final nomeEfeitoToken = resumoEfeito != null
+            ? '$magiaNome ($resumoEfeito)'
+            : magiaNome;
+        final agoraMicros = DateTime.now().microsecondsSinceEpoch;
+        final rngRes = Random();
+        final logsResistencia = <String>[];
+        final alvosEfetivamenteAfetados = <String>[];
+        final novosTokens = mapaPosAcao.tokens.map((t) {
+          if (!alvosSet.contains(t.id)) return t;
+          if (exigeResistenciaLan && !t.ehHeroi) {
+            final d20 = rngRes.nextInt(20) + 1;
+            final bonusRes = t.bonusResistenciaPara(resTipo).clamp(-10, 40);
+            final total = d20 + bonusRes;
+            if (total >= cdMagia) {
+              logsResistencia.add(
+                '🛡️ ${t.nome} passou em ${resTipo ?? "Resistência"} (d20 $d20 + $bonusRes = $total ≥ CD $cdMagia) e resistiu a $magiaNome!',
+              );
+              return t;
+            }
+            logsResistencia.add(
+              '🎯 ${t.nome} falhou em ${resTipo ?? "Resistência"} (d20 $d20 + $bonusRes = $total < CD $cdMagia)!',
+            );
+          }
+          alvosEfetivamenteAfetados.add(t.id);
+          final novoEfeito = EfeitoTokenMapa(
+            id: 'ef_lan_${agoraMicros}_${t.id}',
+            nome: nomeEfeitoToken,
+            ehBuff: ehBuff,
+            ativo: true,
+            rodadasRestantes:
+                (duracaoRodadas != null && duracaoRodadas > 0) ? duracaoRodadas : null,
+            duracao: duracaoTipoLan,
+          );
+          final novasConds = (condicaoLimpa != null && !t.condicoes.contains(condicaoLimpa))
+              ? [...t.condicoes, condicaoLimpa]
+              : t.condicoes;
+          return t.copyWith(
+            efeitos: [...t.efeitos, novoEfeito],
+            condicoes: novasConds,
+          );
+        }).toList();
+        _obterStatsHeroi(charId).registrarMagia(custoPm: custoPm, dano: 0);
+        final nomesAlvos = novosTokens
+            .where((t) => alvosEfetivamenteAfetados.contains(t.id))
+            .map((t) => t.nome)
+            .join(', ');
+        final detalheTxt = [
+          ?resumoEfeito,
+          if (condicaoLimpa != null) 'Condição: $condicaoLimpa',
+        ].join(' • ');
+        final msgEfeito =
+            '✨ ${entradaElenco.nomePersonagem} lançou $magiaNome ($custoPm PM)${detalheTxt.isNotEmpty ? " [$detalheTxt]" : ""}${nomesAlvos.isNotEmpty ? " — afetou: $nomesAlvos" : " (resistido)"}.';
+        _registrarEventoEstruturado(
+          tipo: 'MAGIA_EFEITO_APLICADO',
+          commandId: commandId,
+          atorId: charId,
+          atorNome: entradaElenco.nomePersonagem,
+          alvosIds: alvosEfetivamenteAfetados,
+          resumo: msgEfeito,
+          dados: {
+            'magiaNome': magiaNome,
+            'custoPm': custoPm,
+            'resumoEfeito': ?resumoEfeito,
+            'condicao': ?condicaoLimpa,
+          },
+        );
+        var mapaAtualizado = _anexarLogCombateMapa(
+          mapaPosAcao.copyWith(tokens: novosTokens),
+          msgEfeito,
+        );
+        for (final lr in logsResistencia) {
+          mapaAtualizado = _anexarLogCombateMapa(mapaAtualizado, lr);
+        }
+        _atualizarMapaAtual(mapaAtualizado);
+        emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(msgEfeito)));
+        _responderComandoLan(charId, commandId, aceito: true);
+        return;
+      }
+
+      // Modo Utilidade / Narrativa (gasta PM + registra no log sem rolagem artificial)
+      if (modoAplicacao == 'utilidade') {
+        _obterStatsHeroi(charId).registrarMagia(custoPm: custoPm, dano: 0);
+        final msgUtil =
+            '✨ ${entradaElenco.nomePersonagem} lançou $magiaNome ($custoPm PM)${resumoEfeito != null ? " — $resumoEfeito" : ""}.';
+        _registrarEventoEstruturado(
+          tipo: 'MAGIA_UTILIDADE',
+          commandId: commandId,
+          atorId: charId,
+          atorNome: entradaElenco.nomePersonagem,
+          alvosIds: alvosValidosIds,
+          resumo: msgUtil,
+          dados: {'magiaNome': magiaNome, 'custoPm': custoPm},
+        );
+        final mapaAtualizado = _anexarLogCombateMapa(mapaPosAcao, msgUtil);
+        _atualizarMapaAtual(mapaAtualizado);
+        emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(msgUtil)));
+        _responderComandoLan(charId, commandId, aceito: true);
+        return;
+      }
+
+      // Modo Invocação (Conjurar Monstro, Servo, etc.): spawna token aliado no mapa
+      if (modoAplicacao == 'invocacao') {
+        final nomeInvRaw = acao['nomeInvocacao']?.toString();
+        final nomeInv = (nomeInvRaw != null && nomeInvRaw.trim().isNotEmpty)
+            ? SanitizadorLan.limparTexto(nomeInvRaw, maxLen: 40)
+            : 'Invocação ($magiaNome)';
+        final px = (acao['pontoAlvoX'] as num?)?.toInt();
+        final py = (acao['pontoAlvoY'] as num?)?.toInt();
+        final posBase = (px != null && py != null)
+            ? Posicao2D(
+                px.clamp(0, max(0, mapaPosAcao.largura - 1)),
+                py.clamp(0, max(0, mapaPosAcao.altura - 1)),
+              )
+            : (token != null
+                ? Posicao2D(
+                    (token.posicao.x + 1).clamp(0, max(0, mapaPosAcao.largura - 1)),
+                    token.posicao.y,
+                  )
+                : const Posicao2D(0, 0));
+        final pvInv = ((acao['pvInvocacao'] as num?)?.toInt() ?? 20).clamp(1, 500);
+        final defInv = ((acao['defesaInvocacao'] as num?)?.toInt() ?? 0).clamp(0, 60);
+        final tamInv = ((acao['tamanhoInvocacao'] as num?)?.toInt() ?? 1).clamp(1, 4);
+        final novoTokenInv = TokenNoMapa(
+          id: 'inv_${charId}_${DateTime.now().microsecondsSinceEpoch}',
+          nome: nomeInv,
+          ehHeroi: true,
+          posicao: posBase,
+          pvAtual: pvInv,
+          pvMax: pvInv,
+          defesa: defInv,
+          tamanhoQuadrados: tamInv,
+          iniciativa: token?.iniciativa ?? 10,
+        );
+        _obterStatsHeroi(charId).registrarMagia(custoPm: custoPm, dano: 0);
+        final msgInv =
+            '🐉 ${entradaElenco.nomePersonagem} conjurou $nomeInv via $magiaNome ($custoPm PM) em (${posBase.x}, ${posBase.y}).';
+        _registrarEventoEstruturado(
+          tipo: 'MAGIA_INVOCACAO',
+          commandId: commandId,
+          atorId: charId,
+          atorNome: entradaElenco.nomePersonagem,
+          resumo: msgInv,
+          dados: {
+            'magiaNome': magiaNome,
+            'custoPm': custoPm,
+            'nomeInvocacao': nomeInv,
+          },
+        );
+        final mapaAtualizado = _anexarLogCombateMapa(
+          mapaPosAcao.copyWith(tokens: [...mapaPosAcao.tokens, novoTokenInv]),
+          msgInv,
+        );
+        _atualizarMapaAtual(mapaAtualizado);
+        emit(state.copyWith(logsRedeLan: _anexarLogRedeLan(msgInv)));
+        _responderComandoLan(charId, commandId, aceito: true);
+        return;
       }
 
       final msgLog =
@@ -2157,6 +2581,9 @@ class MestreCubit extends Cubit<MestreState> {
       _obterStatsHeroi(charId).registrarMagia(custoPm: custoPm, dano: 0);
 
       // Magias com resistência / arbitragem do Mestre: enfileira na fila FIFO de arbitragem
+      final resResumo = (resTipo != null && resTipo.isNotEmpty)
+          ? '$resTipo${resEfeito != null && resEfeito.isNotEmpty ? " ($resEfeito)" : ""}'
+          : null;
       final evento = EventoMagiaLanPendente(
         id: 'mag_lan_${DateTime.now().microsecondsSinceEpoch}',
         lancadorId: charId,
@@ -2168,6 +2595,8 @@ class MestreCubit extends Cubit<MestreState> {
         ehCura: ehCura,
         rotuloArea: rotuloArea ?? areaDoJogador?.rotulo,
         alvosPendentesIds: alvosValidosIds,
+        cdMagia: cdMagia,
+        resistenciaResumo: resResumo,
       );
 
       _registrarEventoEstruturado(
@@ -2201,11 +2630,15 @@ class MestreCubit extends Cubit<MestreState> {
     }
 
     if (tipo == 'ataque_arma') {
-      final aplicacaoAcao = _consumirAcaoEmCombate(
-        mapa,
-        charId,
-        movimento: false,
-      );
+      final ehAtaqueAdicional = acao['ehAtaqueAdicional'] == true;
+      final custoPmAtaque = ((acao['custoPm'] as num?)?.toInt() ?? 0).clamp(0, 99);
+      final aplicacaoAcao = ehAtaqueAdicional
+          ? (ok: true, novoMapa: mapa, motivo: null)
+          : _consumirAcaoEmCombate(
+              mapa,
+              charId,
+              movimento: false,
+            );
       if (!aplicacaoAcao.ok) {
         final codigoErro = _classificarErroAcaoCombate(
           mapa,
@@ -2287,6 +2720,20 @@ class MestreCubit extends Cubit<MestreState> {
           }
         }
 
+        var mapaPosAtaque = aplicacaoAcao.novoMapa;
+        if (custoPmAtaque > 0) {
+          mapaPosAtaque = mapaPosAtaque.copyWith(
+            tokens: mapaPosAtaque.tokens
+                .map(
+                  (t) => t.id == charId
+                      ? t.copyWith(
+                          pmAtual: (t.pmAtual - custoPmAtaque).clamp(0, t.pmMax * 2),
+                        )
+                      : t,
+                )
+                .toList(),
+          );
+        }
         final defesaAlvo = _defesaEfetivaToken(
           alvo,
           ehCorpoACorpo: ehCorpoACorpo,
@@ -2298,7 +2745,7 @@ class MestreCubit extends Cubit<MestreState> {
         final totalAtaqueEfetivo = totalAtaque + penalidadeAtacanteCaido;
         final acertou =
             d20 == 20 || (d20 != 1 && totalAtaqueEfetivo >= defesaAlvo);
-        final mapaPosAcao = aplicacaoAcao.novoMapa;
+        final mapaPosAcao = mapaPosAtaque;
 
         if (!acertou) {
           _obterStatsHeroi(charId).registrarAtaque(
@@ -2547,6 +2994,7 @@ class MestreCubit extends Cubit<MestreState> {
           modForca: 0,
           modDestreza: 0,
           modConstituicao: 0,
+          tamanhoQuadrados: t.tamanhoQuadrados,
         ),
     };
 
@@ -2737,11 +3185,10 @@ class MestreCubit extends Cubit<MestreState> {
 
   /// Verifica se o token (monstro construto/morto-vivo/imunidade ou herói Golem) é imune a acertos críticos (R67).
   bool _tokenImuneACritico(TokenNoMapa alvo) {
-    if (alvo.monstroId != null) {
-      final monstro = BancoDeAmeacas.getById(alvo.monstroId!);
-      if (monstro != null && Combatente.doMonstro(monstro).imuneACritico) {
-        return true;
-      }
+    final monstro = alvo.monstro ??
+        (alvo.monstroId != null ? BancoDeAmeacas.getById(alvo.monstroId!) : null);
+    if (monstro != null && Combatente.doMonstro(monstro).imuneACritico) {
+      return true;
     }
     if (alvo.ehHeroi) {
       final entrada = state.sessaoAtual?.elenco
@@ -2756,25 +3203,50 @@ class MestreCubit extends Cubit<MestreState> {
     return false;
   }
 
-  /// Aplica RD do monstro vinculado (quando houver) ao dano bruto recebido.
+  /// Aplica imunidade, vulnerabilidade e RD do monstro vinculado (ou RD do herói LAN) ao dano bruto recebido.
   (int danoEfetivo, int rdAplicada) _aplicarDanoComRdToken(
     TokenNoMapa alvo,
     int danoBruto, {
     String? tipoDano,
   }) {
-    if (alvo.monstroId == null || danoBruto <= 0) return (danoBruto, 0);
-    final monstro = BancoDeAmeacas.getById(alvo.monstroId!);
-    if (monstro == null || monstro.rd.isEmpty) return (danoBruto, 0);
+    if (danoBruto <= 0) return (danoBruto, 0);
+    if (alvo.ehHeroi) {
+      final rdHeroi = _rdHeroisLan[alvo.id] ?? 0;
+      if (rdHeroi <= 0) return (danoBruto, 0);
+      return ((danoBruto - rdHeroi).clamp(0, 999), rdHeroi);
+    }
+    final monstro = alvo.monstro ??
+        (alvo.monstroId != null ? BancoDeAmeacas.getById(alvo.monstroId!) : null);
+    if (monstro == null) return (danoBruto, 0);
+
+    final tipoEnum = tipoDano != null && tipoDano.trim().isNotEmpty
+        ? TipoDano.fromString(tipoDano)
+        : null;
+    final combMonstro = CombatenteMonstro.doMonstro(monstro);
+    if (tipoEnum != null && combMonstro.imuneADano(tipoEnum)) {
+      return (0, danoBruto);
+    }
+    final danoAjustado = (tipoEnum != null && combMonstro.vulneravelADano(tipoEnum))
+        ? (danoBruto * 1.5).floor()
+        : danoBruto;
+
+    if (monstro.rd.isEmpty) return (danoAjustado, 0);
     int rd = 0;
     final tipoLower = tipoDano?.toLowerCase() ?? '';
-    final tipoRotulo = TipoDano.values.where((t) => t.name == tipoLower).firstOrNull?.label.toLowerCase();
+    final tipoRotulo = TipoDano.values
+        .where((t) => t.name == tipoLower)
+        .firstOrNull
+        ?.label
+        .toLowerCase();
     for (final e in monstro.rd.entries) {
       final k = e.key.toLowerCase();
-      if (k == 'geral' || k == 'todos' || (tipoLower.isNotEmpty && (k == tipoLower || k == tipoRotulo))) {
+      if (k == 'geral' ||
+          k == 'todos' ||
+          (tipoLower.isNotEmpty && (k == tipoLower || k == tipoRotulo))) {
         if (e.value > rd) rd = e.value;
       }
     }
-    final efetivo = (danoBruto - rd).clamp(0, 999);
+    final efetivo = (danoAjustado - rd).clamp(0, 999);
     return (efetivo, rd);
   }
 
@@ -3394,10 +3866,12 @@ class MestreCubit extends Cubit<MestreState> {
         p.x >= 0 && p.x < l && p.y >= 0 && p.y < a;
 
     final tokensAjustados = mapaEditado.tokens.map((t) {
+      final maxX = max(0, l - t.tamanhoQuadrados);
+      final maxY = max(0, a - t.tamanhoQuadrados);
       return t.copyWith(
         posicao: Posicao2D(
-          t.posicao.x.clamp(0, l - 1),
-          t.posicao.y.clamp(0, a - 1),
+          t.posicao.x.clamp(0, maxX),
+          t.posicao.y.clamp(0, maxY),
         ),
       );
     }).toList();

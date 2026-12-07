@@ -14,7 +14,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 class CompendiumDatabase {
   CompendiumDatabase._();
 
-  static const int compendiumVersion = 2;
+  static const int compendiumVersion = 3;
   static const String assetPath = 'assets/db/tormenta20.sqlite3';
 
   static Database? _instance;

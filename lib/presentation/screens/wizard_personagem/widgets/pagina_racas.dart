@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../domain/entities/personagem/pericias.dart';
 import '../../../../domain/entities/personagem/poder.dart';
 import '../../../../domain/entities/personagem/raca.dart';
 import '../../../controllers/ficha_controller/personagem_cubit.dart';
@@ -732,152 +733,163 @@ void _mostrarModalDeformidadeLefou(BuildContext parentContext) {
                 pod.atributosExigidos.isEmpty;
           }).toList();
 
+          final prontoLefou =
+              periciasEscolhidas.length >= maxPericias;
           return DraggableScrollableSheet(
             expand: false,
-            initialChildSize: 0.82,
-            maxChildSize: 0.92,
-            minChildSize: 0.5,
+            initialChildSize: 0.85,
+            maxChildSize: 0.94,
+            minChildSize: 0.55,
             builder: (context, scrollController) {
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-                child: ListView(
-                  controller: scrollController,
-                  padding: appListPaddingWithBottomInset(
-                    context,
-                    const EdgeInsets.only(bottom: 20),
-                  ),
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.coronavirus, color: Colors.red.shade900),
-                        const SizedBox(width: 8),
-                        const Expanded(
-                          child: Text(
-                            "Deformidade do Lefou",
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
+              return Column(
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: ListView(
+                        controller: scrollController,
+                        padding: const EdgeInsets.only(bottom: 16),
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.coronavirus, color: Colors.red.shade900),
+                              const SizedBox(width: 8),
+                              const Expanded(
+                                child: Text(
+                                  "Deformidade do Lefou",
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            "Escolha $maxPericias perícia(s) para receber +2. Você pode trocar 1 bônus de perícia por 1 Poder da Tormenta (sem perda de Carisma).",
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Colors.black54,
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      "Escolha até $maxPericias perícia(s) para receber +2. Você pode trocar 1 bônus de perícia por 1 Poder da Tormenta (sem perda de Carisma).",
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Colors.black54,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      "1. Perícias com +2 (Deformidade)",
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: todasPericias.map((pericia) {
-                        final selecionada = periciasEscolhidas.contains(
-                          pericia.key,
-                        );
-                        return FilterChip(
-                          label: Text(
-                            pericia.label,
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          selected: selecionada,
-                          selectedColor: Colors.red.shade100,
-                          checkmarkColor: Colors.red.shade900,
-                          onSelected: (_) =>
-                              cubit.togglePericiaDeformidadeLefou(pericia.key),
-                        );
-                      }).toList(),
-                    ),
-                    const Divider(height: 28),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            "2. Opcional: Trocar 1 bônus por Poder da Tormenta",
-                            style: TextStyle(
+                          const SizedBox(height: 12),
+                          Text(
+                            "1. Perícias com +2 (${periciasEscolhidas.length}/$maxPericias)",
+                            style: const TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 14,
                             ),
                           ),
-                        ),
-                        if (poderTormenta != null)
-                          TextButton(
-                            onPressed: () =>
-                                cubit.selecionarPoderTormentaDeformidade(null),
-                            child: const Text("Remover poder"),
+                          const SizedBox(height: 8),
+                          _SeletorPericiaDetalhado(
+                            pericias: todasPericias,
+                            selecionadasKeys: periciasEscolhidas.toSet(),
+                            accentColor: Colors.red.shade900,
+                            onToggle: (key) =>
+                                cubit.togglePericiaDeformidadeLefou(key),
                           ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    ...poderesTormenta.map((Poder pod) {
-                      final isSelected = poderTormenta?.key == pod.key;
-                      return Card(
-                        color: isSelected ? Colors.red.shade50 : Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          side: BorderSide(
-                            color: isSelected
-                                ? Colors.red.shade700
-                                : Colors.grey.shade300,
+                          const Divider(height: 24),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  "2. Opcional: Trocar 1 bônus por Poder da Tormenta",
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                              if (poderTormenta != null)
+                                TextButton(
+                                  onPressed: () =>
+                                      cubit.selecionarPoderTormentaDeformidade(
+                                        null,
+                                      ),
+                                  child: const Text("Remover poder"),
+                                ),
+                            ],
                           ),
-                        ),
-                        child: ListTile(
-                          dense: true,
-                          title: Text(
-                            pod.nome,
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
+                          const SizedBox(height: 6),
+                          ...poderesTormenta.map((Poder pod) {
+                            final isSelected = poderTormenta?.key == pod.key;
+                            return Card(
                               color: isSelected
-                                  ? Colors.red.shade900
-                                  : Colors.black87,
-                            ),
-                          ),
-                          subtitle: Text(
-                            pod.descricao,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          trailing: Icon(
-                            isSelected
-                                ? Icons.check_circle
-                                : Icons.radio_button_unchecked,
-                            color: isSelected
-                                ? Colors.red.shade900
-                                : Colors.grey,
-                          ),
-                          onTap: () => cubit.selecionarPoderTormentaDeformidade(
-                            isSelected ? null : pod,
-                          ),
-                        ),
-                      );
-                    }),
-                    const SizedBox(height: 16),
-                    ElevatedButton(
-                      onPressed: () => Navigator.pop(context),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.red.shade900,
-                        minimumSize: const Size(double.infinity, 48),
-                      ),
-                      child: const Text(
-                        "CONCLUIR DEFORMIDADE",
-                        style: TextStyle(color: Colors.white),
+                                  ? Colors.red.shade50
+                                  : Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                                side: BorderSide(
+                                  color: isSelected
+                                      ? Colors.red.shade700
+                                      : Colors.grey.shade300,
+                                ),
+                              ),
+                              child: ListTile(
+                                dense: true,
+                                title: Text(
+                                  pod.nome,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: isSelected
+                                        ? Colors.red.shade900
+                                        : Colors.black87,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  pod.descricao,
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                trailing: Icon(
+                                  isSelected
+                                      ? Icons.check_circle
+                                      : Icons.radio_button_unchecked,
+                                  color: isSelected
+                                      ? Colors.red.shade900
+                                      : Colors.grey,
+                                ),
+                                onTap: () =>
+                                    cubit.selecionarPoderTormentaDeformidade(
+                                      isSelected ? null : pod,
+                                    ),
+                              ),
+                            );
+                          }),
+                        ],
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  if (prontoLefou)
+                    SafeArea(
+                      top: false,
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          border: Border(
+                            top: BorderSide(color: Colors.grey.shade300),
+                          ),
+                        ),
+                        child: FilledButton.icon(
+                          key: const Key('btn_confirmar_deformidade_lefou'),
+                          onPressed: () => Navigator.pop(context),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF15803D),
+                            minimumSize: const Size(double.infinity, 48),
+                          ),
+                          icon: const Icon(Icons.check_circle_outline),
+                          label: const Text(
+                            "SELECIONAR E CONTINUAR",
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               );
             },
           );
@@ -1015,154 +1027,180 @@ void _mostrarModalEscolhasRaciais(BuildContext parentContext, Raca raca) {
               .where((m) => m.circulo == 1)
               .toList();
 
+          bool escolhasConcluidas() {
+            if (id == 'humano') {
+              final p1 = hooks['versatil_pericia_1']?.toString() ?? '';
+              final p2 = hooks['versatil_pericia_2']?.toString() ?? '';
+              final pod = hooks['versatil_poder']?.toString() ?? '';
+              return p1.isNotEmpty && (p2.isNotEmpty || pod.isNotEmpty);
+            }
+            if (id == 'osteon') {
+              return (hooks['memoria_postuma_pericia']?.toString().isNotEmpty ??
+                      false) ||
+                  (hooks['memoria_postuma_poder']?.toString().isNotEmpty ??
+                      false) ||
+                  (hooks['memoria_postuma_habilidade']?.toString().isNotEmpty ??
+                      false);
+            }
+            if (id == 'kliren') {
+              return hooks['hibrido_pericia']?.toString().isNotEmpty ?? false;
+            }
+            return true;
+          }
+
+          final prontoEscolhas = escolhasConcluidas();
+
           return DraggableScrollableSheet(
             expand: false,
-            initialChildSize: 0.82,
-            maxChildSize: 0.92,
-            minChildSize: 0.5,
+            initialChildSize: 0.85,
+            maxChildSize: 0.94,
+            minChildSize: 0.55,
             builder: (context, scrollController) {
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-                child: ListView(
-                  controller: scrollController,
-                  padding: appListPaddingWithBottomInset(
-                    context,
-                    const EdgeInsets.only(bottom: 24),
-                  ),
-                  children: [
-                    Text(
-                      'Escolhas Raciais — ${raca.nome}',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    if (id == 'humano') ...[
-                      const Text(
-                        '1. Perícia Obrigatória (Versátil)',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: todasPericias.map((p) {
-                          final sel = hooks['versatil_pericia_1'] == p.key;
-                          return ChoiceChip(
-                            label: Text(p.label, style: const TextStyle(fontSize: 12)),
-                            selected: sel,
-                            onSelected: (_) {
-                              if (!sel && hooks['versatil_pericia_2'] == p.key) {
+              return Column(
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: ListView(
+                        controller: scrollController,
+                        padding: const EdgeInsets.only(bottom: 16),
+                        children: [
+                          Text(
+                            'Escolhas Raciais — ${raca.nome}',
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          if (id == 'humano') ...[
+                            const Text(
+                              '1. Perícia Obrigatória (Versátil)',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 8),
+                            _SeletorPericiaDetalhado(
+                              pericias: todasPericias,
+                              selecionadasKeys:
+                                  hooks['versatil_pericia_1'] != null
+                                      ? {hooks['versatil_pericia_1'].toString()}
+                                      : const {},
+                              accentColor: const Color(0xFFB71C1C),
+                              onToggle: (key) {
+                                final sel = hooks['versatil_pericia_1'] == key;
+                                if (!sel &&
+                                    hooks['versatil_pericia_2'] == key) {
+                                  cubit.atualizarEscolhaHook(
+                                    'versatil_pericia_2',
+                                    null,
+                                  );
+                                }
+                                cubit.atualizarEscolhaHook(
+                                  'versatil_pericia_1',
+                                  sel ? null : key,
+                                );
+                              },
+                            ),
+                            const Divider(height: 24),
+                            const Text(
+                              '2. Escolha 2ª Perícia OU 1 Poder Geral',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 8),
+                            _SeletorPericiaDetalhado(
+                              pericias: todasPericias,
+                              selecionadasKeys:
+                                  hooks['versatil_pericia_2'] != null
+                                      ? {hooks['versatil_pericia_2'].toString()}
+                                      : const {},
+                              desabilitadasKeys:
+                                  hooks['versatil_pericia_1'] != null
+                                      ? {hooks['versatil_pericia_1'].toString()}
+                                      : const {},
+                              accentColor: const Color(0xFFB71C1C),
+                              onToggle: (key) {
+                                final sel = hooks['versatil_pericia_2'] == key;
+                                cubit.atualizarEscolhaHook(
+                                  'versatil_poder',
+                                  null,
+                                );
+                                cubit.atualizarEscolhaHook(
+                                  'versatil_pericia_2',
+                                  sel ? null : key,
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 14),
+                            const Text(
+                              'Ou escolha 1 Poder Geral:',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            _SeletorPoderGeralDetalhado(
+                              poderes: todosPoderesGerais,
+                              poderSelecionadoKey:
+                                  hooks['versatil_poder']?.toString(),
+                              onSelecionar: (podKey) {
+                                final sel = hooks['versatil_poder'] == podKey;
                                 cubit.atualizarEscolhaHook(
                                   'versatil_pericia_2',
                                   null,
                                 );
-                              }
-                              cubit.atualizarEscolhaHook(
-                                'versatil_pericia_1',
-                                sel ? null : p.key,
-                              );
-                            },
-                          );
-                        }).toList(),
-                      ),
-                      const Divider(height: 24),
-                      const Text(
-                        '2. Escolha 2ª Perícia OU 1 Poder Geral',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: todasPericias.map((p) {
-                          final sel = hooks['versatil_pericia_2'] == p.key;
-                          final duplicada = hooks['versatil_pericia_1'] == p.key;
-                          return ChoiceChip(
-                            label: Text(p.label, style: const TextStyle(fontSize: 12)),
-                            selected: sel,
-                            onSelected: duplicada
-                                ? null
-                                : (_) {
-                                    cubit.atualizarEscolhaHook(
-                                      'versatil_poder',
-                                      null,
-                                    );
-                                    cubit.atualizarEscolhaHook(
-                                      'versatil_pericia_2',
-                                      sel ? null : p.key,
-                                    );
-                                  },
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Ou escolha 1 Poder Geral:',
-                        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                      ),
-                      const SizedBox(height: 6),
-                      ...todosPoderesGerais.map((pod) {
-                        final sel = hooks['versatil_poder'] == pod.key;
-                        return ListTile(
-                          dense: true,
-                          selected: sel,
-                          title: Text(pod.nome),
-                          subtitle: Text(
-                            pod.preRequisitoTexto.isNotEmpty
-                                ? 'Req: ${pod.preRequisitoTexto} • ${pod.descricao}'
-                                : pod.descricao,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          trailing: sel
-                              ? const Icon(Icons.check_circle, color: Colors.green)
-                              : null,
-                          onTap: () {
-                            cubit.atualizarEscolhaHook('versatil_pericia_2', null);
-                            cubit.atualizarEscolhaHook(
-                              'versatil_poder',
-                              sel ? null : pod.key,
-                            );
-                          },
-                        );
-                      }),
-                    ] else if (id == 'osteon') ...[
-                      const Text(
-                        'Memória Póstuma: escolha 1 Perícia, 1 Poder Geral ou 1 Habilidade Racial',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: todasPericias.map((p) {
-                          final sel = hooks['memoria_postuma_pericia'] == p.key;
-                          return ChoiceChip(
-                            label: Text(p.label, style: const TextStyle(fontSize: 12)),
-                            selected: sel,
-                            onSelected: (_) {
-                              cubit.atualizarEscolhaHook('memoria_postuma_poder', null);
-                              cubit.atualizarEscolhaHook('memoria_postuma_habilidade', null);
-                              cubit.atualizarEscolhaHook(
-                                'memoria_postuma_pericia',
-                                sel ? null : p.key,
-                              );
-                            },
-                          );
-                        }).toList(),
-                      ),
-                      const Divider(height: 24),
-                      const Text(
-                        'Ou escolha 1 Habilidade Racial de outra raça:',
-                        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: BancoDeRacas.todas
+                                cubit.atualizarEscolhaHook(
+                                  'versatil_poder',
+                                  sel ? null : podKey,
+                                );
+                              },
+                            ),
+                          ] else if (id == 'osteon') ...[
+                            const Text(
+                              'Memória Póstuma: escolha 1 Perícia, 1 Poder Geral ou 1 Habilidade Racial',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 8),
+                            _SeletorPericiaDetalhado(
+                              pericias: todasPericias,
+                              selecionadasKeys:
+                                  hooks['memoria_postuma_pericia'] != null
+                                      ? {
+                                          hooks['memoria_postuma_pericia']
+                                              .toString(),
+                                        }
+                                      : const {},
+                              accentColor: const Color(0xFFB71C1C),
+                              onToggle: (key) {
+                                final sel =
+                                    hooks['memoria_postuma_pericia'] == key;
+                                cubit.atualizarEscolhaHook(
+                                  'memoria_postuma_poder',
+                                  null,
+                                );
+                                cubit.atualizarEscolhaHook(
+                                  'memoria_postuma_habilidade',
+                                  null,
+                                );
+                                cubit.atualizarEscolhaHook(
+                                  'memoria_postuma_pericia',
+                                  sel ? null : key,
+                                );
+                              },
+                            ),
+                            const Divider(height: 24),
+                            const Text(
+                              'Ou escolha 1 Habilidade Racial de outra raça:',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: BancoDeRacas.todas
                             .where(
                               (r) => const {
                                 'humano',
@@ -1489,22 +1527,400 @@ void _mostrarModalEscolhasRaciais(BuildContext parentContext, Raca raca) {
                         });
                       }(),
                     ],
-                    const SizedBox(height: 16),
-                    ElevatedButton(
-                      onPressed: () => Navigator.pop(context),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.red[900],
-                        foregroundColor: Colors.white,
-                      ),
-                      child: const Text('Concluir'),
-                    ),
                   ],
                 ),
-              );
-            },
-          );
+              ),
+            ),
+            if (prontoEscolhas)
+              SafeArea(
+                top: false,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    border: Border(
+                      top: BorderSide(color: Colors.grey.shade300),
+                    ),
+                  ),
+                  child: FilledButton.icon(
+                    key: const Key('btn_confirmar_escolhas_raciais'),
+                    onPressed: () => Navigator.pop(context),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF15803D),
+                      minimumSize: const Size(double.infinity, 48),
+                    ),
+                    icon: const Icon(Icons.check_circle_outline),
+                    label: const Text(
+                      'SELECIONAR E CONTINUAR',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
         },
       );
     },
   );
+}
+
+class _SeletorPericiaDetalhado extends StatefulWidget {
+  final List<Pericia> pericias;
+  final Set<String> selecionadasKeys;
+  final Set<String> desabilitadasKeys;
+  final Color accentColor;
+  final ValueChanged<String> onToggle;
+
+  const _SeletorPericiaDetalhado({
+    required this.pericias,
+    required this.selecionadasKeys,
+    required this.accentColor,
+    required this.onToggle,
+    this.desabilitadasKeys = const {},
+  });
+
+  @override
+  State<_SeletorPericiaDetalhado> createState() =>
+      _SeletorPericiaDetalhadoState();
+}
+
+class _SeletorPericiaDetalhadoState extends State<_SeletorPericiaDetalhado> {
+  final _buscaCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _buscaCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _buscaCtrl.text.trim().toLowerCase();
+    final filtradas = widget.pericias.where((p) {
+      if (q.isEmpty) return true;
+      return p.label.toLowerCase().contains(q) ||
+          p.atributoChave.toLowerCase().contains(q) ||
+          p.descricao.toLowerCase().contains(q);
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _buscaCtrl,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(
+            hintText: 'Buscar perícia ou atributo (ex.: DES, Furtividade)...',
+            prefixIcon: Icon(Icons.search, size: 18),
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 8),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 260),
+          child: ListView.separated(
+            shrinkWrap: true,
+            itemCount: filtradas.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 6),
+            itemBuilder: (_, idx) {
+              final p = filtradas[idx];
+              final sel = widget.selecionadasKeys.contains(p.key);
+              final desab = widget.desabilitadasKeys.contains(p.key);
+              return InkWell(
+                key: Key('item_pericia_racial_${p.key.toLowerCase()}'),
+                borderRadius: BorderRadius.circular(10),
+                onTap: desab ? null : () => widget.onToggle(p.key),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: sel
+                        ? widget.accentColor.withValues(alpha: 0.08)
+                        : (desab ? Colors.grey.shade100 : Colors.white),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: sel
+                          ? widget.accentColor
+                          : Colors.grey.shade300,
+                      width: sel ? 1.5 : 1,
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  p.label,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: desab
+                                        ? Colors.grey
+                                        : (sel
+                                              ? widget.accentColor
+                                              : Colors.black87),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.indigo.shade50,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    p.atributoChave,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.indigo.shade800,
+                                    ),
+                                  ),
+                                ),
+                                if (p.somenteTreinada)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                      vertical: 1.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.amber.shade50,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      'Somente Treinada',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.amber.shade900,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            if (p.descricao.trim().isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                p.descricao,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: Colors.grey.shade700,
+                                  height: 1.25,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(
+                        sel
+                            ? Icons.check_circle_rounded
+                            : Icons.radio_button_unchecked,
+                        size: 20,
+                        color: sel ? widget.accentColor : Colors.grey.shade400,
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SeletorPoderGeralDetalhado extends StatefulWidget {
+  final List<Poder> poderes;
+  final String? poderSelecionadoKey;
+  final ValueChanged<String> onSelecionar;
+
+  const _SeletorPoderGeralDetalhado({
+    required this.poderes,
+    required this.poderSelecionadoKey,
+    required this.onSelecionar,
+  });
+
+  @override
+  State<_SeletorPoderGeralDetalhado> createState() =>
+      _SeletorPoderGeralDetalhadoState();
+}
+
+class _SeletorPoderGeralDetalhadoState
+    extends State<_SeletorPoderGeralDetalhado> {
+  final _buscaCtrl = TextEditingController();
+  String _categoria = 'Todos';
+
+  static const _categorias = [
+    'Todos',
+    'Combate',
+    'Destino',
+    'Magia',
+    'Tormenta',
+  ];
+
+  @override
+  void dispose() {
+    _buscaCtrl.dispose();
+    super.dispose();
+  }
+
+  bool _bateCategoria(Poder pod) {
+    if (_categoria == 'Todos') return true;
+    final cat = _categoria.toLowerCase();
+    final tipo = (pod.tipo ?? '').toLowerCase();
+    return tipo.contains(cat);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _buscaCtrl.text.trim().toLowerCase();
+    final filtrados = widget.poderes.where((pod) {
+      if (!_bateCategoria(pod)) return false;
+      if (q.isEmpty) return true;
+      return pod.nome.toLowerCase().contains(q) ||
+          pod.descricao.toLowerCase().contains(q) ||
+          pod.preRequisitoTexto.toLowerCase().contains(q);
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          key: const Key('input_busca_poder_geral_racial'),
+          controller: _buscaCtrl,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(
+            hintText: 'Buscar poder geral...',
+            prefixIcon: Icon(Icons.search, size: 18),
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: _categorias.map((c) {
+            final sel = _categoria == c;
+            return ChoiceChip(
+              key: Key('filtro_poder_racial_${c.toLowerCase()}'),
+              visualDensity: VisualDensity.compact,
+              label: Text(
+                c,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
+                ),
+              ),
+              selected: sel,
+              onSelected: (_) => setState(() => _categoria = c),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 8),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 260),
+          child: ListView.separated(
+            shrinkWrap: true,
+            itemCount: filtrados.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 6),
+            itemBuilder: (_, idx) {
+              final pod = filtrados[idx];
+              final sel = widget.poderSelecionadoKey == pod.key;
+              return InkWell(
+                key: Key('item_poder_racial_${pod.key.toLowerCase()}'),
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => widget.onSelecionar(pod.key),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: sel ? Colors.green.shade50 : Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: sel ? Colors.green.shade700 : Colors.grey.shade300,
+                      width: sel ? 1.5 : 1,
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              pod.nome,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: sel
+                                    ? Colors.green.shade900
+                                    : Colors.black87,
+                              ),
+                            ),
+                            if (pod.preRequisitoTexto.isNotEmpty)
+                              Text(
+                                'Req: ${pod.preRequisitoTexto}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.amber.shade900,
+                                ),
+                              ),
+                            const SizedBox(height: 2),
+                            Text(
+                              pod.descricao,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Colors.grey.shade700,
+                                height: 1.25,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(
+                        sel
+                            ? Icons.check_circle_rounded
+                            : Icons.radio_button_unchecked,
+                        size: 20,
+                        color: sel ? Colors.green.shade700 : Colors.grey.shade400,
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
 }

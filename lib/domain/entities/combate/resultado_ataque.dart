@@ -14,15 +14,25 @@ class ResultadoAtaque {
   final TipoDano tipoDano;
   final List<({int valor, TipoDano tipo})> parcelasExtras;
 
-  Combatente aplicarAo(Combatente alvo, {bool naoLetal = false}) {
+  Combatente aplicarAo(
+    Combatente alvo, {
+    bool naoLetal = false,
+    int rdExtra = 0,
+  }) {
     final extra = parcelasExtras.fold<int>(0, (s, p) => s + p.valor);
     var ferido = alvo.aplicarDano(
       danoTotal - extra,
       tipo: tipoDano,
       naoLetal: naoLetal,
+      rd: rdExtra,
     );
     for (final p in parcelasExtras) {
-      ferido = ferido.aplicarDano(p.valor, tipo: p.tipo, naoLetal: naoLetal);
+      ferido = ferido.aplicarDano(
+        p.valor,
+        tipo: p.tipo,
+        naoLetal: naoLetal,
+        rd: rdExtra,
+      );
     }
     return ferido;
   }

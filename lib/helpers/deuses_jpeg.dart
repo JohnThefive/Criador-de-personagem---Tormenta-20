@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
-// REsolver pra não precisar chamar Todo o caminho para chamar os JPEGs
+// Resolver para ícones/símbolos das divindades do Panteão
 
 String? resolverIconeDeus(String id) {
   final clean = id.toLowerCase().trim().replaceAll('_', '-');
+  if (clean == 'o-bem') return null;
+  if (clean == 'panteao' || clean == 'panteão') {
+    return 'assets/icons/deuses/panteao.svg';
+  }
   final mapa = {
     'aharadak': 'assets/icons/deuses/aharadak.webp',
     'allihanna': 'assets/icons/deuses/allihanna.webp',
@@ -45,13 +50,17 @@ class SimboloDivindade extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final clean = idDivindade.toLowerCase().trim().replaceAll('_', '-');
+    if (clean == 'o-bem') return const SizedBox.shrink();
+
     final assetPath = resolverIconeDeus(idDivindade);
+    final ehSvg = assetPath != null && assetPath.endsWith('.svg');
 
     return Container(
       width: tamanho,
       height: tamanho,
       decoration: BoxDecoration(
-        color: Colors.grey[200],
+        color: ehSvg ? const Color(0xFFFFFBEB) : Colors.grey[200],
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.amber[700]!, width: 1.5),
         boxShadow: [
@@ -64,22 +73,30 @@ class SimboloDivindade extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(10.5),
-        child: assetPath != null
-            ? Image.asset(
-                assetPath,
-                fit: BoxFit.cover,
-                cacheWidth: (tamanho * 3).round(),
-                errorBuilder: (_, _, _) => Icon(
-                  Icons.wb_sunny_rounded,
-                  size: tamanho * 0.5,
-                  color: Colors.amber[800],
-                ),
-              )
-            : Icon(
-                Icons.wb_sunny_rounded,
-                size: tamanho * 0.5,
-                color: Colors.amber[800],
-              ),
+        child: assetPath == null
+            ? const SizedBox.shrink()
+            : ehSvg
+                ? Padding(
+                    padding: EdgeInsets.all(tamanho * 0.10),
+                    child: SvgPicture.asset(
+                      assetPath,
+                      fit: BoxFit.contain,
+                      colorFilter: ColorFilter.mode(
+                        Colors.amber[900]!,
+                        BlendMode.srcIn,
+                      ),
+                    ),
+                  )
+                : Image.asset(
+                    assetPath,
+                    fit: BoxFit.cover,
+                    cacheWidth: (tamanho * 3).round(),
+                    errorBuilder: (_, _, _) => Icon(
+                      Icons.shield_outlined,
+                      size: tamanho * 0.5,
+                      color: Colors.amber[800],
+                    ),
+                  ),
       ),
     );
   }

@@ -343,6 +343,11 @@ class Arma {
     final temAlongada = propriedades.any(
       (p) => p.toLowerCase().contains('alongada'),
     );
+    final match = RegExp(r'(\d+(?:[.,]\d+)?)\s*m\b').firstMatch(n);
+    if (match != null) {
+      return double.tryParse(match.group(1)!.replaceAll(',', '.')) ??
+          (ehCorpoACorpo ? (temAlongada ? 3.0 : 1.5) : 9.0);
+    }
     if (n.isEmpty ||
         n.contains('corpo') ||
         n.contains('adjacente')) {
@@ -352,11 +357,6 @@ class Arma {
     if (n.contains('curto')) return 9.0;
     if (n.contains('medio') || n.contains('médio')) return 30.0;
     if (n.contains('longo')) return 90.0;
-    final match = RegExp(r'(\d+(?:[.,]\d+)?)\s*m\b').firstMatch(n);
-    if (match != null) {
-      return double.tryParse(match.group(1)!.replaceAll(',', '.')) ??
-          (ehCorpoACorpo ? 1.5 : 9.0);
-    }
     return ehCorpoACorpo ? (temAlongada ? 3.0 : 1.5) : 9.0;
   }
 

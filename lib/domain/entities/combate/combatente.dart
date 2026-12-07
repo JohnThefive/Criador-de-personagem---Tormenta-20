@@ -8,7 +8,16 @@ import 'estado_vida_combatente.dart';
 import 'monstro.dart';
 import 'tipo_dano.dart';
 
-enum CondicaoCombatente { surpreendido, caido, indefeso, cego, desprevenido, invisivel }
+enum CondicaoCombatente {
+  surpreendido,
+  caido,
+  indefeso,
+  cego,
+  desprevenido,
+  invisivel,
+  agarrado,
+  lento,
+}
 
 enum TimeCombatente { heroi, inimigo }
 
@@ -113,6 +122,7 @@ sealed class Combatente {
     List<CondicaoCombatente> condicoesAtivas,
     bool imuneACritico,
     bool imuneASurpresa,
+    int tamanhoQuadrados,
   }) = CombatenteGenerico;
 
   /// Constrói um CombatenteJogador a partir da ficha do Personagem
@@ -151,10 +161,17 @@ sealed class Combatente {
       estaIndefeso;
   bool get estaInvisivel =>
       condicoesAtivas.contains(CondicaoCombatente.invisivel);
+  bool get estaAgarrado =>
+      condicoesAtivas.contains(CondicaoCombatente.agarrado);
+  bool get estaLento => condicoesAtivas.contains(CondicaoCombatente.lento);
 
-  /// Deslocamento disponível no turno considerando Caído (1,5m no T20 JdA).
-  double get deslocamentoEfetivoTurnoMetros =>
-      estaCaido ? min(deslocamentoMetros, 1.5) : deslocamentoMetros;
+  /// Deslocamento disponível no turno considerando Agarrado (0m), Caído (1,5m) e Lento (metade).
+  double get deslocamentoEfetivoTurnoMetros {
+    if (estaAgarrado) return 0.0;
+    double base = estaLento ? (deslocamentoMetros / 2.0) : deslocamentoMetros;
+    if (estaCaido) base = min(base, 1.5);
+    return base;
+  }
 
   Combatente copyWith({
     TimeCombatente? time,
@@ -456,7 +473,57 @@ class CombatenteJogador extends Combatente {
   int get modVontade => ficha.getValorPericia('VONTADE');
 
   @override
-  bool get imuneACritico => ficha.raca?.id.toLowerCase() == 'golem';
+  TipoCriatura get tipoCriatura {
+    final rId = ficha.raca?.id.trim().toLowerCase() ?? '';
+    if (rId == 'golem') return TipoCriatura.construto;
+    if (rId == 'osteon') return TipoCriatura.mortoVivo;
+    if (rId == 'silfide' ||
+        rId == 'sílfide' ||
+        rId == 'qareen' ||
+        rId == 'aggelus' ||
+        rId == 'sulfure' ||
+        rId.startsWith('suraggel')) {
+      return TipoCriatura.espirito;
+    }
+    if (rId == 'lefou' || rId == 'medusa' || rId == 'trog') {
+      return TipoCriatura.monstro;
+    }
+    return TipoCriatura.humanoide;
+  }
+
+  @override
+  int get tamanhoQuadrados {
+    final tam = (ficha.formaSelvagemAtiva?.tamanho ?? ficha.tamanho)
+        .trim()
+        .toLowerCase();
+    if (tam.contains('colossal')) return 6;
+    if (tam.contains('enorme')) return 3;
+    if (tam.contains('grande')) return 2;
+    return 1;
+  }
+
+  @override
+  int rdParaTipo(
+    TipoDano? tipo, {
+    bool armaAdamante = false,
+    bool armaMagica = false,
+  }) {
+    int total = ficha.rdTotal;
+    if (tipo != null) {
+      for (final r in ficha.rdsEspecificasCustom) {
+        final norm = CombatenteMonstro._normalizarToken(r.tipo);
+        if (norm == tipo.name || norm == 'geral' || norm == 'todos') {
+          if (r.valor > total) total = r.valor;
+        }
+      }
+    }
+    return total;
+  }
+
+  @override
+  bool get imuneACritico =>
+      ficha.raca?.id.toLowerCase() == 'golem' ||
+      ficha.chavesPoderesAtivos.contains('anatomia_insana');
 
   @override
   bool get imuneASurpresa =>
@@ -920,6 +987,8 @@ class CombatenteGenerico extends Combatente {
   final bool imuneACritico;
   @override
   final bool imuneASurpresa;
+  @override
+  final int tamanhoQuadrados;
 
   const CombatenteGenerico({
     required this.id,
@@ -945,6 +1014,7 @@ class CombatenteGenerico extends Combatente {
     this.condicoesAtivas = const [],
     this.imuneACritico = false,
     this.imuneASurpresa = false,
+    this.tamanhoQuadrados = 1,
   }) : super._();
 
   @override
@@ -984,6 +1054,7 @@ class CombatenteGenerico extends Combatente {
       condicoesAtivas: condicoesAtivas ?? this.condicoesAtivas,
       imuneACritico: imuneACritico ?? this.imuneACritico,
       imuneASurpresa: imuneASurpresa ?? this.imuneASurpresa,
+      tamanhoQuadrados: tamanhoQuadrados,
     );
   }
 }

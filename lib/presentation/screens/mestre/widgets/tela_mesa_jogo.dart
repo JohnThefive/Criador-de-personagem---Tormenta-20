@@ -8,6 +8,7 @@ import '../../../../domain/entities/habilidades/modelos_habilidade_duracao.dart'
 import '../../../../domain/entities/mestre/catalogo_condicoes_escudo_t20.dart';
 import '../../../../domain/entities/mestre/modelos_mestre.dart';
 import '../../../../domain/services/combate_services/dice_roll_service.dart';
+import '../../../../domain/services/data_services/call_ameacas.dart';
 import '../../../../features/ia/application/aplicadores/aplicador_tatico_mestre.dart';
 import '../../../../features/ia/application/cubits/agente_cubit.dart';
 import '../../../../features/ia/data/builders/contexto_tatico_builder.dart';
@@ -1122,6 +1123,32 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
                     ? null
                     : () => widget.cubit.avancarTurno(),
               ),
+                    PopupMenuButton<String>(
+                      key: const Key('menu_duracao_mestre_mapa'),
+                      icon: const Icon(
+                        Icons.hourglass_bottom,
+                        size: 18,
+                        color: Colors.amberAccent,
+                      ),
+                      tooltip: 'Fim de Cena / Fim de Dia',
+                      onSelected: (v) {
+                        if (v == 'cena') {
+                          widget.cubit.encerrarCenaNoMapa();
+                        } else if (v == 'dia') {
+                          widget.cubit.encerrarDiaNaSessao();
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: 'cena',
+                          child: Text('🎬 Fim de Cena (mantém efeitos de Dia)'),
+                        ),
+                        PopupMenuItem(
+                          value: 'dia',
+                          child: Text('🌙 Fim de Dia (encerra Cena e Dia)'),
+                        ),
+                      ],
+                    ),
                     if (emCombate || aguardando)
                       IconButton(
                         icon: const Icon(
@@ -2420,6 +2447,18 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
                         ),
                       ],
                     ),
+                    if (pendente.cdMagia != null ||
+                        pendente.resistenciaResumo != null) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        '🎯 ${pendente.cdMagia != null ? "CD ${pendente.cdMagia}" : "Resistência"}${pendente.resistenciaResumo != null ? " • ${pendente.resistenciaResumo}" : ""}',
+                        style: const TextStyle(
+                          color: Color(0xFFFBBF24),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                     if (pendente.rotuloArea != null) ...[
                       const SizedBox(height: 2),
                       Text(
@@ -2632,7 +2671,8 @@ class _TelaMesaJogoState extends State<TelaMesaJogo> {
     double maxW,
     double maxH,
   ) {
-    final monstro = token.monstro;
+    final monstro = token.monstro ??
+        (token.monstroId != null ? BancoDeAmeacas.getById(token.monstroId!) : null);
     final minimizada = _miniFichaMinimizada ?? token.ehHeroi;
 
     final ehTablet = maxW >= 600;

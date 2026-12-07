@@ -85,7 +85,20 @@ class TaticoPlanner implements TaticoPort {
         .toList(growable: false);
 
     final barreiras = _geometria.construirBarreirasObstaculos(contexto.mapa);
+    final condsAtorLower = ator.condicoesAtivas
+        .map((c) => c.toLowerCase().trim())
+        .toSet();
+    final estaCaido =
+        condsAtorLower.contains('caido') || condsAtorLower.contains('caído');
+    final estaAgarrado = condsAtorLower.contains('agarrado');
+    final estaImovel =
+        estaAgarrado ||
+        condsAtorLower.contains('imovel') ||
+        condsAtorLower.contains('imóvel') ||
+        condsAtorLower.contains('paralisado');
+
     final podeMover =
+        !estaImovel &&
         (contexto.acoesMovimentoRestantes > 0 ||
             contexto.acoesPadraoRestantes > 0) &&
         contexto.deslocamentoRestanteMetros > 0;
@@ -137,7 +150,18 @@ class TaticoPlanner implements TaticoPort {
         destino: candidatos,
       );
 
-      // 3. Reposicionamento tático (aproximação quando fora de alcance ou fuga de área persistente)
+      // 3. Manobras situacionais (Levantar, Soltar, Fintar, Investida)
+      _enumerarManobras(
+        contexto: contexto,
+        ator: ator,
+        inimigos: inimigos,
+        barreiras: barreiras,
+        estaCaido: estaCaido,
+        estaAgarrado: estaAgarrado,
+        destino: candidatos,
+      );
+
+      // 4. Reposicionamento tático (aproximação quando fora de alcance ou fuga de área persistente)
       _enumerarMovimentosTaticos(
         contexto: contexto,
         ator: ator,
@@ -183,6 +207,37 @@ class TaticoPlanner implements TaticoPort {
           codigo: 'EM_AREA_HOSTIL',
           mensagem:
               'Combatente está dentro de uma área persistente hostil; o planner priorizou sair dela.',
+        ),
+      );
+    }
+    if (estaCaido) {
+      avisos.add(
+        const AvisoValidacao(
+          codigo: 'CONDICAO_CAIDO',
+          mensagem:
+              'Você está Caído (-5 ataque corpo a corpo e -5 Defesa corpo a corpo). Considere gastar Ação de Movimento para Levantar-se.',
+          severidade: SeveridadeAvisoValidacao.atencao,
+        ),
+      );
+    }
+    if (estaAgarrado) {
+      avisos.add(
+        const AvisoValidacao(
+          codigo: 'CONDICAO_AGARRADO',
+          mensagem:
+              'Você está Agarrado (deslocamento 0, -2 ataque). Use Ação Padrão para se soltar antes de reposicionar.',
+          severidade: SeveridadeAvisoValidacao.atencao,
+        ),
+      );
+    }
+    if (ator.pmReservaReacaoSugerido > 0 &&
+        ator.reacoesDefensivasResumo.isNotEmpty) {
+      final listaReacoes = ator.reacoesDefensivasResumo.take(2).join(' / ');
+      avisos.add(
+        AvisoValidacao(
+          codigo: 'RESERVA_PM_REACAO',
+          mensagem:
+              'Dica defensiva: guarde ao menos ${ator.pmReservaReacaoSugerido} PM para reagir no turno inimigo ($listaReacoes).',
         ),
       );
     }
@@ -359,8 +414,20 @@ class TaticoPlanner implements TaticoPort {
     );
     bonusTatico += bonusPos;
 
-    // Penalidade por custo de PM (conservação de recursos)
-    final penalidadePm = ataque.custoPm * 1.4;
+    // Penalidade por custo de PM (conservação de recursos + reserva para reação defensiva)
+    final quebraReservaReacao =
+        ator.pmReservaReacaoSugerido > 0 &&
+        ataque.custoPm > 0 &&
+        (ator.pmAtual - ataque.custoPm) < ator.pmReservaReacaoSugerido;
+    if (quebraReservaReacao) {
+      tags.add('Consome PM de reação');
+    } else if (ataque.custoPm > 0 && ataque.bonusAtaquePoder > 0) {
+      tags.add('Poder (+${ataque.bonusAtaquePoder} Atq)');
+    } else if (ataque.ehAtaqueAdicional) {
+      tags.add('Ataque Adicional');
+    }
+    final penalidadePm =
+        (ataque.custoPm * 1.4) + (quebraReservaReacao ? 2.8 : 0.0);
     final pontuacao =
         (eval.danoEsperado * 2.2) +
         (eval.probAcerto * 6.0) +
@@ -385,6 +452,10 @@ class TaticoPlanner implements TaticoPort {
         alvoId: alvo.id,
         alvosAfetadosIds: [alvo.id],
         ataqueId: ataque.id,
+        armaKeyBase: ataque.armaKeyBase,
+        bonusAtaqueExtra: ataque.bonusAtaquePoder,
+        bonusDanoExtra: ataque.bonusDanoPoder,
+        ehAtaqueAdicional: ataque.ehAtaqueAdicional,
         custoPm: ataque.custoPm,
         descricaoCurta: 'Atacar ${alvo.nome} com ${ataque.nome}',
       ),
@@ -454,6 +525,41 @@ class TaticoPlanner implements TaticoPort {
       if (!_temAcaoPara(contexto, hab.acao)) continue;
       if (!_validarCustoPm(ator, hab.custoPm, hab.id, hab.nome)) continue;
 
+      // 2.0. Buff de Cena/Dia ainda não ativo (evita sugerir buff duplicado)
+      if (hab.ehBuff) {
+        if (hab.jaAtiva) continue;
+        final bonusInicio = contexto.rodada <= 2 ? 12.0 : 6.0;
+        final bonusDefesaBaixa = ator.razaoPv < 0.7 ? 3.0 : 0.0;
+        final score = bonusInicio + bonusDefesaBaixa - (hab.custoPm * 1.2);
+        destino.add(
+          AcaoTaticaSugerida(
+            id: 'hab_buff_${hab.id}',
+            titulo: 'Ativar ${hab.nome} (Buff)',
+            explicacao:
+                'Buff ainda não ativo neste combate (${hab.custoPm} PM). Excelente para abrir a cena.',
+            pontuacao: score,
+            danoEsperado: 0.0,
+            custoPmTotal: hab.custoPm,
+            passos: [
+              PassoAcaoTatica(
+                tipo: TipoPassoTatico.usarHabilidade,
+                habilidadeId: hab.id,
+                magiaId: hab.magiaId,
+                alvoId: ator.id,
+                alvosAfetadosIds: [ator.id],
+                custoPm: hab.custoPm,
+                descricaoCurta: 'Ativar ${hab.nome} (${hab.custoPm} PM)',
+              ),
+            ],
+            tagsVantagem: [
+              'Buff de Cena/Dia',
+              if (hab.custoPm > 0) '${hab.custoPm} PM',
+            ],
+          ),
+        );
+        continue;
+      }
+
       final mediaEfeito = _mediaExpressaoDados(
         hab.expressaoDanoOuCura ?? (hab.ehCura ? '2d8+2' : '2d6'),
       );
@@ -487,6 +593,7 @@ class TaticoPlanner implements TaticoPort {
                 PassoAcaoTatica(
                   tipo: TipoPassoTatico.usarHabilidade,
                   habilidadeId: hab.id,
+                  magiaId: hab.magiaId,
                   alvoId: aliado.id,
                   alvosAfetadosIds: [aliado.id],
                   custoPm: hab.custoPm,
@@ -561,6 +668,7 @@ class TaticoPlanner implements TaticoPort {
                 PassoAcaoTatica(
                   tipo: TipoPassoTatico.usarHabilidade,
                   habilidadeId: hab.id,
+                  magiaId: hab.magiaId,
                   alvoId: alvoAncora.id,
                   alvosAfetadosIds: inimigosAtingidos.map((e) => e.id).toList(),
                   pontoArea: alvoAncora.posicao,
@@ -612,6 +720,7 @@ class TaticoPlanner implements TaticoPort {
               PassoAcaoTatica(
                 tipo: TipoPassoTatico.usarHabilidade,
                 habilidadeId: hab.id,
+                magiaId: hab.magiaId,
                 alvoId: alvo.id,
                 alvosAfetadosIds: [alvo.id],
                 custoPm: hab.custoPm,
@@ -629,7 +738,178 @@ class TaticoPlanner implements TaticoPort {
   }
 
   // ===========================================================================
-  // 3. MOVIMENTOS TÁTICOS (APROXIMAÇÃO / FUGA DE ÁREA HOSTIL)
+  // 3. MANOBRAS SITUACIONAIS (LEVANTAR, SOLTAR, FINTAR, INVESTIDA)
+  // ===========================================================================
+
+  void _enumerarManobras({
+    required ContextoTaticoTurno contexto,
+    required CombatenteTaticoSnapshot ator,
+    required List<CombatenteTaticoSnapshot> inimigos,
+    required List<Barreira> barreiras,
+    required bool estaCaido,
+    required bool estaAgarrado,
+    required List<AcaoTaticaSugerida> destino,
+  }) {
+    if (estaCaido && contexto.acoesMovimentoRestantes > 0) {
+      destino.add(
+        const AcaoTaticaSugerida(
+          id: 'manobra_levantar',
+          titulo: 'Levantar-se (Ação de Movimento)',
+          explicacao:
+              'Remove a condição Caído (-5 ataque e -5 Defesa corpo a corpo) e libera a Ação Padrão.',
+          pontuacao: 24.0,
+          custoPmTotal: 0,
+          passos: [
+            PassoAcaoTatica(
+              tipo: TipoPassoTatico.manobra,
+              manobraTipo: 'levantar',
+              descricaoCurta: 'Levantar-se (Ação de Movimento)',
+            ),
+          ],
+          tagsVantagem: ['Remove penalidade Caído'],
+        ),
+      );
+    }
+
+    if (estaAgarrado && contexto.acoesPadraoRestantes > 0) {
+      destino.add(
+        const AcaoTaticaSugerida(
+          id: 'manobra_soltar',
+          titulo: 'Soltar-se de Agarrar (Ação Padrão)',
+          explicacao:
+              'Tenta escapar da condição Agarrado para recuperar deslocamento e eliminar -2 no ataque.',
+          pontuacao: 22.0,
+          custoPmTotal: 0,
+          passos: [
+            PassoAcaoTatica(
+              tipo: TipoPassoTatico.manobra,
+              manobraTipo: 'soltar',
+              descricaoCurta: 'Soltar-se (Ação Padrão)',
+            ),
+          ],
+          tagsVantagem: ['Escapa de Agarrado'],
+        ),
+      );
+    }
+
+    // Fintar: útil quando há alvo em alcance curto (9m) com Defesa alta e há Ação de Movimento livre
+    if (!estaCaido &&
+        !estaAgarrado &&
+        contexto.acoesMovimentoRestantes > 0 &&
+        contexto.acoesPadraoRestantes > 0 &&
+        ator.ataques.isNotEmpty) {
+      final melhorBonusAtq = ator.ataques
+          .map((a) => a.bonusAtaque)
+          .reduce(max);
+      for (final alvo in inimigos) {
+        final dist = ator.posicao.distanciaMetrosAreas(
+          alvo.posicao,
+          tamanhoEsta: ator.tamanhoQuadrados,
+          tamanhoOutra: alvo.tamanhoQuadrados,
+        );
+        if (dist > 9.0 + 1e-6) continue;
+        final jaDesprevenido = alvo.condicoesAtivas.any(
+          (c) => c.toLowerCase().contains('desprevenido'),
+        );
+        if (jaDesprevenido) continue;
+        // Só recomenda Fintar quando o alvo tem Defesa alta em relação ao ataque do herói
+        if (alvo.defesa - melhorBonusAtq >= 12) {
+          destino.add(
+            AcaoTaticaSugerida(
+              id: 'manobra_fintar_${alvo.id}',
+              titulo: 'Fintar ${alvo.nome} (Ação de Movimento)',
+              explicacao:
+                  '${alvo.nome} tem Defesa alta (${alvo.defesa}). Fintar deixa o alvo Desprevenido (-2 Def) para seu próximo ataque.',
+              pontuacao: 11.5,
+              custoPmTotal: 0,
+              passos: [
+                PassoAcaoTatica(
+                  tipo: TipoPassoTatico.manobra,
+                  manobraTipo: 'fintar',
+                  alvoId: alvo.id,
+                  alvosAfetadosIds: [alvo.id],
+                  descricaoCurta: 'Fintar ${alvo.nome} (-2 Def)',
+                ),
+              ],
+              tagsVantagem: const ['Finta (-2 Def)', '0 PM'],
+            ),
+          );
+        }
+      }
+    }
+
+    // Investida (+2 Atq): quando o inimigo está além do alcance normal (deslocamento + 1.5m),
+    // mas dentro de 2x deslocamento + 1.5m, e há ação completa (Padrão + Movimento)
+    final ataqueMele = ator.ataques
+        .where((a) => a.ehCorpoACorpo && a.custoPm == 0)
+        .firstOrNull;
+    final deslocamentoEfetivo = min(
+      contexto.deslocamentoRestanteMetros,
+      ator.deslocamentoMetros,
+    );
+    if (!estaCaido &&
+        !estaAgarrado &&
+        ataqueMele != null &&
+        contexto.acoesPadraoRestantes > 0 &&
+        contexto.acoesMovimentoRestantes > 0 &&
+        deslocamentoEfetivo > 0) {
+      final alcanceNormal = deslocamentoEfetivo + ataqueMele.alcanceMetros;
+      final alcanceInvestida =
+          (deslocamentoEfetivo * 2) + ataqueMele.alcanceMetros;
+      for (final alvo in inimigos) {
+        final dist = ator.posicao.distanciaMetrosAreas(
+          alvo.posicao,
+          tamanhoEsta: ator.tamanhoQuadrados,
+          tamanhoOutra: alvo.tamanhoQuadrados,
+        );
+        if (dist > alcanceNormal + 1e-6 && dist <= alcanceInvestida + 1e-6) {
+          // Investida em T20 exige linha reta sem obstáculos bloqueando o trajeto
+          if (!_geometria.temLinhaDeEfeito(
+            origem: ator.posicao,
+            destinoCelula: alvo.posicao,
+            barreiras: barreiras,
+          )) {
+            continue;
+          }
+          final eval = _avaliarAtaqueMatematico(
+            expressaoDano: ataqueMele.expressaoDano,
+            bonusDanoFixo: ataqueMele.bonusDanoFixo,
+            modAtaque: ataqueMele.bonusAtaque + 2,
+            defesaAlvo: alvo.defesa,
+            margemAmeaca: ataqueMele.margemAmeaca,
+            multiplicadorCritico: ataqueMele.multiplicadorCritico,
+          );
+          destino.add(
+            AcaoTaticaSugerida(
+              id: 'manobra_investida_${alvo.id}',
+              titulo: 'Investida contra ${alvo.nome} (+2 Atq)',
+              explicacao:
+                  'Percorre até 2× deslocamento para atacar ${alvo.nome} com +2 no ataque (dano esperado ${eval.danoEsperado.toStringAsFixed(1)}, -2 Def até próximo turno).',
+              pontuacao: (eval.danoEsperado * 2.0) + (eval.probAcerto * 5.0) + 2.0,
+              danoEsperado: eval.danoEsperado,
+              chanceAcerto: eval.probAcerto,
+              custoPmTotal: 0,
+              passos: [
+                PassoAcaoTatica(
+                  tipo: TipoPassoTatico.manobra,
+                  manobraTipo: 'investida',
+                  alvoId: alvo.id,
+                  alvosAfetadosIds: [alvo.id],
+                  ataqueId: ataqueMele.id,
+                  armaKeyBase: ataqueMele.armaKeyBase,
+                  descricaoCurta: 'Investida em ${alvo.nome} (+2 Atq)',
+                ),
+              ],
+              tagsVantagem: const ['Investida (+2 Atq)', '2× Deslocamento'],
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  // ===========================================================================
+  // 4. MOVIMENTOS TÁTICOS (APROXIMAÇÃO / FUGA DE ÁREA HOSTIL)
   // ===========================================================================
 
   void _enumerarMovimentosTaticos({

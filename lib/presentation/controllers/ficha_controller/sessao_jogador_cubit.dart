@@ -306,8 +306,11 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
     );
   }
 
-  /// Envia o lançamento de uma magia (`NdX + Mod` + PM) com os alvos atingidos
-  /// para resolução em 1 toque pelo Mestre na mesa LAN.
+  /// Envia o lançamento de uma magia pela LAN suportando todos os modos T20:
+  /// - `'dano_cura'`: dano ou cura (PV) com rolagem `NdX + Mod`
+  /// - `'efeito'`: buff/debuff de estatísticas ou condição em si mesmo ou alvos
+  /// - `'invocacao'`: conjurar criatura/entidade aliada no mapa
+  /// - `'utilidade'`: gasto de PM + registro narrativo no log sem dados forçados
   Future<void> enviarLancamentoMagiaLan({
     required String magiaNome,
     required int custoPm,
@@ -317,10 +320,24 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
     required List<String> alvosIds,
     String? rotuloArea,
     bool ehAcaoMovimento = false,
+    bool ehAcaoLivreOuReacao = false,
     bool aplicarAutomatico = false,
     double? alcanceMetros,
     int? pontoAlvoX,
     int? pontoAlvoY,
+    String modoAplicacao = 'dano_cura',
+    String? resumoEfeito,
+    bool ehBuff = true,
+    String? condicao,
+    int? duracaoRodadas,
+    String? duracaoTipo,
+    String? nomeInvocacao,
+    int? pvInvocacao,
+    int? defesaInvocacao,
+    int? tamanhoInvocacao,
+    int? cdMagia,
+    String? resistenciaTipo,
+    String? resistenciaEfeito,
   }) async {
     await _enviarAcaoMapaComProtocolo({
       'tipo': 'lancar_magia',
@@ -332,10 +349,29 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
       'alvosIds': alvosIds,
       'rotuloArea': ?rotuloArea,
       if (ehAcaoMovimento) 'ehAcaoMovimento': true,
+      if (ehAcaoLivreOuReacao) 'ehAcaoLivreOuReacao': true,
       if (aplicarAutomatico) 'aplicarAutomatico': true,
       'alcanceMetros': ?alcanceMetros,
       'pontoAlvoX': ?pontoAlvoX,
       'pontoAlvoY': ?pontoAlvoY,
+      if (modoAplicacao != 'dano_cura') 'modoAplicacao': modoAplicacao,
+      if (resumoEfeito != null && resumoEfeito.trim().isNotEmpty)
+        'resumoEfeito': resumoEfeito.trim(),
+      if (modoAplicacao == 'efeito') 'ehBuff': ehBuff,
+      if (condicao != null && condicao.trim().isNotEmpty)
+        'condicao': condicao.trim(),
+      if (duracaoRodadas != null && duracaoRodadas > 0)
+        'duracaoRodadas': duracaoRodadas,
+      if (duracaoTipo != null && duracaoTipo.trim().isNotEmpty)
+        'duracaoTipo': duracaoTipo.trim(),
+      if (nomeInvocacao != null && nomeInvocacao.trim().isNotEmpty)
+        'nomeInvocacao': nomeInvocacao.trim(),
+      'pvInvocacao': ?pvInvocacao,
+      'defesaInvocacao': ?defesaInvocacao,
+      'tamanhoInvocacao': ?tamanhoInvocacao,
+      'cdMagia': ?cdMagia,
+      'resistenciaTipo': ?resistenciaTipo,
+      'resistenciaEfeito': ?resistenciaEfeito,
     });
   }
 
@@ -354,6 +390,8 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
     String? tipoDano,
     String? alcanceArma,
     double? alcanceMetros,
+    bool ehAtaqueAdicional = false,
+    int custoPm = 0,
   }) async {
     await _enviarAcaoMapaComProtocolo({
       'tipo': 'ataque_arma',
@@ -369,12 +407,37 @@ class SessaoJogadorCubit extends Cubit<SessaoJogadorState> {
       'tipoDano': ?tipoDano,
       'alcanceArma': ?alcanceArma,
       'alcanceMetros': ?alcanceMetros,
+      if (ehAtaqueAdicional) 'ehAtaqueAdicional': true,
+      if (custoPm > 0) 'custoPm': custoPm,
     });
   }
 
   /// Encerra o turno do jogador atual na mesa LAN (avança a iniciativa no Mestre).
   Future<void> passarMeuTurno() async {
     await _enviarAcaoMapaComProtocolo({'tipo': 'passar_turno'});
+  }
+
+  /// Envia uma reação defensiva fora do turno pela LAN (não consome Ação Padrão/Movimento).
+  /// Ex.: Campo de Força (RD 30), Durão (metade do dano), Armadura Arcana (+6 Def), Rolamento Defensivo.
+  Future<void> enviarReacaoDefensivaLan({
+    required String nomeReacao,
+    required int custoPm,
+    int pvReembolsado = 0,
+    bool aplicarCaido = false,
+    String? resumo,
+  }) async {
+    await _enviarAcaoMapaComProtocolo(
+      {
+        'tipo': 'reacao_defensiva',
+        'nomeReacao': nomeReacao,
+        'custoPm': custoPm,
+        if (pvReembolsado > 0) 'pvReembolsado': pvReembolsado,
+        if (aplicarCaido) 'aplicarCaido': true,
+        if (resumo != null && resumo.trim().isNotEmpty)
+          'resumo': resumo.trim(),
+      },
+      incluirTurnRev: false,
+    );
   }
 
   void _aoReceberEvento(EventoSessaoCliente evento) {

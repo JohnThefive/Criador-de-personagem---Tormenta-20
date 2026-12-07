@@ -1,6 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:t20_creator/domain/entities/combate/combatente.dart';
 import 'package:t20_creator/domain/entities/combate/monstro.dart';
+import 'package:t20_creator/domain/entities/combate/tipo_dano.dart';
+import 'package:t20_creator/domain/entities/equipamento/arma.dart';
+import 'package:t20_creator/domain/services/combate_services/seletor_alvo_magia_service.dart';
 import 'package:t20_creator/domain/services/data_services/call_ameacas.dart';
+import 'package:t20_creator/domain/services/data_services/call_armas.dart';
+import 'package:t20_creator/domain/services/data_services/call_magias.dart';
 import 'package:t20_creator/domain/services/data_services/catalogo_service.dart';
 
 void main() {
@@ -113,6 +119,80 @@ void main() {
       BancoDeAmeacas.removerCustomizada('chefe_campanha_1');
       expect(BancoDeAmeacas.getById('chefe_campanha_1'), isNull);
       expect(BancoDeAmeacas.getResumoById('chefe_campanha_1'), isNull);
+    });
+
+    test('filtragem por todos os 5 papéis (lacaio, especial, padrão, solo, chefe) e busca sem acento funciona', () {
+      for (final papel in PapelMonstro.values) {
+        final lista = BancoDeAmeacas.filtrarResumos(papel: papel);
+        expect(lista, isNotEmpty, reason: 'Papel ${papel.name} deve retornar ameaças');
+        expect(lista.every((r) => r.papel == papel), isTrue);
+      }
+
+      // Busca sem acento por nome, tipo e ND
+      final porNomeSemAcento = BancoDeAmeacas.filtrarResumos(busca: 'dragao');
+      expect(porNomeSemAcento.any((r) => r.id == 'dragao_adulto'), isTrue);
+
+      final porTipo = BancoDeAmeacas.filtrarResumos(busca: 'morto-vivo');
+      expect(porTipo, isNotEmpty);
+      expect(porTipo.any((r) => r.id == 'esqueleto'), isTrue);
+
+      final porNd = BancoDeAmeacas.filtrarResumos(busca: '1/4');
+      expect(porNd, isNotEmpty);
+    });
+
+    test('conversão SQLite preserva atributos nulos, recarga, RD condicional, imunidades e ataques à distância', () async {
+      await BancoDeAmeacas.carregarTodasRegioes();
+
+      final dragao = BancoDeAmeacas.getById('dragao_adulto')!;
+      expect(dragao.papel, equals(PapelMonstro.chefe));
+      expect(dragao.habilidades.any((h) => h.nome == 'Sopro' && h.possuiRecarga), isTrue);
+      expect(dragao.habilidadesDefensivas.any((h) => h.contains('Resistência a Magia +3')), isTrue);
+      expect(dragao.recursoExtraivel, isNotNull);
+
+      final dragaoJovem = BancoDeAmeacas.getById('dragao_jovem')!;
+      expect(dragaoJovem.imunidadesDano, contains('fogo'));
+      expect(dragaoJovem.imunidadesEfeitos, contains('paralisia'));
+      expect(dragaoJovem.rd.containsKey('magia'), isFalse);
+      expect(dragaoJovem.habilidadesDefensivas.any((h) => h.contains('Resistência a Magia +2')), isTrue);
+
+      final vampiro = BancoDeAmeacas.getById('vampiro')!;
+      expect(vampiro.constituicaoNula, isTrue);
+      expect(vampiro.rd['geral'], equals(10));
+      expect(vampiro.habilidadesDefensivas.any((h) => h.contains('Cura Acelerada')), isTrue);
+
+      final combDragao = CombatenteMonstro.doMonstro(dragaoJovem);
+      expect(combDragao.imuneADano(TipoDano.fogo), isTrue);
+      expect(combDragao.vulneravelADano(TipoDano.frio), isTrue);
+    });
+
+    test('SQLite magias e armas preservam alcance médio/longo, área, nomes corrigidos e propriedades', () {
+      final bolaDeFogo = BancoDeMagias.getById('bola_de_fogo');
+      expect(bolaDeFogo.alcance.tipo, equals('medio'));
+      expect(SeletorAlvoMagiaService.alcanceMetros(bolaDeFogo.alcance.tipo), equals(30.0));
+      expect(bolaDeFogo.efeito.tipo, equals('area'));
+      expect(bolaDeFogo.efeito.tamanhoMetros, equals(6.0));
+
+      final relampago = BancoDeMagias.getById('relampago');
+      expect(relampago.alcance.tipo, equals('medio'));
+      expect(relampago.efeito.formaArea, equals('linha'));
+      expect(relampago.efeito.tamanhoMetros, equals(30.0));
+
+      final controlarAgua = BancoDeMagias.getById('controlar_agua');
+      expect(controlarAgua.nome, equals('Controlar Água'));
+      final controlarClima = BancoDeMagias.getById('controlar_o_clima');
+      expect(controlarClima.nome, equals('Controlar o Clima'));
+
+      final alabarda = BancoDeArmas.getByKey('ALABARDA')!;
+      expect(alabarda.ehAlongada, isTrue);
+      expect(alabarda.alcanceMetros, equals(3.0));
+
+      final chicote = BancoDeArmas.getByKey('CHICOTE')!;
+      expect(chicote.ehAgil, isTrue);
+      expect(chicote.alcanceMetros, equals(4.5));
+      expect(chicote.ehCorpoACorpo, isTrue);
+
+      final espadaCurta = BancoDeArmas.getByKey('ESPADA_CURTA')!;
+      expect(espadaCurta.empunhadura, equals(EmpunhaduraArma.leve));
     });
   });
 }

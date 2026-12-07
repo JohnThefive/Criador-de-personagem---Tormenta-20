@@ -10,6 +10,7 @@ import '../../../../domain/services/combate_services/arena_stats_collector.dart'
 import '../../../../domain/services/combate_services/calcular_stats_combatente.dart';
 import '../../../../domain/services/combate_services/calculadora_tatica_t20.dart';
 import '../../../../domain/services/combate_services/dice_roll_service.dart';
+import '../../../../domain/services/combate_services/motor_ataque_generico_service.dart';
 import '../../../controllers/combate_controller/combate_cubit.dart';
 import '../../../widgets/app_safe_scaffold.dart';
 import 'd20_dice.dart';
@@ -88,6 +89,11 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
   int _bonusManualDano = 0;
   String? _dadoExtra;
 
+  // Motor genérico de poderes de ataque (13 classes + poderes gerais + armas naturais)
+  List<OpcaoModificadorAtaque> _opcoesPoderes = const [];
+  final Set<String> _poderesAtivadosIds = {};
+  bool _modoAtaqueAdicional = false;
+
   // Estado da Rolagem de Ataque
   bool _rolandoAtaque = false;
   ResultadoD20? _resultadoAtaque;
@@ -106,6 +112,16 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
     _diceService = widget.diceService ?? DiceRollService();
     final vivos = widget.inimigos.where((c) => c.pvAtual > 0).toList();
     _alvo = vivos.isNotEmpty ? vivos.first : widget.inimigos.first;
+    if (widget.heroi is CombatenteJogador) {
+      final ficha = (widget.heroi as CombatenteJogador).ficha;
+      _opcoesPoderes = MotorAtaqueGenericoService.opcoesPara(ficha, widget.arma);
+      for (final op in _opcoesPoderes) {
+        if (op.ativoPorPadrao) _poderesAtivadosIds.add(op.id);
+      }
+    }
+    // Não liga _modoAtaqueAdicional automaticamente quando acoesPadraoRestantes == 0:
+    // o jogador precisa marcar explicitamente um poder de ataque adicional (ex.: Ataque Extra, Chifres)
+    // ou ativar o modo ataque adicional manualmente.
   }
 
   StatsCombatenteResolvido get _statsAtacante => CalcularStatsCombatente.calcular(
@@ -117,8 +133,8 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
     final statsC = CalcularStatsCombatente.calcular(c, widget.efeitosAtivos);
     int def = statsC.defesa;
     if (c.estaCaido) def += widget.arma.ehCorpoACorpo ? -5 : 5;
-    if (c.estaCego) def -= 5;
-    if (c.estaDesprevenido) def -= 5;
+    // Em T20, Cego já inclui Desprevenido (-5 Defesa, não acumula para -10)
+    if (c.estaCego || c.estaDesprevenido) def -= 5;
     return def;
   }
 
@@ -135,16 +151,52 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
 
   int get _bonusBuffsDano => _aplicarBuffs ? _statsAtacante.bonusDano : 0;
 
+  ({int deltaAtaque, int deltaDano, String? fonte}) get _substituicaoAtributo {
+    if (widget.heroi is CombatenteJogador) {
+      return MotorAtaqueGenericoService.calcularSubstituicaoAtributo(
+        (widget.heroi as CombatenteJogador).ficha,
+        widget.arma,
+      );
+    }
+    return (deltaAtaque: 0, deltaDano: 0, fonte: null);
+  }
+
+  List<OpcaoModificadorAtaque> get _poderesSelecionados =>
+      _opcoesPoderes.where((o) => _poderesAtivadosIds.contains(o.id)).toList();
+
+  int get _custoPmPoderes =>
+      _poderesSelecionados.fold(0, (acc, o) => acc + o.custoPm);
+
+  int get _bonusPoderesAtaque =>
+      _poderesSelecionados.fold(0, (acc, o) => acc + o.bonusAtaque);
+
+  int get _bonusPoderesDano =>
+      _poderesSelecionados.fold(0, (acc, o) => acc + o.bonusDano);
+
+  bool get _ehAtaqueAdicionalEfetivo =>
+      _modoAtaqueAdicional ||
+      _poderesSelecionados.any((o) => o.ataqueAdicional);
+
+  String? get _dadoExtraEfetivo {
+    final partes = <String>[
+      if (_dadoExtra != null && _dadoExtra!.isNotEmpty) _dadoExtra!,
+      for (final o in _poderesSelecionados)
+        if (o.dadoExtra != null && o.dadoExtra!.isNotEmpty) o.dadoExtra!,
+    ];
+    return partes.isEmpty ? null : partes.join(' + ');
+  }
+
   int get _modBaseAtaque =>
       (widget.arma.ehCorpoACorpo
           ? _statsAtacante.modLuta
           : _statsAtacante.modPontaria) +
+      _substituicaoAtributo.deltaAtaque +
       widget.arma.bonusAtaqueMelhorias;
 
   int get _bonusForcaDano =>
       (widget.arma.somaForcaAoDano && !widget.heroi.temForcaNula)
-      ? _statsAtacante.modForca
-      : 0;
+      ? (_statsAtacante.modForca + _substituicaoAtributo.deltaDano)
+      : _substituicaoAtributo.deltaDano;
 
   int get _penalidadeCondicaoAtacante =>
       (widget.heroi.estaCaido ? -5 : 0) +
@@ -157,6 +209,7 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
       _hooks.ataque +
       (_flanco && widget.arma.ehCorpoACorpo ? 2 : 0) +
       _bonusBuffsAtaque +
+      _bonusPoderesAtaque +
       _penalidadeCondicaoAtacante +
       _bonusManualAtaque;
 
@@ -165,9 +218,12 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
       widget.arma.bonusDanoMelhorias +
       _hooks.dano +
       _bonusBuffsDano +
+      _bonusPoderesDano +
       _bonusManualDano;
 
   bool get _temAcaoPadrao => widget.cubit.state.acoesPadraoRestantes > 0;
+
+  bool get _temPmSuficiente => widget.heroi.pmAtual >= _custoPmPoderes;
 
   double? get _distanciaAlvoMetros {
     final posH = widget.cubit.state.posicoesCombatentes[widget.heroi.id];
@@ -186,7 +242,10 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
     return dist <= widget.arma.alcanceMetros + 0.001;
   }
 
-  bool get _podeRolarAtaque => _alvoDentroDoAlcance && _temAcaoPadrao;
+  bool get _podeRolarAtaque =>
+      _alvoDentroDoAlcance &&
+      (_temAcaoPadrao || _ehAtaqueAdicionalEfetivo) &&
+      _temPmSuficiente;
 
   void _executarRolagemAtaque() {
     if (!_podeRolarAtaque) return;
@@ -249,7 +308,7 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
     final res = _diceService.rolarDano(
       expressaoDano: widget.arma.danoEfetivo,
       bonusExtra: _modificadorTotalDano,
-      dadoExtra: _dadoExtra,
+      dadoExtra: _dadoExtraEfetivo,
       ehCritico: _ehCritico,
       multiplicadorCritico: widget.arma.multiplicadorCriticoEfetivo,
     );
@@ -264,11 +323,15 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
 
     final danoFinal = _resultadoDano?.total ?? 0;
     final defesaAlvo = _defesaAlvoEfetiva;
+    final poderesTxt = _poderesSelecionados.isEmpty
+        ? ''
+        : ' [${_poderesSelecionados.map((p) => p.nome).join(", ")}]';
+    final pmTxt = _custoPmPoderes > 0 ? ' (-$_custoPmPoderes PM)' : '';
     final acaoDescricao = _acertou
-        ? '⚔️ ${widget.heroi.nome} atacou ${_alvo.nome} com ${widget.arma.nome}: ACERTOU! (${_resultadoAtaque?.total ?? 0} vs Defesa $defesaAlvo) causando $danoFinal de dano${_ehCritico ? " [CRÍTICO]" : ""}.'
+        ? '⚔️ ${widget.heroi.nome} atacou ${_alvo.nome} com ${widget.arma.nome}$poderesTxt$pmTxt: ACERTOU! (${_resultadoAtaque?.total ?? 0} vs Defesa $defesaAlvo) causando $danoFinal de dano${_ehCritico ? " [CRÍTICO]" : ""}.'
         : _falhouPorCamuflagem
-        ? '🌫️ ${widget.heroi.nome} atacou ${_alvo.nome} com ${widget.arma.nome}: ERROU por chance de falha ($_chanceFalhaEfetiva%, d100: $_d100Camuflagem).'
-        : '🛡️ ${widget.heroi.nome} atacou ${_alvo.nome} com ${widget.arma.nome}: ERROU (${_resultadoAtaque?.total ?? 0} vs Defesa $defesaAlvo).';
+        ? '🌫️ ${widget.heroi.nome} atacou ${_alvo.nome} com ${widget.arma.nome}$poderesTxt$pmTxt: ERROU por chance de falha ($_chanceFalhaEfetiva%, d100: $_d100Camuflagem).'
+        : '🛡️ ${widget.heroi.nome} atacou ${_alvo.nome} com ${widget.arma.nome}$poderesTxt$pmTxt: ERROU (${_resultadoAtaque?.total ?? 0} vs Defesa $defesaAlvo).';
 
     widget.stats.registrarAtaque(
       acerto: _acertou,
@@ -281,7 +344,8 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
       dano: danoFinal,
       tipoDano: TipoDano.fromString(widget.arma.tipoDano.name),
       descricaoAcao: acaoDescricao,
-      consomeAcaoPadrao: true,
+      consomeAcaoPadrao: !_ehAtaqueAdicionalEfetivo,
+      custoPm: _custoPmPoderes,
     );
 
     navigator.pop();
@@ -371,6 +435,120 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
                     },
             ),
             const SizedBox(height: 12),
+
+            // 2b. Poderes de Classe / Gerais & Ataque Adicional (Motor Genérico)
+            if (_opcoesPoderes.isNotEmpty ||
+                _substituicaoAtributo.fonte != null ||
+                !_temAcaoPadrao) ...[
+              Row(
+                children: [
+                  const Icon(Icons.bolt, size: 15, color: Color(0xFFFBBF24)),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Poderes de Ataque & Ataque Extra:',
+                      style: textTheme.labelLarge?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  if (_custoPmPoderes > 0)
+                    Text(
+                      '$_custoPmPoderes / ${widget.heroi.pmAtual} PM',
+                      style: TextStyle(
+                        color: _temPmSuficiente
+                            ? const Color(0xFF93C5FD)
+                            : const Color(0xFFF87171),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                ],
+              ),
+              if (_substituicaoAtributo.fonte != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  '✨ Atributo substituído automaticamente: ${_substituicaoAtributo.fonte}',
+                  style: const TextStyle(
+                    color: Color(0xFF6EE7B7),
+                    fontSize: 11.5,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final op in _opcoesPoderes)
+                    FilterChip(
+                      key: Key('chip_poder_ataque_${op.id}'),
+                      label: Text(
+                        op.custoPm > 0
+                            ? '${op.nome} (${op.custoPm} PM)'
+                            : op.nome,
+                        style: TextStyle(
+                          color: _poderesAtivadosIds.contains(op.id)
+                              ? Colors.white
+                              : const Color(0xFFCBD5E1),
+                          fontSize: 11.5,
+                          fontWeight: _poderesAtivadosIds.contains(op.id)
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                        ),
+                      ),
+                      tooltip: op.resumo,
+                      selected: _poderesAtivadosIds.contains(op.id),
+                      backgroundColor: const Color(0xFF0F172A),
+                      selectedColor: op.ataqueAdicional
+                          ? const Color(0xFF0369A1)
+                          : const Color(0xFF7E22CE),
+                      checkmarkColor: Colors.white,
+                      side: BorderSide(
+                        color: _poderesAtivadosIds.contains(op.id)
+                            ? (op.ataqueAdicional
+                                  ? const Color(0xFF38BDF8)
+                                  : const Color(0xFFC084FC))
+                            : Colors.white24,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      onSelected: _ataqueConcluido
+                          ? null
+                          : (sel) {
+                              setState(() {
+                                if (sel) {
+                                  _poderesAtivadosIds.add(op.id);
+                                } else {
+                                  _poderesAtivadosIds.remove(op.id);
+                                }
+                              });
+                            },
+                    ),
+                  FilterChip(
+                    key: const Key('chip_ataque_adicional_honestidade'),
+                    label: Text(
+                      'Ataque Adicional (sem Ação Padrão)',
+                      style: TextStyle(
+                        color: _ehAtaqueAdicionalEfetivo
+                            ? Colors.white
+                            : const Color(0xFFCBD5E1),
+                        fontSize: 11.5,
+                      ),
+                    ),
+                    selected: _ehAtaqueAdicionalEfetivo,
+                    backgroundColor: const Color(0xFF0F172A),
+                    selectedColor: const Color(0xFF047857),
+                    checkmarkColor: Colors.white,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: _ataqueConcluido
+                        ? null
+                        : (sel) => setState(() => _modoAtaqueAdicional = sel),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
 
             // 3. Modificadores Circunstanciais (Sistema de Honestidade)
             Row(

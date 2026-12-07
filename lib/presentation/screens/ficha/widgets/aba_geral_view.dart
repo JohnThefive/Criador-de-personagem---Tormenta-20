@@ -13,6 +13,7 @@ import '../../../widgets/app_safe_scaffold.dart';
 import 'dialogo_rolagem_dado.dart';
 import 'dialogos_ficha.dart';
 import 'ficha_tokens.dart';
+import 'painel_destaque_classes.dart';
 
 /// Tela principal "Ficha" (Mesa Primeiro):
 /// Em 360×800 sem rolar mostra Defesa (com condicional se Caído), Deslocamento,
@@ -60,25 +61,23 @@ class AbaGeralView extends StatelessWidget {
     );
   }
 
-  Future<void> _editarOutrosAtributo(
+  Future<void> _editarAtributosBase(
     BuildContext context,
     FichaCubit cubit,
-    String sigla,
-    int atual,
   ) async {
-    final res = await showDialog<String>(
+    await showModalBottomSheet<void>(
       context: context,
-      builder: (_) => CampoTextoDialog(
-        titulo: 'Ajustar $sigla (Outros)',
-        valorInicial: '$atual',
-        label: 'Bônus/penalidade extra em $sigla',
-        hint: 'Ex: 1',
-        keyboardType: const TextInputType.numberWithOptions(signed: true),
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: FichaTokens.card(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => BlocProvider<FichaCubit>.value(
+        value: cubit,
+        child: const _SheetEditarAtributosBase(),
       ),
     );
-    if (res != null) {
-      cubit.definirOutrosBonusAtributo(sigla, int.tryParse(res) ?? 0);
-    }
   }
 
   Future<void> _abrirCatalogoCondicoes(
@@ -428,7 +427,35 @@ class AbaGeralView extends StatelessWidget {
             ),
             const SizedBox(height: 12),
 
-            // 2. GRADE 3×2 DE ATRIBUTOS (COM DESTAQUE POR COR E SEM ESPAÇO VAZIO)
+            // 2. GRADE 3×2 DE ATRIBUTOS (COM BOTÃO DE AJUSTE BASE / AUMENTO DE ATRIBUTO)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Atributos',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: FichaTokens.textPrimary(context),
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  key: const Key('btn_editar_atributos_base'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                  ),
+                  onPressed: () => _editarAtributosBase(context, cubit),
+                  icon: const Icon(Icons.tune_rounded, size: 15),
+                  label: const Text(
+                    'Aumento / Editar',
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
             GridView.count(
               padding: EdgeInsets.zero,
               crossAxisCount: 3,
@@ -452,12 +479,7 @@ class AbaGeralView extends StatelessWidget {
                       personagem: p,
                       siglaAtributo: sigla,
                     ),
-                    onLongPress: () => _editarOutrosAtributo(
-                      context,
-                      cubit,
-                      sigla,
-                      p.obterOutrosBonusAtributo(sigla),
-                    ),
+                    onLongPress: () => _editarAtributosBase(context, cubit),
                     child: Container(
                       clipBehavior: Clip.antiAlias,
                       decoration: BoxDecoration(
@@ -529,6 +551,9 @@ class AbaGeralView extends StatelessWidget {
               }).toList(),
             ),
             const SizedBox(height: 14),
+
+            // 2.5 DESTAQUES DE CLASSE (ETAPA 1: BÁRBARO, GUERREIRO, LUTADOR, CAÇADOR, CAVALEIRO, LADINO)
+            PainelDestaqueClasses(personagem: p, cubit: cubit),
 
             // 3. AÇÕES RÁPIDAS (ARMAS, TOGGLES DE COMBATE E MAGIAS)
             Row(
@@ -1432,21 +1457,220 @@ class _SheetDetalhesRdState extends State<_SheetDetalhesRd> {
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFFB45309),
                   ),
-                  onPressed: () async {
-                    await widget.cubit.adicionarRdEspecifica(
-                      tipo: _tipoSelecionado,
-                      valor: _valorNovoRd,
-                      origem: _origemCtrl.text,
-                    );
-                    if (mounted) _origemCtrl.clear();
-                  },
-                  icon: const Icon(Icons.add_moderator_outlined, size: 18),
-                  label: Text('Adicionar RD $_valorNovoRd ($_tipoSelecionado)'),
+                    onPressed: () async {
+                      await widget.cubit.adicionarRdEspecifica(
+                        tipo: _tipoSelecionado,
+                        valor: _valorNovoRd,
+                        origem: _origemCtrl.text,
+                      );
+                      if (mounted) _origemCtrl.clear();
+                    },
+                    icon: const Icon(Icons.add_moderator_outlined, size: 18),
+                    label: Text('Adicionar RD $_valorNovoRd ($_tipoSelecionado)'),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+    }
+  }
+
+class _SheetEditarAtributosBase extends StatelessWidget {
+  const _SheetEditarAtributosBase();
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<FichaCubit, FichaState>(
+      builder: (context, state) {
+        final cubit = context.read<FichaCubit>();
+        final p = state.personagem;
+
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Aumento de Atributo & Ajustes',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Altere o Atributo Base (ex.: poder Aumento de Atributo) ou o modificador "Outros" (itens mágicos, bênçãos). PV, PM, Defesa e Perícias atualizam automaticamente.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: FichaTokens.textSecondary(context),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                for (final entry in p.atributos.entries) ...[
+                  _buildLinhaAtributo(context, cubit, p, entry.key),
+                  const SizedBox(height: 8),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildLinhaAtributo(
+    BuildContext context,
+    FichaCubit cubit,
+    Personagem p,
+    String sigla,
+  ) {
+    final baseVal = p.atributos[sigla]?.valor ?? 0;
+    final outrosVal = p.obterOutrosBonusAtributo(sigla);
+    final finalVal = p.getValorFinal(sigla);
+    final cor = FichaTokens.corAtributo(context, sigla);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: FichaTokens.surface(context),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: cor.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            decoration: BoxDecoration(
+              color: cor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Column(
+              children: [
+                Text(
+                  sigla,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: cor,
+                  ),
+                ),
+                Text(
+                  finalVal >= 0 ? '+$finalVal' : '$finalVal',
+                  key: Key('valor_final_attr_$sigla'),
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                    color: FichaTokens.textPrimary(context),
+                  ),
                 ),
               ],
-            );
-          },
-        ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Base:',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    IconButton(
+                      key: Key('btn_attr_base_menos_$sigla'),
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
+                      ),
+                      onPressed: () =>
+                          cubit.definirAtributoBase(sigla, baseVal - 1),
+                      icon: const Icon(Icons.remove_circle_outline, size: 19),
+                    ),
+                    Text(
+                      '$baseVal',
+                      key: Key('texto_attr_base_$sigla'),
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    IconButton(
+                      key: Key('btn_attr_base_mais_$sigla'),
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
+                      ),
+                      onPressed: () =>
+                          cubit.definirAtributoBase(sigla, baseVal + 1),
+                      icon: const Icon(Icons.add_circle_outline, size: 19),
+                    ),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Outros:',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    IconButton(
+                      key: Key('btn_attr_outros_menos_$sigla'),
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
+                      ),
+                      onPressed: () => cubit.definirOutrosBonusAtributo(
+                        sigla,
+                        outrosVal - 1,
+                      ),
+                      icon: const Icon(Icons.remove_circle_outline, size: 19),
+                    ),
+                    Text(
+                      outrosVal >= 0 ? '+$outrosVal' : '$outrosVal',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    IconButton(
+                      key: Key('btn_attr_outros_mais_$sigla'),
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
+                      ),
+                      onPressed: () => cubit.definirOutrosBonusAtributo(
+                        sigla,
+                        outrosVal + 1,
+                      ),
+                      icon: const Icon(Icons.add_circle_outline, size: 19),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

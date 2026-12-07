@@ -39,6 +39,48 @@ class _MestrePainelScreenState extends State<MestrePainelScreen> {
   SessaoHostLanService? _hostLan;
   int _destinoSelecionado = 0;
   final Set<int> _destinosVisitados = {0};
+  bool _confirmandoSaida = false;
+
+  Future<void> _confirmarSaidaMestre(BuildContext context) async {
+    if (_confirmandoSaida) return;
+    _confirmandoSaida = true;
+    try {
+      final lanAtiva = _cubit.state.statusLan != StatusConexaoLan.desligado;
+      final sair = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Sair do Modo Mestre?'),
+          content: Text(
+            lanAtiva
+                ? 'A sala LAN está ativa! Sair do Modo Mestre encerrará a conexão com os jogadores conectados.'
+                : 'Deseja sair do Modo Mestre e voltar para a tela inicial? Suas alterações serão salvas.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Continuar'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFC62828),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Sair'),
+            ),
+          ],
+        ),
+      );
+      if (sair == true && context.mounted) {
+        await _cubit.salvarAgora();
+        if (context.mounted) {
+          Navigator.of(context).pop();
+        }
+      }
+    } finally {
+      _confirmandoSaida = false;
+    }
+  }
 
   void _selecionarDestino(int index) {
     setState(() {
@@ -106,11 +148,18 @@ class _MestrePainelScreenState extends State<MestrePainelScreen> {
                 final mostrarFabCampanha =
                     _destinoSelecionado == 0 && campanhas.isNotEmpty;
 
-                return Scaffold(
+                return PopScope(
+                  canPop: false,
+                  onPopInvokedWithResult: (didPop, _) {
+                    if (!didPop) {
+                      _confirmarSaidaMestre(context);
+                    }
+                  },
+                  child: Scaffold(
                   drawer: MestreDrawer(
                     destinoSelecionado: _destinoSelecionado,
                     onSelecionarDestino: _selecionarDestino,
-                    onVoltarHome: () => Navigator.of(context).pop(),
+                    onVoltarHome: () => _confirmarSaidaMestre(context),
                   ),
                   appBar: AppBar(
                     systemOverlayStyle: T20SystemUi.estiloEscuro,
@@ -131,7 +180,7 @@ class _MestrePainelScreenState extends State<MestrePainelScreen> {
                           minWidth: 48,
                           minHeight: 48,
                         ),
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: () => _confirmarSaidaMestre(context),
                       ),
                     ],
                   ),
@@ -258,6 +307,7 @@ class _MestrePainelScreenState extends State<MestrePainelScreen> {
                           onPressed: () => _abrirCriarCampanha(context),
                         )
                       : null,
+                  ),
                 );
               },
             ),

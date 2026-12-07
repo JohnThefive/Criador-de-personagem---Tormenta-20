@@ -40,6 +40,44 @@ class Divindade {
   String get armaPreferida => armaPreferidaId;
   String get textoObrigacoesERestricoes => obrigacoesERestricoes.join('\n\n');
 
+  /// Indica opções oficiais alternativas que não concedem Poderes Concedidos
+  /// (Paladino "Seguir o Bem" e Clérigo "Cultuar o Panteão").
+  bool get ehDevocaoSemPoderConcedido =>
+      id == 'o_bem' || id == 'o-bem' || id == 'panteao';
+
+  /// Opção oficial de Paladino (T20 JdA): seguir o Bem sem cultuar um deus específico.
+  static const Divindade seguirOBem = Divindade(
+    id: 'o_bem',
+    nome: 'O Bem',
+    titulo: 'Caminho do Herói (Sem Divindade Específica)',
+    crencasObjetivos:
+        'Em vez de cultuar uma divindade específica, o paladino dedica sua vida aos ideais do Bem, protegendo inocentes e combatendo a tirania em Arton.',
+    simboloSagrado: '',
+    canalizacaoPermitida: CanalizacaoOpcao.apenasPositiva,
+    armaPreferidaId: '',
+    obrigacoesERestricoes: [
+      'Você não recebe Poderes Concedidos de divindade, mas possui todas as habilidades da classe Paladino (incluindo Abençoado e Código do Herói).',
+    ],
+    classesPermitidas: ['paladino'],
+  );
+
+  /// Opção oficial de Clérigo (T20 JdA): cultuar o Panteão como um todo.
+  static const Divindade panteao = Divindade(
+    id: 'panteao',
+    nome: 'O Panteão',
+    titulo: 'Os Vinte Deuses de Arton',
+    crencasObjetivos:
+        'Como alternativa, você cultua o Panteão como um todo, servindo ao equilíbrio e à vontade coletiva dos vinte deuses maiores de Arton.',
+    simboloSagrado: 'Símbolo sagrado representando os vinte deuses do Panteão.',
+    canalizacaoPermitida: CanalizacaoOpcao.qualquer,
+    armaPreferidaId: 'Maça',
+    obrigacoesERestricoes: [
+      'Não recebe nenhum Poder Concedido, mas sua única obrigação e restrição é não usar armas cortantes ou perfurantes (porque derramam sangue, algo que clérigos do Panteão consideram proibido).',
+      'Sua arma preferida é a maça e você pode canalizar energia positiva ou negativa à sua escolha (uma vez feita, essa escolha não pode ser mudada).',
+    ],
+    classesPermitidas: ['clerigo'],
+  );
+
   TipoEnergia get energiaCanalizada {
     switch (canalizacaoPermitida) {
       case CanalizacaoOpcao.apenasPositiva:

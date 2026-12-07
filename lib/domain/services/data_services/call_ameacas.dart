@@ -76,13 +76,82 @@ class BancoDeAmeacas {
     return '${t[0].toUpperCase()}${t.substring(1)}';
   }
 
+  static String _normalizarTexto(String raw) {
+    const com = 'áàâãäéèêëíìîïóòôõöúùûüç';
+    const sem = 'aaaaaeeeeiiiiooooouuuuc';
+    var s = raw.trim().toLowerCase();
+    for (var i = 0; i < com.length; i++) {
+      s = s.replaceAll(com[i], sem[i]);
+    }
+    return s;
+  }
+
+  static const Set<String> _tiposDanoImunidade = {
+    'acido',
+    'eletricidade',
+    'fogo',
+    'frio',
+    'luz',
+    'trevas',
+    'veneno',
+    'essencia',
+    'impacto',
+    'corte',
+    'perfuracao',
+  };
+
+  static String _inferirAlcanceAtaque(String nomeAtaque) {
+    final n = _normalizarTexto(nomeAtaque);
+    if (n.contains('a distancia') || n.contains('flechas')) {
+      if (n.contains('arco') ||
+          n.contains('besta') ||
+          n.contains('mosquete') ||
+          n.contains('azagaia') ||
+          n.contains('funda')) {
+        return 'Médio';
+      }
+      return 'Curto';
+    }
+    if (n.contains('chicote') || n.contains('correntes de espinhos')) {
+      return 'Corpo a corpo (4,5m)';
+    }
+    if (n.contains('alabarda') || n.contains('pique')) {
+      return 'Corpo a corpo (3m)';
+    }
+    return 'Corpo a corpo';
+  }
+
+  static String? _extrairRecarga(Map<String, dynamic> p) {
+    final direto = p['recarga']?.toString().trim();
+    if (direto != null && direto.isNotEmpty) return direto;
+    final desc = (p['descricao'] ?? '').toString();
+    final m = RegExp(r'recarga\s*\(([^)]+)\)', caseSensitive: false).firstMatch(desc);
+    return m?.group(1)?.trim();
+  }
+
+  static RecursoExtraivelMonstro? _extrairRecursoTesouro(String tesouro) {
+    final m = RegExp(
+      r'([^.;]+?)\s*\(CD\s*(\d+)\s*para\s*extrair[^)]*\)',
+      caseSensitive: false,
+    ).firstMatch(tesouro);
+    if (m == null) return null;
+    final nome = m.group(1)!.replaceFirst(RegExp(r'^.*?\be\s+', caseSensitive: false), '').trim();
+    final cd = int.tryParse(m.group(2)!) ?? 15;
+    if (nome.isEmpty) return null;
+    return RecursoExtraivelMonstro(
+      nome: nome,
+      pericia: 'sobrevivencia',
+      cdBase: cd,
+    );
+  }
+
   static AmeacaResumo _resumoFromRow(Map<String, Object?> row) {
     return AmeacaResumo(
       id: (row['id'] ?? '').toString().trim(),
       nome: (row['name'] ?? '').toString().trim(),
       nd: _formatNd(row['nd']),
       regiao: (row['grupo'] ?? 'geral').toString().trim(),
-      papel: PapelMonstro.padrao,
+      papel: PapelMonstro.fromString(row['papel']?.toString()),
       tipoCriatura: _capitalizar((row['tipo'] ?? 'Monstro').toString()),
     );
   }
@@ -132,9 +201,18 @@ class BancoDeAmeacas {
           if (v != null && v >= 10 && v <= 20) margem = v;
         }
       }
+      final nomeBase = (a['nome'] ?? 'Ataque').toString().trim();
+      final qtd = JsonParseHelpers.toInt(a['quantidade']) ?? 1;
+      final nomeFormatado =
+          (qtd > 1 && !nomeBase.toLowerCase().contains('x$qtd') && !nomeBase.toLowerCase().contains('${qtd}x'))
+              ? '$nomeBase (x$qtd)'
+              : nomeBase;
+      final alcance = (a['alcance']?.toString().trim().isNotEmpty ?? false)
+          ? a['alcance'].toString().trim()
+          : _inferirAlcanceAtaque(nomeBase);
       ataques.add(
         AtaqueMonstro(
-          nome: (a['nome'] ?? 'Ataque').toString(),
+          nome: nomeFormatado,
           bonusAtaque: JsonParseHelpers.toInt(a['bonus']) ?? 0,
           dano: danoExpr,
           parcelasExtras: parcelas.skip(1).toList(),
@@ -142,6 +220,8 @@ class BancoDeAmeacas {
           multiplicadorCritico: mult,
           tipoDano: TipoDanoArma.fromString(tipoDanoStr),
           tipoDanoBruto: tipoDanoStr,
+          alcance: alcance,
+          descricaoEfeito: a['efeito']?.toString(),
         ),
       );
     }
@@ -153,6 +233,7 @@ class BancoDeAmeacas {
             nome: (p['nome'] ?? 'Habilidade').toString(),
             acao: (p['acao'] ?? 'passiva').toString(),
             custoPm: JsonParseHelpers.toInt(p['custo_pm'] ?? p['custoPm']) ?? 0,
+            recarga: _extrairRecarga(p),
             cdResistencia: JsonParseHelpers.toInt(p['cd']),
             resistenciaTipo: p['salvaguarda']?.toString(),
             descricao: (p['descricao'] ?? '').toString(),
@@ -160,18 +241,83 @@ class BancoDeAmeacas {
         )
         .toList();
 
-    final rdVal = JsonParseHelpers.toInt(row['reducao_de_dano']);
-    final rdMap = {
-      ...JsonParseHelpers.decodeIntMap(row['resistencias']),
-      if (rdVal != null && rdVal > 0) 'geral': rdVal,
-    };
+    final habilidadesDefensivas = <String>[];
+    final rdMap = <String, int>{};
+    final resMap = JsonParseHelpers.decodeIntMap(row['resistencias']);
+    resMap.forEach((k, v) {
+      if (_normalizarTexto(k) == 'magia') {
+        habilidadesDefensivas.add('Resistência a Magia +$v');
+      } else {
+        rdMap[k] = v;
+      }
+    });
+
+    final rdRaw = row['reducao_de_dano'];
+    final rdVal = JsonParseHelpers.toInt(rdRaw);
+    if (rdVal != null && rdVal > 0) {
+      rdMap['geral'] = rdVal;
+    } else if (rdRaw != null) {
+      final rdText = rdRaw.toString().replaceAll('"', '').trim();
+      final mRd = RegExp(r'^(\d+)').firstMatch(rdText);
+      if (mRd != null) {
+        final v = int.tryParse(mRd.group(1)!);
+        if (v != null && v > 0) rdMap['geral'] = v;
+        if (rdText.contains('/')) {
+          habilidadesDefensivas.add('RD $rdText');
+        }
+      }
+    }
+
+    final rmVal = JsonParseHelpers.toInt(row['resistencia_a_magia']);
+    if (rmVal != null && rmVal > 0) {
+      habilidadesDefensivas.add('Resistência a Magia +$rmVal');
+    }
+
+    final curaRaw = row['cura_acelerada'];
+    if (curaRaw != null) {
+      final curaInt = JsonParseHelpers.toInt(curaRaw);
+      if (curaInt != null && curaInt > 0) {
+        habilidadesDefensivas.add('Cura Acelerada $curaInt');
+      } else {
+        final curaMap = JsonParseHelpers.decodeMap(curaRaw);
+        if (curaMap.isNotEmpty) {
+          final v = curaMap['valor'];
+          final exc = curaMap['exceto'];
+          habilidadesDefensivas.add(
+            exc != null ? 'Cura Acelerada $v (exceto $exc)' : 'Cura Acelerada $v',
+          );
+        } else {
+          final txt = curaRaw.toString().replaceAll('"', '').trim();
+          if (txt.isNotEmpty) {
+            habilidadesDefensivas.add('Cura Acelerada $txt');
+          }
+        }
+      }
+    }
+
+    final imunidadesRaw = JsonParseHelpers.decodeStringList(row['imunidades']);
+    final imunidadesDano = <String>[];
+    final imunidadesEfeitos = <String>[];
+    for (final im in imunidadesRaw) {
+      final n = _normalizarTexto(im);
+      if (_tiposDanoImunidade.contains(n)) {
+        imunidadesDano.add(im);
+        if (n == 'veneno') {
+          imunidadesEfeitos.add(im);
+        }
+      } else {
+        imunidadesEfeitos.add(im);
+      }
+    }
+
+    final tesouroStr = (row['tesouro'] ?? 'padrao').toString();
 
     return Monstro(
       id: id,
       nome: (row['name'] ?? id).toString().trim(),
       nd: _formatNd(row['nd']),
       regiao: (row['grupo'] ?? 'geral').toString().trim(),
-      papel: PapelMonstro.padrao,
+      papel: PapelMonstro.fromString(row['papel']?.toString()),
       tipoCriatura: _capitalizar((row['tipo'] ?? 'Monstro').toString()),
       subtipo: row['subtipo']?.toString(),
       tamanho: _capitalizar((row['tamanho'] ?? 'Médio').toString()),
@@ -187,21 +333,27 @@ class BancoDeAmeacas {
       reflexos: JsonParseHelpers.toInt(salv['ref']) ?? 0,
       vontade: JsonParseHelpers.toInt(salv['von']) ?? 0,
       rd: rdMap,
-      imunidadesDano: JsonParseHelpers.decodeStringList(row['imunidades']),
+      imunidadesEfeitos: imunidadesEfeitos,
+      imunidadesDano: imunidadesDano,
       vulnerabilidadesDano: JsonParseHelpers.decodeStringList(
         row['vulnerabilidades'],
       ),
+      habilidadesDefensivas: habilidadesDefensivas,
       modForca: JsonParseHelpers.toInt(row['for']) ?? 0,
       modDestreza: JsonParseHelpers.toInt(row['des']) ?? 0,
       modConstituicao: JsonParseHelpers.toInt(row['con']) ?? 0,
       modInteligencia: JsonParseHelpers.toInt(row['int']),
       modSabedoria: JsonParseHelpers.toInt(row['sab']),
       modCarisma: JsonParseHelpers.toInt(row['car']),
+      forcaNula: row['for'] == null,
+      destrezaNula: row['des'] == null,
+      constituicaoNula: row['con'] == null,
       pericias: pericias,
       ataques: ataques,
       habilidades: habilidades,
       equipamento: JsonParseHelpers.decodeStringList(row['equipamento']),
-      tesouro: (row['tesouro'] ?? 'padrao').toString(),
+      tesouro: tesouroStr,
+      recursoExtraivel: _extrairRecursoTesouro(tesouroStr),
     );
   }
 
@@ -329,6 +481,31 @@ class BancoDeAmeacas {
     return getById(id);
   }
 
+  static bool _correspondeBusca(
+    String buscaNorm, {
+    required String nome,
+    required String id,
+    required String nd,
+    required String tipoCriatura,
+    required String regiao,
+    required PapelMonstro papel,
+  }) {
+    if (_normalizarTexto(nome).contains(buscaNorm)) return true;
+    if (_normalizarTexto(id).contains(buscaNorm)) return true;
+    if (_normalizarTexto(tipoCriatura).contains(buscaNorm)) return true;
+    if (_normalizarTexto(papel.label).contains(buscaNorm) ||
+        papel.name.contains(buscaNorm)) {
+      return true;
+    }
+    if (_normalizarTexto(regiao).contains(buscaNorm) ||
+        _normalizarTexto(regiao.replaceAll('_', ' ')).contains(buscaNorm)) {
+      return true;
+    }
+    final ndLow = nd.trim().toLowerCase();
+    if (ndLow == buscaNorm || 'nd $ndLow'.contains(buscaNorm)) return true;
+    return false;
+  }
+
   static List<AmeacaResumo> filtrarResumos({
     String? regiao,
     String? nd,
@@ -338,8 +515,8 @@ class BancoDeAmeacas {
   }) {
     final regiaoNorm = regiao?.trim().toLowerCase();
     final ndNorm = nd?.trim().toLowerCase();
-    final tipoNorm = tipo?.trim().toLowerCase();
-    final buscaNorm = busca?.trim().toLowerCase();
+    final tipoNorm = tipo != null ? _normalizarTexto(tipo) : null;
+    final buscaNorm = busca != null ? _normalizarTexto(busca) : null;
 
     return resumos
         .where((r) {
@@ -358,13 +535,20 @@ class BancoDeAmeacas {
           if (papel != null && r.papel != papel) return false;
           if (tipoNorm != null &&
               tipoNorm.isNotEmpty &&
-              r.tipoCriatura.toLowerCase() != tipoNorm) {
+              _normalizarTexto(r.tipoCriatura) != tipoNorm) {
             return false;
           }
           if (buscaNorm != null &&
               buscaNorm.isNotEmpty &&
-              !r.nome.toLowerCase().contains(buscaNorm) &&
-              !r.id.toLowerCase().contains(buscaNorm)) {
+              !_correspondeBusca(
+                buscaNorm,
+                nome: r.nome,
+                id: r.id,
+                nd: r.nd,
+                tipoCriatura: r.tipoCriatura,
+                regiao: r.regiao,
+                papel: r.papel,
+              )) {
             return false;
           }
           return true;
@@ -381,8 +565,8 @@ class BancoDeAmeacas {
   }) {
     final regiaoNorm = regiao?.trim().toLowerCase();
     final ndNorm = nd?.trim().toLowerCase();
-    final tipoNorm = tipo?.trim().toLowerCase();
-    final buscaNorm = busca?.trim().toLowerCase();
+    final tipoNorm = tipo != null ? _normalizarTexto(tipo) : null;
+    final buscaNorm = busca != null ? _normalizarTexto(busca) : null;
 
     return carregadas
         .where((m) {
@@ -401,13 +585,20 @@ class BancoDeAmeacas {
           if (papel != null && m.papel != papel) return false;
           if (tipoNorm != null &&
               tipoNorm.isNotEmpty &&
-              m.tipoCriatura.toLowerCase() != tipoNorm) {
+              _normalizarTexto(m.tipoCriatura) != tipoNorm) {
             return false;
           }
           if (buscaNorm != null &&
               buscaNorm.isNotEmpty &&
-              !m.nome.toLowerCase().contains(buscaNorm) &&
-              !m.id.toLowerCase().contains(buscaNorm)) {
+              !_correspondeBusca(
+                buscaNorm,
+                nome: m.nome,
+                id: m.id,
+                nd: m.nd,
+                tipoCriatura: m.tipoCriatura,
+                regiao: m.regiao,
+                papel: m.papel,
+              )) {
             return false;
           }
           return true;

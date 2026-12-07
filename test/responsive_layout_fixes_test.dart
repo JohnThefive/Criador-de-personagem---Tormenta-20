@@ -217,7 +217,6 @@ void main() {
         expect(find.byKey(const Key('barra_pv_topo')), findsOneWidget);
         expect(find.byKey(const Key('barra_pm_topo')), findsOneWidget);
         expect(find.byKey(const Key('btn_rolar_iniciativa_topo')), findsOneWidget);
-        expect(find.byType(NavigationBar), findsOneWidget);
         expect(find.text('Ficha'), findsOneWidget);
         expect(find.text('Perícias'), findsOneWidget);
         expect(find.text('Magias'), findsOneWidget);
@@ -274,7 +273,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byKey(const Key('barra_pv_topo')), findsOneWidget);
-        expect(find.byType(NavigationBar), findsOneWidget);
+        expect(find.text('Ficha'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

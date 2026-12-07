@@ -5,9 +5,13 @@ import '../../../domain/entities/equipamento/arma.dart';
 import '../../../domain/entities/equipamento/item_geral.dart';
 import '../../../domain/entities/equipamento/item_vestido.dart';
 import '../../../domain/entities/equipamento/protecao.dart';
+import '../../../domain/entities/habilidades_complexas/engenhoca.dart';
+import '../../../domain/entities/habilidades_complexas/golpe_pessoal.dart';
 import '../../../domain/entities/habilidades_complexas/linhagem_arcanista.dart';
+import '../../../domain/entities/personagem/atributos.dart';
 import '../../../domain/entities/personagem/classe.dart';
 import '../../../domain/entities/personagem/classe_do_personagem.dart';
+import '../../../domain/entities/personagem/divindade.dart';
 import '../../../domain/entities/personagem/efeito_temporario.dart';
 import '../../../domain/entities/personagem/personagem.dart';
 import '../../../domain/entities/personagem/poder.dart';
@@ -130,6 +134,11 @@ class FichaCubit extends Cubit<FichaState> {
     Classe classeEscolhida, {
     CaminhoDeClasse? caminho,
     Linhagem? linhagem,
+    Map<String, dynamic>? escolhasHooksExtras,
+    List<String>? magiasBonusIds,
+    Poder? poderBonusExtra,
+    Divindade? divindadeBonus,
+    TipoEnergia? canalizacaoEnergiaBonus,
   }) async {
     try {
       if (state.personagem.modoTabletopAtivo &&
@@ -150,15 +159,44 @@ class FichaCubit extends Cubit<FichaState> {
             classeEscolhida.idClasse.toLowerCase(),
       );
       final antes = state.personagem;
-      final atualizado = _anexarSnapshotNivelAnterior(
-        antes,
-        MotorMulticlasseService.adquirirNivelEmClasse(
-          personagem: antes,
-          classeEscolhida: classeEscolhida,
-          caminhoInicial: caminho,
-          linhagemInicial: linhagem,
-        ),
+      var evoluido = MotorMulticlasseService.adquirirNivelEmClasse(
+        personagem: antes,
+        classeEscolhida: classeEscolhida,
+        caminhoInicial: caminho,
+        linhagemInicial: linhagem,
       );
+
+      if (escolhasHooksExtras != null && escolhasHooksExtras.isNotEmpty) {
+        final hooks = Map<String, dynamic>.from(evoluido.escolhasHooks)
+          ..addAll(escolhasHooksExtras);
+        evoluido = evoluido.copyWith(escolhasHooks: hooks);
+      }
+      if (magiasBonusIds != null && magiasBonusIds.isNotEmpty) {
+        final magias = List<String>.from(evoluido.magiasConhecidas);
+        for (final id in magiasBonusIds) {
+          if (id.trim().isNotEmpty && !magias.contains(id)) {
+            magias.add(id);
+          }
+        }
+        evoluido = evoluido.copyWith(magiasConhecidas: magias);
+      }
+      if (poderBonusExtra != null &&
+          !evoluido.poderesGerais.any((p) => p.key == poderBonusExtra.key)) {
+        evoluido = evoluido.copyWith(
+          poderesGerais: [...evoluido.poderesGerais, poderBonusExtra],
+        );
+      }
+      if (divindadeBonus != null && evoluido.divindade == null) {
+        evoluido = evoluido.copyWith(divindade: divindadeBonus);
+      }
+      if (canalizacaoEnergiaBonus != null &&
+          evoluido.canalizacaoEnergia == null) {
+        evoluido = evoluido.copyWith(
+          canalizacaoEnergia: canalizacaoEnergiaBonus,
+        );
+      }
+
+      final atualizado = _anexarSnapshotNivelAnterior(antes, evoluido);
       final nvIndividual = atualizado.nivelNaClasse(classeEscolhida.idClasse);
       final msg = tinhaClasse
           ? 'Nível adquirido: ${classeEscolhida.nome} Nv. $nvIndividual (Total ${atualizado.nivelPersonagem} • ${atualizado.nomePatamar})!'
@@ -331,11 +369,21 @@ class FichaCubit extends Cubit<FichaState> {
     Classe novaClasseDefinicao, {
     CaminhoDeClasse? caminho,
     Linhagem? linhagem,
+    Map<String, dynamic>? escolhasHooksExtras,
+    List<String>? magiasBonusIds,
+    Poder? poderBonusExtra,
+    Divindade? divindadeBonus,
+    TipoEnergia? canalizacaoEnergiaBonus,
   }) async {
     return subirNivelSelecionandoClasse(
       novaClasseDefinicao,
       caminho: caminho,
       linhagem: linhagem,
+      escolhasHooksExtras: escolhasHooksExtras,
+      magiasBonusIds: magiasBonusIds,
+      poderBonusExtra: poderBonusExtra,
+      divindadeBonus: divindadeBonus,
+      canalizacaoEnergiaBonus: canalizacaoEnergiaBonus,
     );
   }
 
@@ -356,12 +404,22 @@ class FichaCubit extends Cubit<FichaState> {
     Classe novaClasseDefinicao, {
     CaminhoDeClasse? caminho,
     Linhagem? linhagem,
+    Map<String, dynamic>? escolhasHooksExtras,
+    List<String>? magiasBonusIds,
+    Poder? poderBonusExtra,
+    Divindade? divindadeBonus,
+    TipoEnergia? canalizacaoEnergiaBonus,
   }) async {
     final anterior = state.personagem;
     final sucesso = await adicionarMulticlasse(
       novaClasseDefinicao,
       caminho: caminho,
       linhagem: linhagem,
+      escolhasHooksExtras: escolhasHooksExtras,
+      magiasBonusIds: magiasBonusIds,
+      poderBonusExtra: poderBonusExtra,
+      divindadeBonus: divindadeBonus,
+      canalizacaoEnergiaBonus: canalizacaoEnergiaBonus,
     );
     if (!sucesso) return null;
     final idx = state.personagem.classes.indexWhere(
@@ -766,6 +824,30 @@ class FichaCubit extends Cubit<FichaState> {
     );
   }
 
+  /// Fim de Cena na Ficha: remove efeitos de cena, sustentados e rodadas; MANTÉM efeitos de 1 Dia e permanentes.
+  Future<void> encerrarCena() async {
+    final restantes = state.personagem.efeitosTemporarios
+        .where(
+          (e) =>
+              e.duracao == DuracaoEfeito.dia ||
+              e.duracao == DuracaoEfeito.permanente,
+        )
+        .toList();
+    await atualizarPersonagem(
+      state.personagem.copyWith(efeitosTemporarios: restantes),
+    );
+  }
+
+  /// Fim de Dia (Descanso) na Ficha: remove efeitos de cena e de 1 Dia; MANTÉM apenas permanentes.
+  Future<void> encerrarDia() async {
+    final restantes = state.personagem.efeitosTemporarios
+        .where((e) => e.duracao == DuracaoEfeito.permanente)
+        .toList();
+    await atualizarPersonagem(
+      state.personagem.copyWith(efeitosTemporarios: restantes),
+    );
+  }
+
   // --- DEFESA, RD PADRÃO, RDs DIVERSAS E PROFICIÊNCIAS EXTRAS ---
 
   Future<void> definirOutrosBonusDefesa(int valor) async {
@@ -808,6 +890,182 @@ class FichaCubit extends Cubit<FichaState> {
         pvAtual: state.personagem.pvAtual.clamp(-999, atualizado.pvTotal),
         pmAtual: state.personagem.pmAtual.clamp(0, atualizado.pmTotal),
       ),
+    );
+  }
+
+  /// Ajusta diretamente o valor base de um atributo (ex.: Aumento de Atributo).
+  Future<void> definirAtributoBase(String sigla, int novoValor) async {
+    final upper = sigla.toUpperCase();
+    final atualMap = Map<String, Atributo>.from(state.personagem.atributos);
+    final existente = atualMap[upper];
+    if (existente == null) return;
+    atualMap[upper] = existente.copyWith(valor: novoValor.clamp(-5, 30));
+    final atualizado = state.personagem.copyWith(atributos: atualMap);
+    await atualizarPersonagem(
+      atualizado.copyWith(
+        pvAtual: state.personagem.pvAtual.clamp(-999, atualizado.pvTotal),
+        pmAtual: state.personagem.pmAtual.clamp(0, atualizado.pmTotal),
+      ),
+    );
+  }
+
+  /// Define o tipo (e espécie opcional) do Companheiro Animal do Druida.
+  Future<void> definirCompanheiroAnimal(
+    String? tipo, {
+    String? especie,
+  }) async {
+    final hooks = Map<String, dynamic>.from(state.personagem.escolhasHooks);
+    if (especie != null) {
+      if (especie.trim().isEmpty) {
+        hooks.remove('druida_companheiro_especie');
+      } else {
+        hooks['druida_companheiro_especie'] = especie.trim();
+      }
+    }
+    await atualizarPersonagem(
+      state.personagem.copyWith(
+        tipoCompanheiroAnimal: tipo,
+        anularCompanheiro: tipo == null,
+        escolhasHooks: hooks,
+      ),
+    );
+  }
+
+  /// Define o Animal Totêmico do Bárbaro (Totem Espiritual) e registra a magia correspondente.
+  Future<void> definirTotemEspiritual({
+    required String animal,
+    required String magiaNome,
+  }) async {
+    final hooks = Map<String, dynamic>.from(state.personagem.escolhasHooks);
+    hooks['barbaro_animal_totemico'] = animal;
+    hooks['barbaro_totem_magia'] = magiaNome;
+
+    final magias = List<String>.from(state.personagem.magiasConhecidas);
+    final normAlvo = magiaNome.trim().toLowerCase();
+    final encontrada = BancoDeMagias.todas.where(
+      (m) => m.nome.trim().toLowerCase() == normAlvo,
+    );
+    if (encontrada.isNotEmpty && !magias.contains(encontrada.first.id)) {
+      magias.add(encontrada.first.id);
+    }
+
+    await atualizarPersonagem(
+      state.personagem.copyWith(
+        escolhasHooks: hooks,
+        magiasConhecidas: magias,
+      ),
+    );
+  }
+
+  /// Salva uma escolha de classe/habilidade em `escolhasHooks` diretamente pela ficha.
+  Future<void> definirEscolhaHookFicha(String chave, dynamic valor) async {
+    final hooks = Map<String, dynamic>.from(state.personagem.escolhasHooks);
+    if (valor == null) {
+      hooks.remove(chave);
+    } else {
+      hooks[chave] = valor;
+    }
+    await atualizarPersonagem(state.personagem.copyWith(escolhasHooks: hooks));
+  }
+
+  /// Alterna um toggle de combate/classe (ex.: Fúria, Baluarte, Duelo, Marca da Presa, Ataque Furtivo),
+  /// descontando PM apenas quando ativado (se custoPmAoAtivar > 0).
+  Future<bool> alternarToggleClasse(
+    String toggleId, {
+    int custoPmAoAtivar = 0,
+    String? nomeAcao,
+  }) async {
+    final p = state.personagem;
+    final ativos = Set<String>.from(p.togglesCombateAtivos);
+    if (ativos.contains(toggleId)) {
+      ativos.remove(toggleId);
+      await atualizarPersonagem(p.copyWith(togglesCombateAtivos: ativos));
+      return true;
+    }
+    var atualizado = p;
+    if (custoPmAoAtivar > 0) {
+      if (p.punicaoDivinaAtiva || p.pmAtual < custoPmAoAtivar) return false;
+      atualizado = p.gastarPM(custoPmAoAtivar);
+    }
+    ativos.add(toggleId);
+    await atualizarPersonagem(
+      atualizado.copyWith(togglesCombateAtivos: ativos),
+    );
+    return true;
+  }
+
+  /// Adiciona um Golpe Pessoal criado pelo Guerreiro à ficha.
+  Future<void> adicionarGolpePessoal(GolpePessoal golpe) async {
+    await atualizarPersonagem(
+      state.personagem.copyWith(
+        golpesPessoais: [...state.personagem.golpesPessoais, golpe],
+      ),
+    );
+  }
+
+  /// Remove um Golpe Pessoal pelo seu `id`.
+  Future<void> removerGolpePessoal(String golpeId) async {
+    await atualizarPersonagem(
+      state.personagem.copyWith(
+        golpesPessoais: state.personagem.golpesPessoais
+            .where((g) => g.id != golpeId)
+            .toList(),
+      ),
+    );
+  }
+
+  /// Adiciona uma Engenhoca à Oficina do Inventor.
+  Future<void> adicionarEngenhoca(Engenhoca engenhoca) async {
+    await atualizarPersonagem(
+      state.personagem.copyWith(
+        engenhocas: [...state.personagem.engenhocas, engenhoca],
+      ),
+    );
+  }
+
+  /// Remove uma Engenhoca pelo seu `id`.
+  Future<void> removerEngenhoca(String engenhocaId) async {
+    await atualizarPersonagem(
+      state.personagem.copyWith(
+        engenhocas: state.personagem.engenhocas
+            .where((e) => e.id != engenhocaId)
+            .toList(),
+      ),
+    );
+  }
+
+  /// Registra uma ativação diária da Engenhoca (eleva CD em +5 para o próximo uso hoje).
+  Future<void> ativarEngenhoca(String engenhocaId) async {
+    final atualizadas = state.personagem.engenhocas.map((e) {
+      if (e.id != engenhocaId) return e;
+      return e.copyWith(usosHoje: e.usosHoje + 1);
+    }).toList();
+    await atualizarPersonagem(
+      state.personagem.copyWith(engenhocas: atualizadas),
+    );
+  }
+
+  /// Alterna o estado de enguiço (enguiçada/reparada) de uma Engenhoca.
+  Future<void> definirEnguicoEngenhoca(
+    String engenhocaId,
+    bool enguicado,
+  ) async {
+    final atualizadas = state.personagem.engenhocas.map((e) {
+      if (e.id != engenhocaId) return e;
+      return e.copyWith(enguicado: enguicado);
+    }).toList();
+    await atualizarPersonagem(
+      state.personagem.copyWith(engenhocas: atualizadas),
+    );
+  }
+
+  /// Zera os usos diários de todas as Engenhocas (novo dia / descanso).
+  Future<void> resetarUsosDiariosEngenhocas() async {
+    final atualizadas = state.personagem.engenhocas
+        .map((e) => e.copyWith(usosHoje: 0))
+        .toList();
+    await atualizarPersonagem(
+      state.personagem.copyWith(engenhocas: atualizadas),
     );
   }
 
@@ -1419,9 +1677,11 @@ class FichaCubit extends Cubit<FichaState> {
   }
 
   /// Resgate único de Protótipo (Inventor): item superior (+1 melhoria) ou 10 alquímicos até T$ 500.
+  /// Garante que o item ocupe espaço real no inventário (`espacos`).
   Future<void> resgatarPrototipoInventor({
     required String descricaoItem,
     Arma? arma,
+    int espacos = 1,
   }) async {
     final p = state.personagem;
     final itens = List<String>.from(p.itensInventario)
@@ -1431,7 +1691,10 @@ class FichaCubit extends Cubit<FichaState> {
     if (arma != null) {
       armas.add(arma);
     } else if (descricaoItem.trim().isNotEmpty) {
-      itens.add(descricaoItem.trim());
+      final texto = descricaoItem.trim();
+      final jaTemEspaco = RegExp(r'\(\d+\s*esp', caseSensitive: false)
+          .hasMatch(texto);
+      itens.add(jaTemEspaco ? texto : '$texto ($espacos esp.)');
     }
 
     final hooks = Map<String, dynamic>.from(p.escolhasHooks)

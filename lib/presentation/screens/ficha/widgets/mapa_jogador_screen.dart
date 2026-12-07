@@ -4,13 +4,19 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../domain/entities/combate/combatente.dart';
+import '../../../../domain/entities/combate/efeito_ativo_combate.dart';
 import '../../../../domain/entities/combate/grid_tatico.dart';
+import '../../../../domain/entities/combate/monstro.dart';
 import '../../../../domain/entities/entidade_sessao_lan/sessao_lan_modelos.dart';
 import '../../../../domain/entities/habilidades/modelos_habilidade_duracao.dart';
 import '../../../../domain/entities/magia/magia.dart';
 import '../../../../domain/entities/mestre/modelos_mestre.dart';
+import '../../../../domain/entities/personagem/efeito_temporario.dart';
 import '../../../../domain/services/combate_services/calculadora_tatica_t20.dart';
+import '../../../../domain/services/combate_services/classificador_magia_combate.dart';
 import '../../../../domain/services/combate_services/dice_roll_service.dart';
+import '../../../../domain/services/combate_services/motor_ataque_generico_service.dart';
+import '../../../../domain/services/combate_services/motor_reacao_service.dart';
 import '../../../../domain/services/combate_services/movimento_engine.dart';
 import '../../../../domain/services/combate_services/seletor_alvo_magia_service.dart';
 import '../../../../domain/services/data_services/call_magias.dart';
@@ -21,6 +27,7 @@ import '../../../controllers/ficha_controller/sessao_jogador_cubit.dart';
 import '../../../controllers/ficha_controller/sessao_jogador_state.dart';
 import '../../../widgets/app_safe_scaffold.dart';
 import '../../../widgets/token_avatar_widget.dart';
+import '../../arena/widgets/arena_magia_sheet.dart';
 import '../../arena/widgets/arena_terminal_log.dart';
 import '../../arena/widgets/d20_dice.dart';
 import 'dialogo_rolagem_dado.dart';
@@ -126,6 +133,8 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
   int _modificadorDano = 0;
   bool _ehCuraMagia = false;
   final DiceRollService _roller = DiceRollService();
+  final Set<String> _poderesAtaqueLanIds = {};
+  bool _ataqueAdicionalLan = false;
 
   // Estado da rolagem de iniciativa estilo Arena (D20 animado ou dado físico manual)
   bool _rolandoIniciativa = false;
@@ -223,6 +232,7 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
           modForca: 0,
           modDestreza: 0,
           modConstituicao: 0,
+          tamanhoQuadrados: t.tamanhoQuadrados,
         ),
     };
 
@@ -503,6 +513,198 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
     await sessaoCubit.sincronizarPersonagemAtual(fichaCubit.state);
   }
 
+  /// Abre o mesmo Grimório genérico do Modo Arena conectado à mesa LAN
+  /// (Buff/Debuff de Defesa/Atributos/Resistências, Dano/Cura, Invocação e Só PM).
+  Future<void> _abrirGrimorioCompletoLan(
+    SnapshotMesa snap,
+    String meuCharId,
+    List<TokenNoMapa> alvosAfetados,
+  ) async {
+    final fichaCubit = context.read<FichaCubit>();
+    final sessaoCubit = context.read<SessaoJogadorCubit>();
+    final personagem = fichaCubit.personagem;
+    final heroiCombatente = Combatente.doPersonagem(personagem);
+
+    final todosCombatentes = <Combatente>[
+      heroiCombatente,
+      for (final t in snap.tokensVisiveis)
+        if (t.id != meuCharId)
+          CombatenteMonstro.doMonstro(
+            Monstro(
+              id: t.id,
+              nome: t.nome,
+              nd: '1',
+              pvMax: math.max(1, t.pvMax),
+              defesa: t.defesa,
+              iniciativa: t.iniciativa ?? 10,
+            ),
+            time: t.ehHeroi ? TimeCombatente.heroi : TimeCombatente.inimigo,
+          ).copyWith(pvAtual: t.pvAtual),
+    ];
+
+    final posicoes = <String, Posicao2D>{
+      for (final t in snap.tokensVisiveis) t.id: t.posicao,
+    };
+
+    await ArenaMagiaSheet.exibir(
+      context,
+      heroi: heroiCombatente,
+      todos: todosCombatentes,
+      mapaLan: GridMapa(
+        largura: snap.largura,
+        altura: snap.altura,
+        terrenos: snap.terrenos,
+      ),
+      posicoesLan: posicoes,
+      alvosIniciaisIds: alvosAfetados.map((t) => t.id).toList(),
+      magiaInicial: _magiaSelecionada,
+      tituloSheet: 'Grimório LAN (Combate)',
+      onExecutarPersonalizado: (pedido) async {
+        final ok = await fichaCubit.tentarAtivarComPM(
+          pedido.custoPm,
+          nomeAcao: pedido.magia.nome,
+        );
+        if (!ok || !mounted) return;
+
+        final execNorm =
+            (pedido.execucaoEfetiva ?? pedido.magia.execucao.tipo).toLowerCase();
+        final ehAcaoMovimento = execNorm.contains('movimento');
+        final ehAcaoLivreOuReacao =
+            execNorm.contains('livre') || execNorm.contains('rea');
+        final alcanceMax = SeletorAlvoMagiaService.alcanceMetros(
+          pedido.magia.alcance.tipo,
+        );
+
+        switch (pedido.modo) {
+          case ModoAplicacaoMagia.efeitoStat:
+            final resumoMods = pedido.modificadores
+                .map((m) => m.rotuloCurto)
+                .join(', ');
+            final ehBuff = pedido.modificadores.isEmpty ||
+                pedido.modificadores.any((m) => m.valor >= 0);
+
+            // Se o efeito afeta o próprio jogador, aplica EfeitoTemporario na ficha local (atualiza DEF/RD/Perícias e sincroniza na LAN!)
+            if (pedido.alvosIds.contains(meuCharId)) {
+              int modDef = 0;
+              int modRd = 0;
+              int modPer = 0;
+              for (final m in pedido.modificadores) {
+                if (m.alvo == AlvoStatEfeito.defesa) modDef += m.valor;
+                if (m.alvo == AlvoStatEfeito.rd) modRd += m.valor;
+                if (m.alvo == AlvoStatEfeito.pericia) modPer += m.valor;
+              }
+              await fichaCubit.adicionarEfeitoTemporario(
+                EfeitoTemporario(
+                  id: 'mag_lan_${DateTime.now().microsecondsSinceEpoch}',
+                  nome: pedido.magia.nome,
+                  tipo: pedido.condicao != null
+                      ? TipoEfeitoTemporario.condicao
+                      : (ehBuff
+                            ? TipoEfeitoTemporario.buff
+                            : TipoEfeitoTemporario.debuff),
+                  descricao: [
+                    if (resumoMods.isNotEmpty) resumoMods,
+                    if (pedido.condicao != null) 'Condição: ${pedido.condicao}',
+                  ].join(' • '),
+                  modDefesa: modDef,
+                  modRd: modRd,
+                  modPericias: modPer,
+                  duracao: DuracaoEfeito.fromString(pedido.duracaoTag),
+                  rodadasRestantes: pedido.duracaoTag == 'rodadas'
+                      ? pedido.duracaoRodadas
+                      : null,
+                ),
+              );
+            }
+
+            await sessaoCubit.enviarLancamentoMagiaLan(
+              magiaNome: pedido.magia.nome,
+              custoPm: pedido.custoPm,
+              expressaoDados: '0',
+              valorRolado: 0,
+              ehCura: false,
+              alvosIds: pedido.alvosIds,
+              ehAcaoMovimento: ehAcaoMovimento,
+              ehAcaoLivreOuReacao: ehAcaoLivreOuReacao,
+              alcanceMetros: alcanceMax.isFinite ? alcanceMax : null,
+              modoAplicacao: 'efeito',
+              resumoEfeito: resumoMods.isNotEmpty ? resumoMods : pedido.nota,
+              ehBuff: ehBuff,
+              condicao: pedido.condicao,
+              duracaoRodadas: pedido.duracaoTag == 'rodadas'
+                  ? pedido.duracaoRodadas
+                  : null,
+              duracaoTipo: pedido.duracaoTag,
+              cdMagia: pedido.cdMagia,
+              resistenciaTipo: pedido.magia.resistencia?.tipoTeste,
+              resistenciaEfeito: pedido.magia.resistencia?.resultadoSucesso,
+            );
+            break;
+
+          case ModoAplicacaoMagia.danoOuCura:
+            final temResistencia = pedido.magia.resistencia != null;
+            final aplicarAuto = pedido.ehCura || !temResistencia;
+            await sessaoCubit.enviarLancamentoMagiaLan(
+              magiaNome: pedido.magia.nome,
+              custoPm: pedido.custoPm,
+              expressaoDados: pedido.expressaoDados,
+              valorRolado: pedido.valorRolado ?? 0,
+              ehCura: pedido.ehCura,
+              alvosIds: pedido.alvosIds,
+              rotuloArea: pedido.rotuloArea,
+              ehAcaoMovimento: ehAcaoMovimento,
+              ehAcaoLivreOuReacao: ehAcaoLivreOuReacao,
+              aplicarAutomatico: aplicarAuto,
+              alcanceMetros: alcanceMax.isFinite ? alcanceMax : null,
+              pontoAlvoX: pedido.pontoAlvo?.x,
+              pontoAlvoY: pedido.pontoAlvo?.y,
+              cdMagia: pedido.cdMagia,
+              resistenciaTipo: pedido.magia.resistencia?.tipoTeste,
+              resistenciaEfeito: pedido.magia.resistencia?.resultadoSucesso,
+            );
+            break;
+
+          case ModoAplicacaoMagia.invocacaoOuArea:
+            await sessaoCubit.enviarLancamentoMagiaLan(
+              magiaNome: pedido.magia.nome,
+              custoPm: pedido.custoPm,
+              expressaoDados: '0',
+              valorRolado: 0,
+              ehCura: false,
+              alvosIds: const [],
+              ehAcaoMovimento: ehAcaoMovimento,
+              alcanceMetros: alcanceMax.isFinite ? alcanceMax : null,
+              pontoAlvoX: pedido.pontoAlvo?.x,
+              pontoAlvoY: pedido.pontoAlvo?.y,
+              modoAplicacao: 'invocacao',
+              nomeInvocacao: pedido.nomeInvocacao,
+              pvInvocacao: pedido.invocacaoSpec?.pvMax,
+              defesaInvocacao: pedido.invocacaoSpec?.defesa,
+              tamanhoInvocacao: pedido.invocacaoSpec?.tamanhoQuadrados,
+            );
+            break;
+
+          case ModoAplicacaoMagia.utilidadeLog:
+            await sessaoCubit.enviarLancamentoMagiaLan(
+              magiaNome: pedido.magia.nome,
+              custoPm: pedido.custoPm,
+              expressaoDados: '0',
+              valorRolado: 0,
+              ehCura: false,
+              alvosIds: pedido.alvosIds,
+              ehAcaoMovimento: ehAcaoMovimento,
+              ehAcaoLivreOuReacao: ehAcaoLivreOuReacao,
+              modoAplicacao: 'utilidade',
+              resumoEfeito: pedido.nota,
+            );
+            break;
+        }
+
+        await sessaoCubit.sincronizarPersonagemAtual(fichaCubit.state);
+      },
+    );
+  }
+
   void _aoTocarGrade(
     Offset localPosition,
     double cellSize,
@@ -560,7 +762,7 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
         defesa: c.personagem.defesaFinal,
         magiasIds: c.personagem.magiasConhecidas,
         iniciativa: c.personagem.getValorPericia('INICIATIVA'),
-        armasCount: c.personagem.armas.length,
+        armasCount: c.personagem.armasEfetivas.length,
       ),
     );
     final meuCharId = personagem.id;
@@ -1425,7 +1627,265 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
             corBase: const Color(0xFFD97706),
             onTap: () => alternarAba(_AbaHotbarVtt.testes),
           ),
+          Builder(
+            builder: (ctx) {
+              final p = ctx.watch<FichaCubit>().personagem;
+              final reacoes = MotorReacaoService.opcoesParaHeroi(
+                p,
+                pmAtual: p.pmAtual,
+              );
+              if (reacoes.isEmpty) return const SizedBox.shrink();
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(width: 6),
+                  Material(
+                    color: const Color(0xFF0D9488),
+                    borderRadius: BorderRadius.circular(20),
+                    child: InkWell(
+                      key: const Key('btn_vtt_reagir_jogador'),
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () => _abrirModalReacaoDefensivaLan(ctx, reacoes),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 9,
+                          horizontal: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: Colors.tealAccent.shade100),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.shield_outlined,
+                              size: 15,
+                              color: Colors.white,
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              'Reagir',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
         ],
+      ),
+    );
+  }
+
+  /// Modal de Reação Defensiva rápida na LAN (disponível mesmo fora do turno).
+  /// Permite gastar PM da ficha, abater/reembolsar dano recebido (RD ou metade) e notificar o Mestre.
+  Future<void> _abrirModalReacaoDefensivaLan(
+    BuildContext context,
+    List<OpcaoReacaoDefensiva> opcoes,
+  ) async {
+    final fichaCubit = context.read<FichaCubit>();
+    final sessaoCubit = context.read<SessaoJogadorCubit>();
+    int danoRecebido = 0;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF1E293B),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.shield_outlined,
+                      color: Color(0xFF2DD4BF),
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Reação Defensiva (Fora do Turno)',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      'PM: ${fichaCubit.personagem.pmAtual}',
+                      style: const TextStyle(
+                        color: Colors.lightBlueAccent,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Reações em T20 são infinitas enquanto houver PM e não consomem ações do seu turno.',
+                  style: TextStyle(color: Colors.white60, fontSize: 11.5),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Dano p/ abater (opcional):',
+                          style: TextStyle(color: Colors.white70, fontSize: 12),
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(
+                          Icons.remove_circle_outline,
+                          color: Colors.white70,
+                          size: 18,
+                        ),
+                        onPressed: danoRecebido > 0
+                            ? () => setModalState(() => danoRecebido--)
+                            : null,
+                      ),
+                      Text(
+                        '$danoRecebido',
+                        style: const TextStyle(
+                          color: Colors.amberAccent,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(
+                          Icons.add_circle_outline,
+                          color: Colors.white70,
+                          size: 18,
+                        ),
+                        onPressed: () => setModalState(() => danoRecebido++),
+                      ),
+                      TextButton(
+                        key: const Key('btn_reacao_lan_dano_mais5'),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => setModalState(() => danoRecebido += 5),
+                        child: const Text(
+                          '+5',
+                          style: TextStyle(color: Colors.amberAccent),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                for (final op in opcoes)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: FilledButton(
+                      key: Key('btn_reacao_lan_${op.id}'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF0F766E),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                      ),
+                      onPressed: () async {
+                        Navigator.of(ctx).pop();
+                        final ok = await fichaCubit.tentarAtivarComPM(
+                          op.custoPm,
+                          nomeAcao: op.nome,
+                        );
+                        if (!ok || !mounted) return;
+                        int pvReembolsado = 0;
+                        if (danoRecebido > 0) {
+                          if (op.tipo == TipoEfeitoReacao.metadeDano) {
+                            pvReembolsado =
+                                danoRecebido - (danoRecebido ~/ 2);
+                          } else if (op.tipo ==
+                              TipoEfeitoReacao.reducaoDanoFixa) {
+                            pvReembolsado =
+                                math.min(danoRecebido, op.valor);
+                          } else if (op.tipo == TipoEfeitoReacao.evitarTotal ||
+                              op.tipo == TipoEfeitoReacao.bonusDefesa ||
+                              op.tipo == TipoEfeitoReacao.apararOposto) {
+                            pvReembolsado = danoRecebido;
+                          }
+                        }
+                        if (pvReembolsado > 0) {
+                          await fichaCubit.curarPV(pvReembolsado);
+                        }
+                        await sessaoCubit.enviarReacaoDefensivaLan(
+                          nomeReacao: op.nome,
+                          custoPm: op.custoPm,
+                          pvReembolsado: pvReembolsado,
+                          aplicarCaido: op.aplicaCaido,
+                          resumo: op.resumo,
+                        );
+                        await sessaoCubit.sincronizarPersonagemAtual(
+                          fichaCubit.state,
+                        );
+                      },
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${op.nome} (${op.custoPm} PM)',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                Text(
+                                  op.resumo,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.white70,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.bolt_rounded, size: 18),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1594,7 +2054,7 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                 ),
               ],
             ),
-          if (personagem.armas.isEmpty)
+          if (personagem.armasEfetivas.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 8),
               child: Text(
@@ -1606,10 +2066,10 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
             Flexible(
               child: ListView.separated(
                 shrinkWrap: true,
-                itemCount: personagem.armas.length,
+                itemCount: personagem.armasEfetivas.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 6),
                 itemBuilder: (ctx, i) {
-                  final arma = personagem.armas[i];
+                  final arma = personagem.armasEfetivas[i];
                   final distAlvoMetros =
                       (meuToken != null && alvoSelecionado != null)
                       ? meuToken.posicao.distanciaMetrosAreas(
@@ -1621,14 +2081,56 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                   final foraDeAlcanceArma =
                       distAlvoMetros != null &&
                       distAlvoMetros > arma.alcanceMetros + 0.001;
-                  final podeAtacarComArma = podeAtacar && !foraDeAlcanceArma;
+                  final opcoesPoderesArma =
+                      MotorAtaqueGenericoService.opcoesPara(personagem, arma);
+                  final poderesAtivosArma = opcoesPoderesArma
+                      .where((o) => _poderesAtaqueLanIds.contains(o.id))
+                      .toList();
+                  final ehAtaqueAdicional =
+                      _ataqueAdicionalLan ||
+                      poderesAtivosArma.any((o) => o.ataqueAdicional);
+                  final custoPmAtaque = poderesAtivosArma.fold<int>(
+                    0,
+                    (acc, o) => acc + o.custoPm,
+                  );
+                  final temPmParaAtaque = personagem.pmAtual >= custoPmAtaque;
+                  final bonusAtqPoderes = poderesAtivosArma.fold<int>(
+                    0,
+                    (acc, o) => acc + o.bonusAtaque,
+                  );
+                  final bonusDanoPoderes = poderesAtivosArma.fold<int>(
+                    0,
+                    (acc, o) => acc + o.bonusDano,
+                  );
+                  final dadosExtrasPoderes = poderesAtivosArma
+                      .map((o) => o.dadoExtra)
+                      .whereType<String>()
+                      .where((d) => d.isNotEmpty)
+                      .join(' + ');
+                  final substAttr =
+                      MotorAtaqueGenericoService.calcularSubstituicaoAtributo(
+                        personagem,
+                        arma,
+                      );
+                  final podeAtacarComArma =
+                      (podeAtacar || (alvoSelecionado != null && ehAtaqueAdicional)) &&
+                      !foraDeAlcanceArma &&
+                      temPmParaAtaque;
                   final prev = CalculoFichaService.prepararPreviewAtaqueArma(
                     personagem,
                     arma,
                   );
-                  final modAtq = prev.bonusAtaqueFinal >= 0
-                      ? '+${prev.bonusAtaqueFinal}'
-                      : '${prev.bonusAtaqueFinal}';
+                  final bonusAtqTotal =
+                      prev.bonusAtaqueFinal +
+                      substAttr.deltaAtaque +
+                      bonusAtqPoderes;
+                  final bonusDanoTotal =
+                      prev.bonusDanoAtributo +
+                      substAttr.deltaDano +
+                      bonusDanoPoderes;
+                  final modAtq = bonusAtqTotal >= 0
+                      ? '+$bonusAtqTotal'
+                      : '$bonusAtqTotal';
                   final alvoTemDefesaVisivel =
                       alvoSelecionado != null &&
                       !alvoSelecionado.statsOcultos &&
@@ -1659,115 +2161,129 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: Colors.white12),
                     ),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                arma.nome,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 12.5,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                'Atq $modAtq • ${prev.formulaDanoCompleta} (${prev.criticoFormatado}) • ${arma.alcance}',
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 11,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              if (foraDeAlcanceArma)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 2),
-                                  child: Text(
-                                    '⚠️ Fora de alcance (${distAlvoMetros.toStringAsFixed(1)}m > ${arma.alcanceMetros.toStringAsFixed(1)}m)',
-                                    key: Key('aviso_vtt_fora_alcance_${arma.key}_$i'),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    arma.nome,
                                     style: const TextStyle(
-                                      color: Colors.redAccent,
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12.5,
                                     ),
                                     overflow: TextOverflow.ellipsis,
                                   ),
-                                )
-                              else if (avaliacao != null && alvoSelecionado != null)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 2),
-                                  child: Text(
-                                    '🎯 ${avaliacao.probabilidadePercentualFormatada} acerto • E[dano] ${avaliacao.danoEsperadoFormatado} (vs DEF ${alvoSelecionado.defesa})',
-                                    style: TextStyle(
-                                      color: corProb,
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                )
-                              else if (alvoSelecionado != null)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 2),
-                                  child: Text(
-                                    '🎯 Alvo: ${alvoSelecionado.nome} • ${alvoSelecionado.estadoSaudeEfetivo.rotulo}',
+                                  Text(
+                                    'Atq $modAtq • ${arma.danoEfetivo}${bonusDanoTotal != 0 ? (bonusDanoTotal > 0 ? "+$bonusDanoTotal" : "$bonusDanoTotal") : ""}${dadosExtrasPoderes.isNotEmpty ? " + $dadosExtrasPoderes" : ""} (${prev.criticoFormatado}) • ${arma.alcance}',
                                     style: const TextStyle(
-                                      color: Colors.amberAccent,
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white70,
+                                      fontSize: 11,
                                     ),
                                     overflow: TextOverflow.ellipsis,
                                   ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton.icon(
-                          key: Key('btn_vtt_atacar_${arma.key}_$i'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFFB91C1C),
-                            foregroundColor: Colors.white,
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          icon: const Icon(Icons.casino, size: 14),
-                          label: const Text(
-                            'Atacar',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.bold,
+                                  if (foraDeAlcanceArma)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 2),
+                                      child: Text(
+                                        '⚠️ Fora de alcance (${distAlvoMetros.toStringAsFixed(1)}m > ${arma.alcanceMetros.toStringAsFixed(1)}m)',
+                                        key: Key('aviso_vtt_fora_alcance_${arma.key}_$i'),
+                                        style: const TextStyle(
+                                          color: Colors.redAccent,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    )
+                                  else if (avaliacao != null && alvoSelecionado != null)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 2),
+                                      child: Text(
+                                        '🎯 ${avaliacao.probabilidadePercentualFormatada} acerto • E[dano] ${avaliacao.danoEsperadoFormatado} (vs DEF ${alvoSelecionado.defesa})',
+                                        style: TextStyle(
+                                          color: corProb,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    )
+                                  else if (alvoSelecionado != null)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 2),
+                                      child: Text(
+                                        '🎯 Alvo: ${alvoSelecionado.nome} • ${alvoSelecionado.estadoSaudeEfetivo.rotulo}',
+                                        style: const TextStyle(
+                                          color: Colors.amberAccent,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
-                          ),
-                          onPressed: !podeAtacarComArma
-                              ? null
-                              : () async {
-                                  if (foraDeAlcanceArma) return;
-                                  final hooks = context.read<FichaCubit>().iniciarRolagemComArma(arma);
-                                  final atq = _roller.rolarD20(
-                                    modificador: prev.bonusAtaqueFinal + hooks.ataque,
-                                    nomeModificador: arma.nome,
-                                  );
-                                  final critico = atq.d20 >= prev.margemAmeaca;
-                                  final dano = _roller.rolarDano(
-                                    expressaoDano: arma.danoEfetivo,
-                                    bonusExtra: prev.bonusDanoAtributo + hooks.dano,
-                                    ehCritico: critico,
-                                    multiplicadorCritico:
-                                        prev.multiplicadorCritico,
-                                  );
-                                  await context
-                                      .read<SessaoJogadorCubit>()
-                                      .enviarAtaqueArmaLan(
+                            const SizedBox(width: 8),
+                            FilledButton.icon(
+                              key: Key('btn_vtt_atacar_${arma.key}_$i'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFFB91C1C),
+                                foregroundColor: Colors.white,
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              icon: const Icon(Icons.casino, size: 14),
+                              label: Text(
+                                custoPmAtaque > 0
+                                    ? 'Atacar ($custoPmAtaque PM)'
+                                    : (ehAtaqueAdicional ? 'Extra' : 'Atacar'),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              onPressed: !podeAtacarComArma
+                                  ? null
+                                  : () async {
+                                      if (foraDeAlcanceArma) return;
+                                      final fichaCubit = context.read<FichaCubit>();
+                                      final sessaoCubit = context.read<SessaoJogadorCubit>();
+                                      if (custoPmAtaque > 0) {
+                                        final pagou = await fichaCubit.tentarAtivarComPM(
+                                          custoPmAtaque,
+                                          nomeAcao: arma.nome,
+                                        );
+                                        if (!pagou || !mounted) return;
+                                      }
+                                      final hooks = fichaCubit.iniciarRolagemComArma(arma);
+                                      final atq = _roller.rolarD20(
+                                        modificador: bonusAtqTotal + hooks.ataque,
+                                        nomeModificador: arma.nome,
+                                      );
+                                      final critico = atq.d20 >= prev.margemAmeaca;
+                                      final dano = _roller.rolarDano(
+                                        expressaoDano: arma.danoEfetivo,
+                                        bonusExtra: bonusDanoTotal + hooks.dano,
+                                        dadoExtra: dadosExtrasPoderes.isEmpty
+                                            ? null
+                                            : dadosExtrasPoderes,
+                                        ehCritico: critico,
+                                        multiplicadorCritico:
+                                            prev.multiplicadorCritico,
+                                      );
+                                      await sessaoCubit.enviarAtaqueArmaLan(
                                         armaNome: arma.nome,
                                         d20: atq.d20,
                                         totalAtaque: atq.total,
                                         critico: critico,
-                                        expressaoDano: hooks.dano == 0
-                                            ? prev.formulaDanoCompleta
-                                            : '${prev.formulaDanoCompleta} ${hooks.dano >= 0 ? "+" : ""}${hooks.dano}',
+                                        expressaoDano:
+                                            '${arma.danoEfetivo}${(bonusDanoTotal + hooks.dano) != 0 ? ((bonusDanoTotal + hooks.dano) > 0 ? "+${bonusDanoTotal + hooks.dano}" : "${bonusDanoTotal + hooks.dano}") : ""}${dadosExtrasPoderes.isNotEmpty ? " + $dadosExtrasPoderes" : ""}',
                                         valorDano: dano.total,
                                         valorDanoNormal: dano.totalSemCritico,
                                         alvosIds: [alvoSelecionado.id],
@@ -1775,9 +2291,78 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                                         tipoDano: arma.tipoDano.name,
                                         alcanceArma: arma.alcance,
                                         alcanceMetros: arma.alcanceMetros,
+                                        ehAtaqueAdicional: ehAtaqueAdicional,
+                                        custoPm: custoPmAtaque,
                                       );
-                                },
+                                      if (custoPmAtaque > 0) {
+                                        await sessaoCubit.sincronizarPersonagemAtual(
+                                          fichaCubit.state,
+                                        );
+                                      }
+                                    },
+                            ),
+                          ],
                         ),
+                        if (opcoesPoderesArma.isNotEmpty || !podeAtacar) ...[
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              for (final op in opcoesPoderesArma)
+                                FilterChip(
+                                  key: Key('chip_lan_poder_${op.id}_$i'),
+                                  label: Text(
+                                    op.custoPm > 0
+                                        ? '${op.nome} (${op.custoPm} PM)'
+                                        : op.nome,
+                                    style: TextStyle(
+                                      color: _poderesAtaqueLanIds.contains(op.id)
+                                          ? Colors.white
+                                          : const Color(0xFFCBD5E1),
+                                      fontSize: 10.5,
+                                    ),
+                                  ),
+                                  selected: _poderesAtaqueLanIds.contains(op.id),
+                                  selectedColor: op.ataqueAdicional
+                                      ? const Color(0xFF0369A1)
+                                      : const Color(0xFF7E22CE),
+                                  backgroundColor: const Color(0xFF1E293B),
+                                  checkmarkColor: Colors.white,
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: (sel) {
+                                    setState(() {
+                                      if (sel) {
+                                        _poderesAtaqueLanIds.add(op.id);
+                                      } else {
+                                        _poderesAtaqueLanIds.remove(op.id);
+                                      }
+                                    });
+                                  },
+                                ),
+                              if (!podeAtacar)
+                                FilterChip(
+                                  key: Key('chip_lan_ataque_extra_$i'),
+                                  label: Text(
+                                    'Ataque Extra (sem Ação Padrão)',
+                                    style: TextStyle(
+                                      color: _ataqueAdicionalLan
+                                          ? Colors.white
+                                          : const Color(0xFFCBD5E1),
+                                      fontSize: 10.5,
+                                    ),
+                                  ),
+                                  selected: _ataqueAdicionalLan,
+                                  selectedColor: const Color(0xFF047857),
+                                  backgroundColor: const Color(0xFF1E293B),
+                                  checkmarkColor: Colors.white,
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: (sel) =>
+                                      setState(() => _ataqueAdicionalLan = sel),
+                                ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   );
@@ -2009,6 +2594,25 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const Key('btn_abrir_grimorio_completo_lan'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF4F46E5),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+                icon: const Icon(Icons.auto_awesome, size: 18),
+                label: const Text(
+                  'Abrir Grimório Completo (Buff, Dano, Cura, Invocar, Só PM)',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                ),
+                onPressed: () =>
+                    _abrirGrimorioCompletoLan(snap, meuCharId, alvosAfetados),
+              ),
+            ),
+            const SizedBox(height: 8),
             if (magiasConhecidas.isNotEmpty) ...[
               DropdownButton<Magia?>(
                 isExpanded: true,

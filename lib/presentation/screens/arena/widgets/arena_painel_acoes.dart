@@ -4,6 +4,7 @@ import '../../../../domain/entities/combate/combatente.dart';
 import '../../../../domain/entities/combate/monstro.dart';
 import '../../../../domain/services/combate_services/arena_stats_collector.dart';
 import '../../../../domain/services/combate_services/calculadora_tatica_t20.dart';
+import '../../../../domain/services/data_services/call_magias.dart';
 import '../../../../features/ia/application/cubits/agente_cubit.dart';
 import '../../../../features/ia/data/builders/contexto_tatico_builder.dart';
 import '../../../../features/ia/domain/entities/contexto_tatico.dart';
@@ -144,17 +145,19 @@ class ArenaPainelAcoes extends StatelessWidget {
             spacing: 8,
             runSpacing: 4,
             children: [
-              // Botão Atacar
+              // Botão Atacar (permanece acessível após a Ação Padrão para Ataque Extra / Duas Armas / Chifres / Golpe Relâmpago)
               ElevatedButton.icon(
                 icon: const Icon(Icons.sports_kabaddi, size: 16),
-                label: const Text('Atacar'),
+                label: Text(
+                  state.acoesPadraoRestantes > 0 ? 'Atacar' : 'Atacar (Extra)',
+                ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFC62828),
+                  backgroundColor: state.acoesPadraoRestantes > 0
+                      ? const Color(0xFFC62828)
+                      : const Color(0xFF991B1B),
                   foregroundColor: Colors.white,
                 ),
-                onPressed: state.acoesPadraoRestantes > 0
-                    ? () => _iniciarFluxoAtaque(context, atual, inimigos)
-                    : null,
+                onPressed: () => _iniciarFluxoAtaque(context, atual, inimigos),
               ),
 
               // Botão Manobras de Batalha (Fintar, Atropelar, Investida, Quebrar)
@@ -176,7 +179,7 @@ class ArenaPainelAcoes extends StatelessWidget {
                     : null,
               ),
 
-              // Botão Lançar Magia
+              // Botão Lançar Magia (disponível sempre que houver PM, suportando Ação Livre / Reação / Movimento)
               ElevatedButton.icon(
                 icon: const Icon(Icons.auto_awesome, size: 16),
                 label: const Text('Lançar Magia'),
@@ -184,7 +187,7 @@ class ArenaPainelAcoes extends StatelessWidget {
                   backgroundColor: Colors.indigo,
                   foregroundColor: Colors.white,
                 ),
-                onPressed: state.acoesPadraoRestantes > 0 && atual.pmAtual > 0
+                onPressed: atual.pmAtual > 0
                     ? () => ArenaMagiaSheet.exibir(
                         context,
                         heroi: atual,
@@ -270,13 +273,15 @@ class ArenaPainelAcoes extends StatelessWidget {
       context,
       agenteCubit: agenteCubit,
       onRegenerar: gerar,
-      onAplicarOpcao: (opcao) => _aplicarOpcaoTatica(agenteCubit, opcao),
+      onAplicarOpcao: (opcao) =>
+          _aplicarOpcaoTatica(context, agenteCubit, opcao),
     );
   }
 
   /// Aplica a opção escolhida pelo jogador usando EXCLUSIVAMENTE os métodos manuais
   /// existentes de [CombateCubit], validando `baseStateHash` antes.
   void _aplicarOpcaoTatica(
+    BuildContext context,
     AgenteCubit<PlanoTaticoTurno> agenteCubit,
     AcaoTaticaSugerida opcao,
   ) {
@@ -304,12 +309,45 @@ class ArenaPainelAcoes extends StatelessWidget {
           final alvo = estadoAgora.filaIniciativa
               .where((c) => c.id == passo.alvoId)
               .firstOrNull;
+          final keyBusca = passo.armaKeyBase ?? passo.ataqueId;
           final arma = ator.armas
-              .where((a) => a.key == passo.ataqueId)
+              .where((a) => a.key == keyBusca)
               .firstOrNull ??
               (ator.armas.isNotEmpty ? ator.armas.first : null);
           if (alvo != null && arma != null) {
-            cubit.executarAtaque(defensor: alvo, arma: arma);
+            cubit.executarAtaque(
+              defensor: alvo,
+              arma: arma,
+              bonusAtaqueExtra: passo.bonusAtaqueExtra,
+              bonusDanoExtra: passo.bonusDanoExtra,
+              ehAtaqueAdicional: passo.ehAtaqueAdicional,
+              custoPm: passo.custoPm,
+            );
+          }
+          break;
+        case TipoPassoTatico.manobra:
+          final tipoManobra = passo.manobraTipo;
+          if (tipoManobra == 'levantar' || tipoManobra == 'soltar') {
+            cubit.executarLevantarOuSoltar();
+          } else if (tipoManobra == 'fintar') {
+            final alvo = estadoAgora.filaIniciativa
+                .where((c) => c.id == passo.alvoId)
+                .firstOrNull;
+            if (alvo != null) {
+              cubit.executarFintar(defensor: alvo);
+            }
+          } else if (tipoManobra == 'investida') {
+            final alvo = estadoAgora.filaIniciativa
+                .where((c) => c.id == passo.alvoId)
+                .firstOrNull;
+            final keyBusca = passo.armaKeyBase ?? passo.ataqueId;
+            final arma = ator.armas
+                .where((a) => a.key == keyBusca)
+                .firstOrNull ??
+                (ator.armas.isNotEmpty ? ator.armas.first : null);
+            if (alvo != null && arma != null) {
+              cubit.executarInvestida(defensor: alvo, arma: arma);
+            }
           }
           break;
         case TipoPassoTatico.mirar:
@@ -319,8 +357,23 @@ class ArenaPainelAcoes extends StatelessWidget {
           cubit.proximoTurno();
           break;
         case TipoPassoTatico.usarHabilidade:
+          if (passo.magiaId != null) {
+            final magia = BancoDeMagias.todas
+                .where((m) => m.id == passo.magiaId)
+                .firstOrNull;
+            if (magia != null) {
+              ArenaMagiaSheet.exibir(
+                context,
+                heroi: ator,
+                todos: estadoAgora.filaIniciativa,
+                cubit: cubit,
+                magiaInicial: magia,
+                alvosIniciaisIds: passo.alvosAfetadosIds,
+              );
+            }
+          }
+          break;
         case TipoPassoTatico.recarregarHabilidade:
-          // Habilidades de monstro só aparecem em turno de ameaça (Mesa do Mestre).
           break;
       }
     }

@@ -6,6 +6,51 @@ import '../../../domain/entities/combate/grid_tatico.dart';
 import '../../../domain/entities/combate/resultado_ataque.dart';
 import '../../../domain/entities/habilidades/modelos_habilidade_duracao.dart';
 import '../../../domain/services/combate_services/combate_engine.dart';
+import '../../../domain/services/combate_services/motor_reacao_service.dart';
+
+/// Janela de reação defensiva pausada aguardando escolha de 1 toque do jogador na Arena.
+class ReacaoPendenteCombate extends Equatable {
+  final String atacanteId;
+  final String atacanteNome;
+  final String defensorId;
+  final String defensorNome;
+  final String armaNome;
+  final int totalAtaque;
+  final int defesaAlvo;
+  final int danoBruto;
+  final int rdExtraDefensor;
+  final bool ehCorpoACorpo;
+  final ResultadoAtaque resultadoAtaque;
+  final List<OpcaoReacaoDefensiva> opcoes;
+  final bool avancarTurnoAposResolver;
+
+  const ReacaoPendenteCombate({
+    required this.atacanteId,
+    required this.atacanteNome,
+    required this.defensorId,
+    required this.defensorNome,
+    required this.armaNome,
+    required this.totalAtaque,
+    required this.defesaAlvo,
+    required this.danoBruto,
+    required this.rdExtraDefensor,
+    required this.ehCorpoACorpo,
+    required this.resultadoAtaque,
+    required this.opcoes,
+    this.avancarTurnoAposResolver = false,
+  });
+
+  @override
+  List<Object?> get props => [
+        atacanteId,
+        defensorId,
+        armaNome,
+        totalAtaque,
+        defesaAlvo,
+        danoBruto,
+        opcoes,
+      ];
+}
 
 class CombateState extends Equatable {
   final List<Combatente> filaIniciativa;
@@ -29,6 +74,7 @@ class CombateState extends Equatable {
   final Set<Posicao2D> celulasAreaMagia;
   final VerticeGrid? centroAreaMagia;
   final List<AreaPersistenteCombate> areasPersistentes;
+  final ReacaoPendenteCombate? reacaoPendente;
 
   const CombateState({
     this.filaIniciativa = const [],
@@ -52,6 +98,7 @@ class CombateState extends Equatable {
     this.celulasAreaMagia = const {},
     this.centroAreaMagia,
     this.areasPersistentes = const [],
+    this.reacaoPendente,
   });
 
   Combatente? get combatenteAtual =>
@@ -92,6 +139,8 @@ class CombateState extends Equatable {
     VerticeGrid? centroAreaMagia,
     bool limparCentroAreaMagia = false,
     List<AreaPersistenteCombate>? areasPersistentes,
+    ReacaoPendenteCombate? reacaoPendente,
+    bool limparReacaoPendente = false,
   }) {
     return CombateState(
       filaIniciativa: filaIniciativa ?? this.filaIniciativa,
@@ -121,6 +170,9 @@ class CombateState extends Equatable {
           ? null
           : (centroAreaMagia ?? this.centroAreaMagia),
       areasPersistentes: areasPersistentes ?? this.areasPersistentes,
+      reacaoPendente: limparReacaoPendente
+          ? null
+          : (reacaoPendente ?? this.reacaoPendente),
     );
   }
 
@@ -147,5 +199,6 @@ class CombateState extends Equatable {
     celulasAreaMagia,
     centroAreaMagia,
     areasPersistentes,
+    reacaoPendente,
   ];
 }

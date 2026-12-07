@@ -154,8 +154,10 @@ class PersonagemState extends Equatable {
   bool periciaJaTreinada(String sigla) =>
       todasPericiasTreinadasAteOrigem.contains(sigla);
 
-  int get cotaPoderesConcedidos =>
-      ValidadorDivindade.ehDevotoFiel(personagem) ? 2 : 1;
+  int get cotaPoderesConcedidos {
+    if (divindadeSelecionada?.ehDevocaoSemPoderConcedido ?? false) return 0;
+    return ValidadorDivindade.ehDevotoFiel(personagem) ? 2 : 1;
+  }
 
   bool get etapaDivindadeConcluida {
     final precisaDevocao = ValidadorDivindade.exigeDevocao(

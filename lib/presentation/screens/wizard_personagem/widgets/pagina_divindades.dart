@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import '../../../../domain/entities/personagem/divindade.dart';
 import '../../../../domain/services/data_services/call_divindades.dart';
 import '../../../../domain/services/data_services/call_magias.dart';
@@ -33,107 +34,90 @@ class _PaginaSelecaoDivindadeState extends State<PaginaSelecaoDivindade> {
 
     return Column(
       children: [
-        // HUD Superior Informativo
+        // HUD Superior Compacto (reduz overhead vertical na criação)
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           color: Colors.grey[200],
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
             children: [
               Text(
                 divindadeSelecionada != null
-                    ? "Devoto de ${divindadeSelecionada.nome}"
+                    ? (divindadeSelecionada.id == 'o_bem'
+                          ? "Paladino • Segue o Bem"
+                          : (divindadeSelecionada.id == 'panteao'
+                                ? "Clérigo • Cultua o Panteão"
+                                : "Devoto de ${divindadeSelecionada.nome}"))
                     : (exigeDevocao
-                          ? "Devoção Obrigatória (Escolha um Deus)"
-                          : "Sem Divindade (Não Devoto)"),
+                          ? "Devoção Obrigatória"
+                          : "Não Devoto"),
                 style: const TextStyle(
                   fontWeight: FontWeight.bold,
-                  fontSize: 14,
+                  fontSize: 13,
                   color: Colors.black87,
                 ),
-                maxLines: 2,
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(height: 6),
-              SizedBox(
-                width: double.infinity,
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      modoEstrito
-                          ? "Modo Estrito (Regras Oficiais T20)"
-                          : "Modo Livre (Homebrew Habilitado)",
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: modoEstrito
-                            ? Colors.grey[700]
-                            : Colors.deepPurple[700],
-                        fontWeight: FontWeight.w500,
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  InkWell(
+                    onTap: () {
+                      cubit.alternarModoEstritoDevocao(!modoEstrito);
+                    },
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
                       ),
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        InkWell(
-                          onTap: () {
-                            cubit.alternarModoEstritoDevocao(!modoEstrito);
-                          },
-                          borderRadius: BorderRadius.circular(14),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
+                      decoration: BoxDecoration(
+                        color: modoEstrito
+                            ? Colors.white
+                            : Colors.deepPurple[50],
+                        border: Border.all(
+                          color: modoEstrito
+                              ? Colors.grey[400]!
+                              : Colors.deepPurple[400]!,
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            modoEstrito
+                                ? Icons.gavel
+                                : Icons.lock_open_rounded,
+                            size: 13,
+                            color: modoEstrito
+                                ? Colors.grey[800]
+                                : Colors.deepPurple[800],
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            modoEstrito ? "Estrito" : "Livre",
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.bold,
                               color: modoEstrito
-                                  ? Colors.white
-                                  : Colors.deepPurple[50],
-                              border: Border.all(
-                                color: modoEstrito
-                                    ? Colors.grey[400]!
-                                    : Colors.deepPurple[400]!,
-                              ),
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  modoEstrito
-                                      ? Icons.gavel
-                                      : Icons.lock_open_rounded,
-                                  size: 14,
-                                  color: modoEstrito
-                                      ? Colors.grey[800]
-                                      : Colors.deepPurple[800],
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  modoEstrito ? "Estrito" : "Livre",
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: modoEstrito
-                                        ? Colors.grey[800]
-                                        : Colors.deepPurple[800],
-                                  ),
-                                ),
-                              ],
+                                  ? Colors.grey[800]
+                                  : Colors.deepPurple[800],
                             ),
                           ),
-                        ),
-                        _buildBadgeStatus(),
-                      ],
+                        ],
+                      ),
                     ),
-                  ],
-                ),
+                  ),
+                  _buildBadgeStatus(),
+                ],
               ),
             ],
           ),
@@ -266,6 +250,14 @@ class _PaginaSelecaoDivindadeState extends State<PaginaSelecaoDivindade> {
                         ),
                       ),
                       const Divider(color: Colors.white54, height: 1),
+
+                      // Opções oficiais alternativas: Paladino ("Seguir o Bem") e Clérigo ("Cultuar o Panteão")
+                      ..._buildOpcoesAlternativasClasse(
+                        cubit: cubit,
+                        divindadeSelecionada: divindadeSelecionada,
+                        modoCompacto: modoCompacto,
+                        onItemSelecionado: onItemSelecionado,
+                      ),
 
                       // Lista das Divindades
                       Expanded(
@@ -560,11 +552,30 @@ class _PaginaSelecaoDivindadeState extends State<PaginaSelecaoDivindade> {
       );
     }
 
+    // Opções oficiais alternativas sem Poder Concedido (O Bem / O Panteão)
+    if (divindade.ehDevocaoSemPoderConcedido) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: Colors.green[700],
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: const Text(
+          "Pronto",
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.bold,
+            fontSize: 11.5,
+          ),
+        ),
+      );
+    }
+
     // Validação da cota de poderes concedidos
     final ehDevotoFiel = ValidadorDivindade.ehDevotoFiel(
       widget.state.personagem,
     );
-    final cota = ehDevotoFiel ? 2 : 1;
+    final cota = widget.state.cotaPoderesConcedidos;
     final selecionados = widget.state.poderesConcedidosSelecionados.length;
     final completo = selecionados == cota;
 
@@ -690,12 +701,14 @@ class _PaginaSelecaoDivindadeState extends State<PaginaSelecaoDivindade> {
         const EdgeInsets.all(16),
       ),
       children: [
-        // Símbolo Sagrado, Nome e Título da Divindade
+        // Símbolo Sagrado (omitido para "O Bem"), Nome e Título da Divindade
         Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            SimboloDivindade(idDivindade: divindade.id, tamanho: 64),
-            const SizedBox(width: 14),
+            if (divindade.id != 'o_bem') ...[
+              SimboloDivindade(idDivindade: divindade.id, tamanho: 64),
+              const SizedBox(width: 14),
+            ],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -770,7 +783,7 @@ class _PaginaSelecaoDivindadeState extends State<PaginaSelecaoDivindade> {
               ],
             ),
           )
-        else if (ehDevotoFiel)
+        else if (ehDevotoFiel && !divindade.ehDevocaoSemPoderConcedido)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(12),
@@ -815,16 +828,18 @@ class _PaginaSelecaoDivindadeState extends State<PaginaSelecaoDivindade> {
           spacing: 8,
           runSpacing: 6,
           children: [
-            _buildSpecBadge(
-              icone: Icons.wb_sunny_outlined,
-              corIcone: Colors.indigo,
-              texto: "Símbolo: ${divindade.simboloSagrado}",
-            ),
-            _buildSpecBadge(
-              icone: Icons.colorize,
-              corIcone: Colors.brown,
-              texto: "Arma: ${divindade.armaPreferida}",
-            ),
+            if (divindade.simboloSagrado.trim().isNotEmpty)
+              _buildSpecBadge(
+                icone: Icons.auto_stories_outlined,
+                corIcone: Colors.indigo,
+                texto: "Símbolo: ${divindade.simboloSagrado}",
+              ),
+            if (divindade.armaPreferida.trim().isNotEmpty)
+              _buildSpecBadge(
+                icone: Icons.colorize,
+                corIcone: Colors.brown,
+                texto: "Arma: ${divindade.armaPreferida}",
+              ),
             _buildSpecBadge(
               icone: Icons.bolt,
               corIcone: Colors.amber.shade800,
@@ -1057,34 +1072,37 @@ class _PaginaSelecaoDivindadeState extends State<PaginaSelecaoDivindade> {
 
         const Divider(),
 
-        // Seletor de Poder Concedido
-        SizedBox(
-          width: double.infinity,
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              const Text(
-                "Poderes Concedidos",
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
-              Text(
-                ehDevotoFiel
-                    ? "Escolha 2 poderes (${widget.state.poderesConcedidosSelecionados.length}/2)"
-                    : "Escolha 1 poder (${widget.state.poderesConcedidosSelecionados.length}/1)",
-                style: TextStyle(
-                  fontSize: 12,
-                  color: ehDevotoFiel ? Colors.green[800] : Colors.grey[700],
-                  fontWeight: ehDevotoFiel ? FontWeight.bold : FontWeight.normal,
-                  fontStyle: FontStyle.italic,
+        // Seletor de Poder Concedido (omitido nas opções alternativas sem poder concedido)
+        if (!divindade.ehDevocaoSemPoderConcedido) ...[
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                const Text(
+                  "Poderes Concedidos",
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                 ),
-              ),
-            ],
+                Text(
+                  ehDevotoFiel
+                      ? "Escolha 2 poderes (${widget.state.poderesConcedidosSelecionados.length}/2)"
+                      : "Escolha 1 poder (${widget.state.poderesConcedidosSelecionados.length}/1)",
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: ehDevotoFiel ? Colors.green[800] : Colors.grey[700],
+                    fontWeight:
+                        ehDevotoFiel ? FontWeight.bold : FontWeight.normal,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
+          const SizedBox(height: 8),
+        ],
 
         ...divindade.poderesConcedidos.map((poder) {
           final isSelected = widget.state.poderesConcedidosSelecionados.any(
@@ -1421,6 +1439,129 @@ class _PaginaSelecaoDivindadeState extends State<PaginaSelecaoDivindade> {
         ],
       ),
     );
+  }
+
+  List<Widget> _buildOpcoesAlternativasClasse({
+    required PersonagemCubit cubit,
+    required Divindade? divindadeSelecionada,
+    required bool modoCompacto,
+    required VoidCallback onItemSelecionado,
+  }) {
+    final classes = widget.state.personagem.classes;
+    if (classes.isEmpty) return const [];
+    final idClasse = classes.first.classeDefinicao.idClasse
+        .trim()
+        .toLowerCase();
+
+    Divindade? opcao;
+    Key? chave;
+    String titulo = '';
+    String subtitulo = '';
+    Color corDestaque = const Color(0xFFB45309);
+
+    if (idClasse == 'paladino') {
+      opcao = Divindade.seguirOBem;
+      chave = const Key('opcao_divindade_seguir_o_bem');
+      titulo = 'Seguir o Bem';
+      subtitulo = 'Sem deus específico • Código do Herói';
+      corDestaque = const Color(0xFFB45309);
+    } else if (idClasse == 'clerigo' || idClasse == 'clérigo') {
+      opcao = Divindade.panteao;
+      chave = const Key('opcao_divindade_panteao');
+      titulo = 'Cultuar o Panteão';
+      subtitulo = 'Sem Poder Concedido • Maça • Sem corte/perfuração';
+      corDestaque = const Color(0xFF1D4ED8);
+    } else {
+      return const [];
+    }
+
+    final selecionada = divindadeSelecionada?.id == opcao.id;
+
+    return [
+      Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: modoCompacto ? 12 : 8,
+          vertical: 6,
+        ),
+        child: InkWell(
+          key: chave,
+          onTap: () {
+            cubit.selecionarDivindade(opcao);
+            onItemSelecionado();
+          },
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+            decoration: BoxDecoration(
+              color: modoCompacto
+                  ? (selecionada
+                        ? corDestaque.withValues(alpha: 0.12)
+                        : Colors.amber[50])
+                  : (selecionada
+                        ? Colors.white
+                        : Colors.white.withValues(alpha: 0.15)),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: modoCompacto
+                    ? (selecionada ? corDestaque : corDestaque.withValues(alpha: 0.45))
+                    : (selecionada ? Colors.amber : Colors.white54),
+                width: selecionada ? 1.8 : 1.1,
+              ),
+            ),
+            child: Row(
+              children: [
+                if (opcao.id == 'panteao') ...[
+                  SvgPicture.asset(
+                    'assets/icons/deuses/panteao.svg',
+                    width: modoCompacto ? 22 : 18,
+                    height: modoCompacto ? 22 : 18,
+                    colorFilter: ColorFilter.mode(
+                      modoCompacto
+                          ? corDestaque
+                          : (selecionada ? corDestaque : Colors.amber[200]!),
+                      BlendMode.srcIn,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        titulo,
+                        style: TextStyle(
+                          color: modoCompacto
+                              ? corDestaque
+                              : (selecionada ? Colors.black : Colors.white),
+                          fontWeight: FontWeight.w800,
+                          fontSize: modoCompacto ? 14.5 : 12.5,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (modoCompacto)
+                        Text(
+                          subtitulo,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey[700],
+                            fontWeight: FontWeight.w500,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
+                  ),
+                ),
+                if (modoCompacto)
+                  Icon(Icons.chevron_right, color: corDestaque),
+              ],
+            ),
+          ),
+        ),
+      ),
+      const Divider(color: Colors.white54, height: 1),
+    ];
   }
 
   String _nomeCanalizacaoOpcao(CanalizacaoOpcao opcao) {

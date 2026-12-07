@@ -136,11 +136,14 @@ class DiceRollService {
       dadosRolados.add(1 + _random.nextInt(faces));
     }
 
-    // Processa dado extra opcional (ex: "+1d6")
+    // Processa um ou mais dados extras opcionais (ex: "1d6" ou "3d6 + 2d8")
     final dadosExtrasRolados = <int>[];
     if (dadoExtra != null && dadoExtra.trim().isNotEmpty) {
-      final extraMatch = RegExp(r'(\d+)\s*d\s*(\d+)', caseSensitive: false).firstMatch(dadoExtra.trim());
-      if (extraMatch != null) {
+      final matches = RegExp(
+        r'(\d+)\s*d\s*(\d+)',
+        caseSensitive: false,
+      ).allMatches(dadoExtra);
+      for (final extraMatch in matches) {
         final extraQtd = int.tryParse(extraMatch.group(1) ?? '1') ?? 1;
         final extraFaces = int.tryParse(extraMatch.group(2) ?? '6') ?? 6;
         for (int i = 0; i < extraQtd; i++) {

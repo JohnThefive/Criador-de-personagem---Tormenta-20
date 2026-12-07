@@ -7,29 +7,35 @@ import 'package:t20_creator/domain/entities/personagem/personagem.dart';
 
 void main() {
   group('Modelagem Polimórfica de Combatentes (T20)', () {
-    test('CombatenteJogador delega corretamente para a ficha do Personagem', () {
-      final p = Personagem.inicial().copyWith(
-        nome: 'Sir Loras',
-        pvAtual: 25,
-        pmAtual: 10,
-      );
+    test(
+      'CombatenteJogador delega corretamente para a ficha do Personagem',
+      () {
+        final p = Personagem.inicial().copyWith(
+          nome: 'Sir Loras',
+          pvAtual: 25,
+          pmAtual: 10,
+        );
 
-      final combatente = Combatente.doPersonagem(p);
+        final combatente = Combatente.doPersonagem(p);
 
-      expect(combatente, isA<CombatenteJogador>());
-      expect(combatente.nome, equals('Sir Loras'));
-      expect(combatente.time, equals(TimeCombatente.heroi));
-      expect(combatente.pvAtual, equals(25));
-      expect(combatente.pmAtual, equals(10));
-      expect(combatente.defesa, equals(p.defesaFinal));
-      expect(combatente.modIniciativa, equals(p.getValorPericia('INICIATIVA')));
+        expect(combatente, isA<CombatenteJogador>());
+        expect(combatente.nome, equals('Sir Loras'));
+        expect(combatente.time, equals(TimeCombatente.heroi));
+        expect(combatente.pvAtual, equals(25));
+        expect(combatente.pmAtual, equals(10));
+        expect(combatente.defesa, equals(p.defesaFinal));
+        expect(
+          combatente.modIniciativa,
+          equals(p.getValorPericia('INICIATIVA')),
+        );
 
-      // Testando aplicação de dano
-      final ferido = combatente.aplicarDano(10);
-      expect(ferido.pvAtual, equals(15));
-      expect(ferido, isA<CombatenteJogador>());
-      expect((ferido as CombatenteJogador).ficha.nome, equals('Sir Loras'));
-    });
+        // Testando aplicação de dano
+        final ferido = combatente.aplicarDano(10);
+        expect(ferido.pvAtual, equals(15));
+        expect(ferido, isA<CombatenteJogador>());
+        expect((ferido as CombatenteJogador).ficha.nome, equals('Sir Loras'));
+      },
+    );
 
     test('CombatenteMonstro adapta ameaça de T20 (Livro das Ameaças)', () {
       const lobisomem = Monstro(
@@ -100,46 +106,50 @@ void main() {
       expect(morto.estaMorto, isTrue);
     });
 
-    test('Pattern matching exaustivo no Dart 3 com sealed class Combatente', () {
-      final p = Personagem.inicial();
-      final jogador = Combatente.doPersonagem(p);
-      const monstro = Monstro(
-        id: 'goblin',
-        nome: 'Goblin',
-        nd: '1/4',
-        pvMax: 10,
-        defesa: 13,
-        iniciativa: 4,
-      );
-      final ameaca = Combatente.doMonstro(monstro);
-      const generico = Combatente(
-        id: 'npc',
-        nome: 'Camponês',
-        pvMax: 8,
-        pvAtual: 8,
-        pmMax: 0,
-        pmAtual: 0,
-        defesa: 10,
-        modIniciativa: 0,
-        modLuta: 0,
-        modPontaria: 0,
-        modPercepcao: 0,
-        modForca: 0,
-        modDestreza: 0,
-        modConstituicao: 0,
-      );
+    test(
+      'Pattern matching exaustivo no Dart 3 com sealed class Combatente',
+      () {
+        final p = Personagem.inicial();
+        final jogador = Combatente.doPersonagem(p);
+        const monstro = Monstro(
+          id: 'goblin',
+          nome: 'Goblin',
+          nd: '1/4',
+          pvMax: 10,
+          defesa: 13,
+          iniciativa: 4,
+        );
+        final ameaca = Combatente.doMonstro(monstro);
+        const generico = Combatente(
+          id: 'npc',
+          nome: 'Camponês',
+          pvMax: 8,
+          pvAtual: 8,
+          pmMax: 0,
+          pmAtual: 0,
+          defesa: 10,
+          modIniciativa: 0,
+          modLuta: 0,
+          modPontaria: 0,
+          modPercepcao: 0,
+          modForca: 0,
+          modDestreza: 0,
+          modConstituicao: 0,
+        );
 
-      String identificarTipo(Combatente c) {
-        return switch (c) {
-          CombatenteJogador() => 'jogador',
-          CombatenteMonstro() => 'monstro',
-          CombatenteGenerico() => 'generico',
-        };
-      }
+        String identificarTipo(Combatente c) {
+          return switch (c) {
+            CombatenteJogador() => 'jogador',
+            CombatenteMonstro() => 'monstro',
+            CombatenteGenerico() => 'generico',
+            CombatenteInvocacao() => throw UnimplementedError(),
+          };
+        }
 
-      expect(identificarTipo(jogador), equals('jogador'));
-      expect(identificarTipo(ameaca), equals('monstro'));
-      expect(identificarTipo(generico), equals('generico'));
-    });
+        expect(identificarTipo(jogador), equals('jogador'));
+        expect(identificarTipo(ameaca), equals('monstro'));
+        expect(identificarTipo(generico), equals('generico'));
+      },
+    );
   });
 }

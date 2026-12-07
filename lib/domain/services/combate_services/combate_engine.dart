@@ -591,8 +591,22 @@ class CombateEngine {
     }
 
     final bool ehCorpoACorpo = arma.ehCorpoACorpo;
-    final int bonusPericia =
-        ehCorpoACorpo ? atacante.modLuta : atacante.modPontaria;
+    final bool usaAcuidade =
+        atacante is CombatenteJogador &&
+        atacante.ficha.chavesPoderesAtivos.contains('acuidade_com_arma') &&
+        (arma.empunhadura == EmpunhaduraArma.leve ||
+            arma.ehAgil ||
+            arma.proposito == PropositoArma.arremesso);
+    final int diffAcuidadeAtaque =
+        (usaAcuidade &&
+                ehCorpoACorpo &&
+                atacante.modDestreza > atacante.modForca)
+            ? (atacante.modDestreza - atacante.modForca)
+            : 0;
+    final int bonusPericia = ataqueMonstro != null
+        ? ataqueMonstro.bonusAtaque
+        : (ehCorpoACorpo ? atacante.modLuta : atacante.modPontaria) +
+            diffAcuidadeAtaque;
 
     // Modificadores no Teste de Ataque (R61, R72, R74)
     int modAtaque =
@@ -691,10 +705,15 @@ class CombateEngine {
     }
     final int somaDadosDano = rolagensDano.fold(0, (a, b) => a + b);
 
-    // Bônus de Força em corpo a corpo e arremesso (R65)
+    // Bônus de Força (ou Destreza com Acuidade com Arma) em corpo a corpo e arremesso (R65)
     int bonusAtributo = 0;
-    if (ataqueMonstro == null && arma.somaForcaAoDano && !atacante.temForcaNula) {
-      bonusAtributo = atacante.modForca;
+    if (ataqueMonstro == null && arma.somaForcaAoDano) {
+      if (usaAcuidade) {
+        final baseFor = atacante.temForcaNula ? 0 : atacante.modForca;
+        bonusAtributo = max(baseFor, atacante.modDestreza);
+      } else if (!atacante.temForcaNula) {
+        bonusAtributo = atacante.modForca;
+      }
     }
 
     // Crítico não multiplica bônus numéricos nem dados extras (R67)

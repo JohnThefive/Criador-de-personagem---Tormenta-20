@@ -193,13 +193,17 @@ void exibirRelatorioFinal(
                     children: [
                       Icon(Icons.shield_outlined, size: 16, color: Colors.lightBlueAccent),
                       SizedBox(width: 6),
-                      Text(
-                        'DEFESA & RECURSOS GASTOS',
-                        style: TextStyle(
-                          color: Colors.lightBlueAccent,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.8,
+                      Expanded(
+                        child: Text(
+                          'DEFESA & RECURSOS GASTOS',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.lightBlueAccent,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.8,
+                          ),
                         ),
                       ),
                     ],

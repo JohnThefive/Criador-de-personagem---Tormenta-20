@@ -31,6 +31,50 @@ class MesaSessaoScreen extends StatefulWidget {
 
 class _MesaSessaoScreenState extends State<MesaSessaoScreen> {
   late int _abaAtiva;
+  bool _confirmandoSaida = false;
+
+  Future<void> _confirmarSaidaMesa(BuildContext context) async {
+    if (_confirmandoSaida) return;
+    _confirmandoSaida = true;
+    try {
+      final lanAtiva =
+          widget.cubit.state.statusLan != StatusConexaoLan.desligado;
+      final emCombate = widget.cubit.state.mapaAtual?.tokenTurnoAtualId != null;
+      final sair = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Sair da Mesa de Jogo?'),
+          content: Text(
+            lanAtiva || emCombate
+                ? 'Há uma sessão ativa (${emCombate ? "combate em andamento" : "sala LAN aberta"}). O estado da mesa será salvo antes de sair.'
+                : 'Deseja sair da Mesa de Jogo e voltar para o painel do Mestre?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Continuar na Mesa'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFC62828),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Sair da Mesa'),
+            ),
+          ],
+        ),
+      );
+      if (sair == true && context.mounted) {
+        await widget.cubit.salvarAgora();
+        if (context.mounted) {
+          Navigator.of(context).pop();
+        }
+      }
+    } finally {
+      _confirmandoSaida = false;
+    }
+  }
 
   @override
   void initState() {
@@ -46,13 +90,20 @@ class _MesaSessaoScreenState extends State<MesaSessaoScreen> {
         data: MestreCores.homeStyleTheme,
         child: BlocProvider.value(
           value: widget.cubit,
-          child: Scaffold(
+          child: PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) {
+                _confirmarSaidaMesa(context);
+              }
+            },
+            child: Scaffold(
             body: IndexedStack(
               index: _abaAtiva,
               children: [
                 TelaMesaJogo(
                   cubit: widget.cubit,
-                  onVoltarBiblioteca: () => Navigator.of(context).pop(),
+                  onVoltarBiblioteca: () => _confirmarSaidaMesa(context),
                 ),
                 TelaEscudoNotas(
                   cubit: widget.cubit,
@@ -85,6 +136,7 @@ class _MesaSessaoScreenState extends State<MesaSessaoScreen> {
                   label: 'Jogadores',
                 ),
               ],
+            ),
             ),
           ),
         ),
@@ -547,10 +599,22 @@ class _SheetFichaJogadorLanState extends State<_SheetFichaJogadorLan> {
     final snap = widget.cubit.obterSnapshotFichaJogador(
       widget.entry.characterId,
     );
-    final attrs = snap?['atributos'] is Map
-        ? Map<String, dynamic>.from(snap!['atributos'] as Map)
+    final rawAttrs = snap?['atributosFinais'] ?? snap?['atributos'];
+    final attrs = rawAttrs is Map
+        ? Map<String, dynamic>.from(rawAttrs)
         : const <String, dynamic>{};
-    final pericias = _lerListaNomes(snap?['periciasTreinadas']);
+    final pericias = <String>[..._lerListaNomes(snap?['periciasTreinadas'])];
+    if (snap?['classes'] is List) {
+      for (final c in (snap!['classes'] as List).whereType<Map>()) {
+        final excl = c['periciasExclusivasEscolhidas'];
+        if (excl is Map) {
+          for (final v in excl.values) {
+            final s = v.toString().trim();
+            if (s.isNotEmpty && !pericias.contains(s)) pericias.add(s);
+          }
+        }
+      }
+    }
     final magias = _lerListaNomes(snap?['magiasConhecidas']);
     final armas = _lerListaNomes(snap?['armasJson']);
     final armadura = snap?['armaduraJson'] is Map

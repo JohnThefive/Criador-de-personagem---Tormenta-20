@@ -268,6 +268,7 @@ class PersonagemStorageService implements IPersonagemRepository {
       'outrosBonusPM': p.outrosBonusPM,
       'deslocamentoCustomMetros': p.deslocamentoCustomMetros,
       'rdPadrao': p.rdPadrao,
+      'rdTotal': p.rdTotal,
       'rdsDiversas': p.rdsDiversas,
       'proficienciasExtras': p.proficienciasExtras,
       'efeitosTemporarios': p.efeitosTemporarios
@@ -281,6 +282,9 @@ class PersonagemStorageService implements IPersonagemRepository {
       'periciasTreinadas': p.periciasTreinadas,
       'outrosBonusPericias': p.outrosBonusPericias,
       'atributos': p.atributos.map((k, v) => MapEntry(k, v.valor)),
+      'atributosFinais': {
+        for (final k in p.atributos.keys) k: p.getValorFinal(k),
+      },
       'classes': p.classes
           .map(
             (c) => {

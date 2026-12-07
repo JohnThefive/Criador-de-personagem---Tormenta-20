@@ -803,14 +803,19 @@ class EffectEngine {
         }
       }
 
-      // Nobre — Autoconfiança: pode somar CAR em vez de DES na Defesa sem armadura pesada
-      if (id == 'nobre' && !p.usaArmaduraPesada) {
+      // Nobre — Autoconfiança: usa CAR em vez de DES na Defesa (mesmo com armadura pesada)
+      if (id == 'nobre') {
         final modCar = p.getValorFinal('CAR');
-        final modDes = p.getValorFinal('DES');
-        if (modCar > modDes) {
+        final modDesAplicado = p.usaArmaduraPesada
+            ? 0
+            : p.getValorFinal('DES');
+        if (modCar > modDesAplicado) {
           acc.addStat(
             'defesa',
-            ParcelaCalculo(rotulo: 'Autoconfiança', valor: modCar - modDes),
+            ParcelaCalculo(
+              rotulo: 'Autoconfiança',
+              valor: modCar - modDesAplicado,
+            ),
           );
         }
       }
@@ -822,6 +827,138 @@ class EffectEngine {
           lin.tipoDanoEscolhido.name,
           const ParcelaCalculo(rotulo: 'Herança Dracônica', valor: 5),
         );
+      }
+
+      // Lutador — Casca Grossa (Nv. 3+): soma CON (limitado pelo nível) na Defesa sem armadura pesada +1 a cada 4 níveis a partir do 7º
+      if (id == 'lutador' && c.nivel >= 3 && !p.usaArmaduraPesada) {
+        final modCon = p.getValorFinal('CON');
+        final bonusCon = min(c.nivel, max(0, modCon));
+        final bonusNivel = c.nivel >= 7 ? ((c.nivel - 3) ~/ 4) : 0;
+        final totalCasca = bonusCon + bonusNivel;
+        if (totalCasca > 0) {
+          acc.addStat(
+            'defesa',
+            ParcelaCalculo(rotulo: 'Casca Grossa', valor: totalCasca),
+          );
+        }
+      }
+
+      // Bárbaro — Fúria (habilidade fixa de 1º nível): garante toggle de combate mesmo sem poder duplicado
+      if (id == 'barbaro' && !acc.togglesCombate.any((t) => t.id == 'furia')) {
+        final bonus = c.nivel >= 16
+            ? 5
+            : c.nivel >= 11
+                ? 4
+                : c.nivel >= 6
+                    ? 3
+                    : 2;
+        acc.togglesCombate.add(
+          CombatToggleAction(
+            id: 'furia',
+            nome: 'Fúria',
+            descricaoCurta: '+$bonus Ataque e Dano corpo a corpo (2 PM)',
+            pmCost: 2,
+            action: 'livre',
+            apenasCorpoACorpo: true,
+            attackBonus: bonus,
+            damageBonus: bonus,
+            ativo: p.togglesCombateAtivos.contains('furia'),
+          ),
+        );
+      }
+
+      // Cavaleiro — Caminho Bastião (5º nível): RD 5 com armadura pesada; Baluarte e Duelo
+      if (id == 'cavaleiro') {
+        final caminhoHook =
+            p.escolhasHooks['cavaleiro_caminho']?.toString().trim().toLowerCase() ??
+            '';
+        final ehBastiao =
+            (c.caminhoEscolhido?.nome.trim().toLowerCase().contains('basti') ??
+                false) ||
+            caminhoHook.contains('basti');
+        if (ehBastiao && c.nivel >= 5 && p.usaArmaduraPesada) {
+          acc.addStat(
+            'rd',
+            const ParcelaCalculo(rotulo: 'Bastião (Cavaleiro)', valor: 5),
+          );
+        }
+        if (p.togglesCombateAtivos.contains('baluarte')) {
+          final bonusBaluarte = 2 + 2 * ((c.nivel - 1) ~/ 4);
+          acc.addStat(
+            'defesa',
+            ParcelaCalculo(rotulo: 'Baluarte', valor: bonusBaluarte),
+          );
+          for (final res in const ['FORTITUDE', 'REFLEXOS', 'VONTADE']) {
+            acc.addPericia(
+              res,
+              ParcelaCalculo(rotulo: 'Baluarte', valor: bonusBaluarte),
+            );
+          }
+        }
+        if (!acc.togglesCombate.any((t) => t.id == 'duelo')) {
+          final bonusDuelo = 2 + ((c.nivel - 1) ~/ 5);
+          acc.togglesCombate.add(
+            CombatToggleAction(
+              id: 'duelo',
+              nome: 'Duelo',
+              descricaoCurta: '+$bonusDuelo Ataque e Dano contra o alvo (2 PM)',
+              pmCost: 2,
+              action: 'livre',
+              attackBonus: bonusDuelo,
+              damageBonus: bonusDuelo,
+              ativo: p.togglesCombateAtivos.contains('duelo'),
+            ),
+          );
+        }
+      }
+
+      // Bardo — Inspiração (1º nível): +1 (+1 a cada 4 níveis) em testes de perícia enquanto ativa
+      if (id == 'bardo') {
+        final bonusInsp = 1 + ((c.nivel - 1) ~/ 4);
+        if (p.togglesCombateAtivos.contains('inspiracao')) {
+          acc.addStat(
+            'todas_pericias',
+            ParcelaCalculo(rotulo: 'Inspiração', valor: bonusInsp),
+          );
+        }
+        if (!acc.togglesCombate.any((t) => t.id == 'inspiracao')) {
+          acc.togglesCombate.add(
+            CombatToggleAction(
+              id: 'inspiracao',
+              nome: 'Inspiração',
+              descricaoCurta: '+$bonusInsp em testes de perícia (2 PM)',
+              pmCost: 2,
+              action: 'padrao',
+              attackBonus: bonusInsp,
+              ativo: p.togglesCombateAtivos.contains('inspiracao'),
+            ),
+          );
+        }
+      }
+
+      // Paladino — Aura Sagrada (3º nível): +CAR em testes de resistência enquanto ativa
+      if (id == 'paladino' && c.nivel >= 3) {
+        final bonusAura = max(0, p.getValorFinal('CAR'));
+        if (p.togglesCombateAtivos.contains('aura_sagrada') && bonusAura > 0) {
+          for (final res in const ['FORTITUDE', 'REFLEXOS', 'VONTADE']) {
+            acc.addPericia(
+              res,
+              ParcelaCalculo(rotulo: 'Aura Sagrada', valor: bonusAura),
+            );
+          }
+        }
+        if (!acc.togglesCombate.any((t) => t.id == 'aura_sagrada')) {
+          acc.togglesCombate.add(
+            CombatToggleAction(
+              id: 'aura_sagrada',
+              nome: 'Aura Sagrada',
+              descricaoCurta: '+$bonusAura em Resistências na cena (1 PM)',
+              pmCost: 1,
+              action: 'livre',
+              ativo: p.togglesCombateAtivos.contains('aura_sagrada'),
+            ),
+          );
+        }
       }
     }
   }

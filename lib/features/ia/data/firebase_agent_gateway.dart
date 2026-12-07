@@ -13,7 +13,7 @@ import 'preferencias_ia_repository.dart';
 /// Gateway real usando Firebase AI Logic (Gemini Developer API, plano Spark).
 // ponytail: modelo fixo no cliente por ora; mover para Remote Config só se precisar trocar sem release.
 class FirebaseAgentGateway implements AgentGateway {
-  static const String modeloPadrao = 'gemini-3.5-flash-lite';
+  static const String modeloPadrao = 'gemini-2.5-flash-lite';
 
   final PreferenciasIaRepository _preferencias;
   final String modelo;

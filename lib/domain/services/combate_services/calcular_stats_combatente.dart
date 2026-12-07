@@ -1,6 +1,7 @@
 import 'dart:math';
 import '../../entities/combate/combatente.dart';
 import '../../entities/combate/efeito_ativo_combate.dart';
+import '../ficha_services/calculo_ficha_service.dart';
 
 /// Detalhe de alteração de uma estatística para indicação na UI (▲ buff / ▼ debuff).
 class DetalheStatAlterado {
@@ -186,17 +187,22 @@ class CalcularStatsCombatente {
     final deslFinal =
         max(0.0, base.deslocamentoMetros + d(AlvoStatEfeito.deslocamento));
 
-    final int cdBase = base is CombatenteJogador
-        ? 10 +
-            (base.ficha.nivelPersonagem ~/ 2) +
-            max<int>(intBase, max<int>(sabBase, carBase))
-        : 12;
-    final int cdEfetiva = base is CombatenteJogador
-        ? 10 +
-            (base.ficha.nivelPersonagem ~/ 2) +
-            max<int>(modInt, max<int>(modSab, modCar)) +
-            d(AlvoStatEfeito.cd)
-        : cdBase + d(AlvoStatEfeito.cd);
+    final int cdBase;
+    final int cdEfetiva;
+    if (base is CombatenteJogador) {
+      final compCd = CalculoFichaService.detalharCDMagia(base.ficha);
+      cdBase = compCd.cdTotal;
+      final deltaAttrCd = switch (compCd.siglaAtributo) {
+        'INT' => modInt - intBase,
+        'SAB' => modSab - sabBase,
+        'CAR' => modCar - carBase,
+        _ => 0,
+      };
+      cdEfetiva = cdBase + deltaAttrCd + d(AlvoStatEfeito.cd);
+    } else {
+      cdBase = 12;
+      cdEfetiva = cdBase + d(AlvoStatEfeito.cd);
+    }
 
     final lutaFinal = base.modLuta + dFor + d(AlvoStatEfeito.luta);
     final pontFinal = base.modPontaria + dDes + d(AlvoStatEfeito.pontaria);

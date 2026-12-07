@@ -144,7 +144,9 @@ class MotorModificadoresService {
   static int calcularBonusDeclarativoPericia(Personagem p, String periciaKey) {
     final keyUpper = periciaKey.trim().toUpperCase();
     final hooksResult = EffectEngine.avaliar(p);
-    int bonus = hooksResult.somaPericia(keyUpper);
+    int bonus =
+        hooksResult.somaPericia(keyUpper) +
+        hooksResult.somaStat('todas_pericias');
 
     // 4. Melhoria Selada em Armadura/Escudo (+1 em Fortitude, Reflexos e Vontade)
     if (keyUpper == 'FORTITUDE' ||

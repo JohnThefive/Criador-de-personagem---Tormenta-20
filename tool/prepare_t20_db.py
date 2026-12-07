@@ -687,6 +687,178 @@ def seed_subsistemas_classe(conn: sqlite3.Connection, seed_path: Path) -> int:
     return len(seed)
 
 
+SOLO_PV_REF_POR_ND: dict[float, int] = {
+    0.25: 14,
+    0.5: 25,
+    1.0: 35,
+    2.0: 70,
+    3.0: 105,
+    4.0: 140,
+    5.0: 200,
+    6.0: 240,
+    7.0: 280,
+    8.0: 320,
+    9.0: 360,
+    10.0: 400,
+    11.0: 440,
+    12.0: 480,
+    13.0: 520,
+    14.0: 560,
+    15.0: 600,
+    16.0: 640,
+    17.0: 680,
+    18.0: 720,
+    19.0: 760,
+    20.0: 1000,
+}
+
+AMEACAS_PAPEL_OVERRIDES: dict[str, str] = {
+    # Chefes e líderes icônicos de T20 JdA
+    "chefe_bandido": "chefe",
+    "orc_chefe": "chefe",
+    "sargento_mor": "chefe",
+    "arauto_de_thwor": "chefe",
+    "tirano_do_terceiro": "chefe",
+    "dragao_adulto": "chefe",
+    "vampiro": "chefe",
+    "lagash": "chefe",
+    "colosso_supremo": "chefe",
+    "dragao_veneravel": "chefe",
+    "thuwarokk": "chefe",
+    "dragao_rei": "chefe",
+    # Especiais (conjuradores, furtivos, enxames, controle/suporte)
+    "glop": "especial",
+    "enxame_kobold": "especial",
+    "aparicao": "especial",
+    "capelao_de_guerra": "especial",
+    "hobgoblin_mago_de_batalha": "especial",
+    "finntroll_feitor": "especial",
+    "nagah_mistica": "especial",
+    "cultista_de_sszzaas": "especial",
+    "necromante": "especial",
+    "sombra_de_thwor": "especial",
+    "sacerdote_de_aharadak": "especial",
+    "goblin_engenhoqueiro": "especial",
+    "xama_goblin": "especial",
+    # Padrão (combatentes regulares / patrulha / tropas intermediárias)
+    "jiboia": "padrao",
+    "lobo": "padrao",
+    "recruta_purista": "padrao",
+    "gnoll_saqueador": "padrao",
+    "sargento_da_guarda": "padrao",
+    "soldado_purista": "padrao",
+    "nagah_guardiao": "padrao",
+    "uktril": "padrao",
+    "esqueleto_de_elite": "padrao",
+    "capitao_baluarte": "padrao",
+    "sucuri": "padrao",
+    "troll": "padrao",
+    "cavaleiro_do_leopardo_sangrento": "padrao",
+}
+
+
+def _inferir_papel_ameaca(
+    ameaca_id: str,
+    name: str,
+    nd: float,
+    pv: int,
+    pm: int,
+    poderes_raw: Any,
+) -> str:
+    aid = ameaca_id.strip().lower()
+    if aid in AMEACAS_PAPEL_OVERRIDES:
+        return AMEACAS_PAPEL_OVERRIDES[aid]
+
+    ref_pv = SOLO_PV_REF_POR_ND.get(nd, max(14, int(round(nd * 40))))
+    ratio = pv / max(1, ref_pv)
+    nome_low = slugify(name)
+    poderes = json.loads(poderes_raw) if isinstance(poderes_raw, str) and poderes_raw else []
+    desc_poderes = " ".join(
+        str(p.get("nome", "")) + " " + str(p.get("descricao", ""))
+        for p in poderes
+        if isinstance(p, dict)
+    ).lower()
+
+    if ratio <= 0.42:
+        return "lacaio"
+    if (
+        (nd >= 12 and ratio >= 1.10)
+        or ratio >= 1.30
+        or (
+            ratio >= 0.85
+            and any(k in nome_low for k in ("chefe", "rei", "tirano", "lorde", "avatar", "sumo"))
+        )
+    ):
+        return "chefe"
+    if (
+        (pm > 0 and ratio < 0.90)
+        or "enxame" in nome_low
+        or "mago" in nome_low
+        or "xama" in nome_low
+        or "sacerdote" in nome_low
+        or "necromante" in nome_low
+        or "lança magias" in desc_poderes
+        or "lanca magias" in desc_poderes
+    ):
+        return "especial"
+    if ratio < 0.85:
+        return "padrao"
+    return "solo"
+
+
+def populate_ameacas_papel(conn: sqlite3.Connection) -> Counter:
+    existing_cols = {col for col, _ in get_table_columns(conn, "ameacas")}
+    if "papel" not in existing_cols:
+        conn.execute(
+            "ALTER TABLE ameacas ADD COLUMN papel TEXT NOT NULL DEFAULT 'padrao'"
+        )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ameacas_papel ON ameacas(papel)")
+
+    rows = conn.execute(
+        "SELECT id, name, nd, pv, pm, poderes_especiais FROM ameacas"
+    ).fetchall()
+    counts: Counter = Counter()
+    for aid, name, nd, pv, pm, poderes_raw in rows:
+        papel = _inferir_papel_ameaca(
+            ameaca_id=str(aid or ""),
+            name=str(name or ""),
+            nd=float(nd or 1.0),
+            pv=int(pv or 10),
+            pm=int(pm or 0),
+            poderes_raw=poderes_raw,
+        )
+        counts[papel] += 1
+        conn.execute("UPDATE ameacas SET papel = ? WHERE id = ?", (papel, aid))
+    conn.commit()
+    return counts
+
+
+def fix_magias_anomalies(conn: sqlite3.Connection) -> int:
+    fixed = 0
+    # Corrige placeholders remanescentes da base fonte
+    has_controlar_agua = conn.execute(
+        "SELECT 1 FROM magias WHERE id = 'controlar_agua'"
+    ).fetchone()
+    row_snake = conn.execute(
+        "SELECT id FROM magias WHERE id = 'nome_em_snake_case'"
+    ).fetchone()
+    if row_snake and not has_controlar_agua:
+        conn.execute(
+            "UPDATE magias SET id = 'controlar_agua', name = 'Controlar Água' WHERE id = 'nome_em_snake_case'"
+        )
+        fixed += 1
+    cur = conn.execute(
+        "UPDATE magias SET name = 'Controlar o Clima' WHERE id = 'controlar_o_clima' AND name LIKE '%Maiúsculas%'"
+    )
+    fixed += cur.rowcount
+    cur = conn.execute(
+        "UPDATE magias SET resistence_skill = 'reflexos' WHERE LOWER(resistence_skill) = 'reflaxos'"
+    )
+    fixed += cur.rowcount
+    conn.commit()
+    return fixed
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Filtra, normaliza, compila Hooks e audita tormenta20.sqlite3."
@@ -718,6 +890,8 @@ def main() -> int:
     try:
         counts = filter_by_books(conn, books)
         poderes_info = normalize_and_compile_poderes(conn, args.overrides)
+        ameacas_papeis = populate_ameacas_papel(conn)
+        magias_fixed = fix_magias_anomalies(conn)
         sub_count = seed_subsistemas_classe(conn, DEFAULT_SUBSISTEMAS)
         if sub_count:
             counts["subsistemas_classe"] = (sub_count, sub_count)
@@ -725,6 +899,7 @@ def main() -> int:
         integrity, errors = verify_database(conn, books)
 
         conn.commit()
+        conn.execute("PRAGMA journal_mode = DELETE")
         conn.execute("VACUUM")
         conn.commit()
     finally:
@@ -763,6 +938,8 @@ def main() -> int:
         f"manual_only={tc.get('manual_only', 0)} "
         f"(sendo {poderes_info['pm_manual_count']} com botão gastar PM)"
     )
+    print(f"Papéis em ameaças: {dict(ameacas_papeis)}")
+    print(f"Correções em magias: {magias_fixed}")
     print(f"Relatório salvo em: {args.report}")
     return 0
 

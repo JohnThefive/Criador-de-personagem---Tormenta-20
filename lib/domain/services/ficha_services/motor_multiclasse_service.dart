@@ -286,6 +286,14 @@ class MotorMulticlasseService {
       }
     }
 
+    // Bárbaro — Totem Espiritual: soma Sabedoria no total de PM (sem duplicar SAB)
+    if (p.temPoderTotemEspiritual && atributosSomadosPM.add('SAB')) {
+      final modSab = p.getValorFinal('SAB');
+      if (modSab > 0) {
+        totalPM += modSab;
+      }
+    }
+
     final total =
         totalPM +
         p.bonusRacialPM +

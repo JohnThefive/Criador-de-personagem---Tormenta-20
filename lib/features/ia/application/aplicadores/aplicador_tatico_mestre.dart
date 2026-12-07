@@ -68,6 +68,12 @@ List<String> aplicarOpcaoTaticaNoMestre(
         );
         break;
 
+      case TipoPassoTatico.manobra:
+        avisos.add(
+          'Resolva a manobra "${passo.descricaoCurta}" manualmente no painel de combate.',
+        );
+        break;
+
       case TipoPassoTatico.mirar:
         break;
 

@@ -296,7 +296,8 @@ class EfeitoTokenMapa {
   final String nome;
   final bool ehBuff;
   final bool ativo;
-  final int? rodadasRestantes; // null = Cena / indefinido
+  final int? rodadasRestantes; // null quando cena/dia/sustentada/permanente
+  final String duracao; // 'cena' | 'dia' | 'sustentada' | 'rodadas' | 'permanente'
 
   const EfeitoTokenMapa({
     required this.id,
@@ -304,7 +305,18 @@ class EfeitoTokenMapa {
     this.ehBuff = false,
     this.ativo = true,
     this.rodadasRestantes,
+    this.duracao = 'cena',
   });
+
+  bool get persisteEntreMapas => duracao == 'dia' || duracao == 'permanente';
+
+  String get rotuloDuracao => switch (duracao) {
+        'dia' => 'Dia',
+        'sustentada' => 'Sustentada',
+        'permanente' => 'Permanente',
+        'rodadas' => rodadasRestantes != null ? '${rodadasRestantes}r' : 'Rodadas',
+        _ => rodadasRestantes != null ? '${rodadasRestantes}r' : 'Cena',
+      };
 
   EfeitoTokenMapa copyWith({
     String? nome,
@@ -312,6 +324,7 @@ class EfeitoTokenMapa {
     bool? ativo,
     int? rodadasRestantes,
     bool limparRodadas = false,
+    String? duracao,
   }) {
     return EfeitoTokenMapa(
       id: id,
@@ -321,6 +334,7 @@ class EfeitoTokenMapa {
       rodadasRestantes: limparRodadas
           ? null
           : (rodadasRestantes ?? this.rodadasRestantes),
+      duracao: duracao ?? this.duracao,
     );
   }
 
@@ -330,16 +344,20 @@ class EfeitoTokenMapa {
         'ehBuff': ehBuff,
         'ativo': ativo,
         if (rodadasRestantes != null) 'rodadasRestantes': rodadasRestantes,
+        'duracao': duracao,
       };
 
   factory EfeitoTokenMapa.fromJson(Map<String, dynamic> json) {
+    final rodadas = (json['rodadasRestantes'] as num?)?.toInt();
     return EfeitoTokenMapa(
       id: json['id']?.toString() ??
           DateTime.now().microsecondsSinceEpoch.toString(),
       nome: json['nome']?.toString() ?? 'Efeito',
       ehBuff: json['ehBuff'] == true,
       ativo: json['ativo'] != false,
-      rodadasRestantes: (json['rodadasRestantes'] as num?)?.toInt(),
+      rodadasRestantes: rodadas,
+      duracao: json['duracao']?.toString() ??
+          (rodadas != null ? 'rodadas' : 'cena'),
     );
   }
 }
@@ -357,6 +375,9 @@ class TokenNoMapa {
   final int defesa;
   final int tamanhoQuadrados; // 1 = 1x1, 2 = 2x2, 3 = 3x3
   final int? iniciativa;
+  final int? fortitude;
+  final int? reflexos;
+  final int? vontade;
   final List<String> condicoes;
   final List<EfeitoTokenMapa> efeitos;
   final String? retrato;
@@ -382,6 +403,9 @@ class TokenNoMapa {
     this.defesa = 15,
     this.tamanhoQuadrados = 1,
     this.iniciativa,
+    this.fortitude,
+    this.reflexos,
+    this.vontade,
     this.condicoes = const [],
     this.efeitos = const [],
     this.retrato,
@@ -396,6 +420,17 @@ class TokenNoMapa {
   }) : tipo = tipo ?? (ehHeroi ? TipoCombatenteMapa.heroi : TipoCombatenteMapa.inimigo);
 
   bool get visivelParaJogadores => visibilidade is! SomenteMestre;
+
+  int? get fortitudeEfetiva => fortitude ?? monstro?.fortitude;
+  int? get reflexosEfetivos => reflexos ?? monstro?.reflexos;
+  int? get vontadeEfetiva => vontade ?? monstro?.vontade;
+
+  int bonusResistenciaPara(String? tipoTeste) {
+    final t = (tipoTeste ?? '').toLowerCase();
+    if (t.contains('ref')) return reflexosEfetivos ?? iniciativa ?? 0;
+    if (t.contains('von')) return vontadeEfetiva ?? iniciativa ?? 0;
+    return fortitudeEfetiva ?? iniciativa ?? 0;
+  }
 
   EstadoSaudePublico get estadoSaudeEfetivo =>
       estadoSaudePublico ?? EstadoSaudePublico.calcular(pvAtual, pvMax);
@@ -413,6 +448,9 @@ class TokenNoMapa {
     int? tamanhoQuadrados,
     int? iniciativa,
     bool limparIniciativa = false,
+    int? fortitude,
+    int? reflexos,
+    int? vontade,
     List<String>? condicoes,
     List<EfeitoTokenMapa>? efeitos,
     String? retrato,
@@ -438,6 +476,9 @@ class TokenNoMapa {
       defesa: defesa ?? this.defesa,
       tamanhoQuadrados: tamanhoQuadrados ?? this.tamanhoQuadrados,
       iniciativa: limparIniciativa ? null : (iniciativa ?? this.iniciativa),
+      fortitude: fortitude ?? this.fortitude,
+      reflexos: reflexos ?? this.reflexos,
+      vontade: vontade ?? this.vontade,
       condicoes: condicoes ?? this.condicoes,
       efeitos: efeitos ?? this.efeitos,
       retrato: retrato ?? this.retrato,
@@ -494,6 +535,9 @@ class TokenNoMapa {
         'estadoSaudePublico': estadoSaudePublico!.name,
       'tamanhoQuadrados': tamanhoQuadrados,
       if (iniciativa != null) 'iniciativa': iniciativa,
+      'fortitude': ?fortitude,
+      'reflexos': ?reflexos,
+      'vontade': ?vontade,
       if (condicoes.isNotEmpty) 'condicoes': condicoes,
       if (efeitos.isNotEmpty)
         'efeitos': efeitos.map((e) => e.toJson()).toList(),
@@ -552,6 +596,9 @@ class TokenNoMapa {
       defesa: statsOcultos ? 0 : ((json['defesa'] as num?)?.toInt() ?? 15),
       tamanhoQuadrados: (json['tamanhoQuadrados'] as num?)?.toInt() ?? 1,
       iniciativa: (json['iniciativa'] as num?)?.toInt(),
+      fortitude: statsOcultos ? null : (json['fortitude'] as num?)?.toInt(),
+      reflexos: statsOcultos ? null : (json['reflexos'] as num?)?.toInt(),
+      vontade: statsOcultos ? null : (json['vontade'] as num?)?.toInt(),
       condicoes: (json['condicoes'] as List<dynamic>? ?? const [])
           .map((e) => e.toString())
           .toList(),

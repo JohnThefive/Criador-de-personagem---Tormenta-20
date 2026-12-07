@@ -166,6 +166,26 @@ class _ModalLojaInventarioBodyState extends State<_ModalLojaInventarioBody> {
   bool _somenteAcessiveis = false;
   late bool _descontarTibares;
   String? _ultimoAdicionadoId;
+  String _modoEconomia = 'padrao'; // 'padrao' | 'fabrica' | 'comerciante' | 'espolio'
+
+  double _precoEfetivo(double precoBase) {
+    if (precoBase <= 0) return 0;
+    return switch (_modoEconomia) {
+      'espolio' when precoBase <= 2000 => 0.0,
+      'fabrica' => double.parse((precoBase / 3).toStringAsFixed(1)),
+      'comerciante' => double.parse((precoBase * 0.9).toStringAsFixed(1)),
+      _ => precoBase,
+    };
+  }
+
+  int _nivelClasse(FichaCubit cubit, String idAlvo) {
+    for (final c in cubit.personagem.classes) {
+      if (c.classeDefinicao.idClasse.trim().toLowerCase() == idAlvo) {
+        return c.nivel;
+      }
+    }
+    return 0;
+  }
 
   @override
   void initState() {
@@ -488,12 +508,23 @@ class _ModalLojaInventarioBodyState extends State<_ModalLojaInventarioBody> {
     FichaCubit cubit,
     _EntradaLoja item,
   ) async {
+    final usandoEspolio =
+        _modoEconomia == 'espolio' && item.precoTibar <= 2000;
+    final precoFinal = _precoEfetivo(item.precoTibar);
+
+    Future<void> concluirEspolioSeUsado() async {
+      if (usandoEspolio) {
+        await cubit.definirEscolhaHookFicha('nobre_espolio_usado', true);
+        if (mounted) setState(() => _modoEconomia = 'padrao');
+      }
+    }
+
     if (widget.modo == ModoCatalogoInventario.armaduras &&
         item.protecao != null) {
-      if (_descontarTibares && item.precoTibar > 0) {
+      if (_descontarTibares && precoFinal > 0) {
         final ok = await cubit.comprarItemLoja(
           nome: item.nome,
-          precoTibar: item.precoTibar,
+          precoTibar: precoFinal,
           espacos: 0,
           descontarTibares: true,
         );
@@ -504,6 +535,7 @@ class _ModalLojaInventarioBodyState extends State<_ModalLojaInventarioBody> {
         );
         if (idx >= 0) cubit.removerItemMochila(idx);
       }
+      await concluirEspolioSeUsado();
       cubit.equiparArmadura(item.protecao);
       if (context.mounted) Navigator.pop(context);
       return;
@@ -511,10 +543,10 @@ class _ModalLojaInventarioBodyState extends State<_ModalLojaInventarioBody> {
 
     if (widget.modo == ModoCatalogoInventario.escudos &&
         item.protecao != null) {
-      if (_descontarTibares && item.precoTibar > 0) {
+      if (_descontarTibares && precoFinal > 0) {
         final ok = await cubit.comprarItemLoja(
           nome: item.nome,
-          precoTibar: item.precoTibar,
+          precoTibar: precoFinal,
           espacos: 0,
           descontarTibares: true,
         );
@@ -524,16 +556,17 @@ class _ModalLojaInventarioBodyState extends State<_ModalLojaInventarioBody> {
         );
         if (idx >= 0) cubit.removerItemMochila(idx);
       }
+      await concluirEspolioSeUsado();
       cubit.equiparEscudo(item.protecao);
       if (context.mounted) Navigator.pop(context);
       return;
     }
 
     if (widget.modo == ModoCatalogoInventario.vestidos) {
-      if (_descontarTibares && item.precoTibar > 0) {
+      if (_descontarTibares && precoFinal > 0) {
         final ok = await cubit.comprarItemLoja(
           nome: item.nome,
-          precoTibar: item.precoTibar,
+          precoTibar: precoFinal,
           espacos: 0,
           descontarTibares: true,
         );
@@ -543,6 +576,7 @@ class _ModalLojaInventarioBodyState extends State<_ModalLojaInventarioBody> {
         );
         if (idx >= 0) cubit.removerItemMochila(idx);
       }
+      await concluirEspolioSeUsado();
       final usados = cubit.personagem.itensVestidosExtras
           .map((e) => e.slotIndex)
           .toSet();
@@ -567,13 +601,14 @@ class _ModalLojaInventarioBodyState extends State<_ModalLojaInventarioBody> {
 
     final ok = await cubit.comprarItemLoja(
       nome: item.nome,
-      precoTibar: item.precoTibar,
+      precoTibar: precoFinal,
       espacos: item.espacos,
       arma: item.arma,
       protecao: item.protecao,
-      descontarTibares: _descontarTibares,
+      descontarTibares: _descontarTibares && !usandoEspolio,
     );
     if (!mounted || !ok) return;
+    await concluirEspolioSeUsado();
     setState(() => _ultimoAdicionadoId = item.id);
   }
 
@@ -588,7 +623,10 @@ class _ModalLojaInventarioBodyState extends State<_ModalLojaInventarioBody> {
 
         final filtrados = _catalogo.where((e) {
           if (!_passaNoFiltro(e)) return false;
-          if (_somenteAcessiveis && e.precoTibar > saldo) return false;
+          if (_modoEconomia == 'espolio' && e.precoTibar > 2000) return false;
+          if (_somenteAcessiveis && _precoEfetivo(e.precoTibar) > saldo) {
+            return false;
+          }
           if (_busca.trim().isNotEmpty) {
             final q = _busca.toLowerCase();
             return e.nome.toLowerCase().contains(q) ||
@@ -793,6 +831,54 @@ class _ModalLojaInventarioBodyState extends State<_ModalLojaInventarioBody> {
                           onSelected: (v) =>
                               setState(() => _descontarTibares = v),
                         ),
+                        if (_nivelClasse(cubit, 'inventor') > 0) ...[
+                          FilterChip(
+                            key: const Key('chip_loja_modo_fabrica'),
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            label: const Text(
+                              'Fábrica (1/3)',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                            selected: _modoEconomia == 'fabrica',
+                            onSelected: (v) => setState(
+                              () => _modoEconomia = v ? 'fabrica' : 'padrao',
+                            ),
+                          ),
+                          if (_nivelClasse(cubit, 'inventor') >= 3)
+                            FilterChip(
+                              key: const Key('chip_loja_modo_comerciante'),
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              label: const Text(
+                                'Comerciante (-10%)',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                              selected: _modoEconomia == 'comerciante',
+                              onSelected: (v) => setState(
+                                () => _modoEconomia =
+                                    v ? 'comerciante' : 'padrao',
+                              ),
+                            ),
+                        ],
+                        if (_nivelClasse(cubit, 'nobre') > 0 &&
+                            p.escolhasHooks['nobre_espolio_usado'] != true)
+                          FilterChip(
+                            key: const Key('chip_loja_nobre_espolio'),
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            label: const Text(
+                              'Espólio (≤ T\$ 2.000)',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                            selected: _modoEconomia == 'espolio',
+                            onSelected: (v) => setState(
+                              () => _modoEconomia = v ? 'espolio' : 'padrao',
+                            ),
+                          ),
                         if (permitePersonalizado)
                           ActionChip(
                             key: const Key('btn_catalogo_item_personalizado'),
@@ -858,8 +944,9 @@ class _ModalLojaInventarioBodyState extends State<_ModalLojaInventarioBody> {
                         itemCount: filtrados.length,
                         itemBuilder: (_, idx) {
                           final item = filtrados[idx];
+                          final precoFinal = _precoEfetivo(item.precoTibar);
                           final podePagar =
-                              !_descontarTibares || item.precoTibar <= saldo;
+                              !_descontarTibares || precoFinal <= saldo;
                           final jaEquipado =
                               (widget.modo ==
                                       ModoCatalogoInventario.armaduras &&
@@ -923,7 +1010,10 @@ class _ModalLojaInventarioBodyState extends State<_ModalLojaInventarioBody> {
                                           ),
                                         ),
                                         child: Text(
-                                          _fmtPreco(item.precoTibar),
+                                          _modoEconomia == 'espolio' &&
+                                                  item.precoTibar <= 2000
+                                              ? 'Espólio (Grátis)'
+                                              : _fmtPreco(precoFinal),
                                           style: TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w900,

@@ -48,15 +48,43 @@ class BancoDeArmas {
         orderBy: 'name ASC',
       );
 
+      const armasLevesT20 = {
+        'adaga',
+        'espada_curta',
+        'foice',
+        'machadinha',
+        'manopla',
+      };
+
       _dados = rows.map((row) {
         final id = (row['id'] ?? '').toString().trim();
+        final idLow = id.toLowerCase();
         final crit = _parseCritico(row['critical']?.toString());
         final range = row['range']?.toString().trim();
         final props = JsonParseHelpers.decodeList(row['properties']);
         final propText = props.map((e) => e.toString().toLowerCase()).join(' ');
 
+        final propriedades = <String>[];
+        double? alcanceAtaqueMetros;
+        for (final item in props) {
+          if (item is String && item.trim().isNotEmpty) {
+            final norm = item.trim().toLowerCase();
+            if (!propriedades.contains(norm)) propriedades.add(norm);
+          } else if (item is Map) {
+            if (item['usa_destreza_ataque'] == true &&
+                !propriedades.contains('agil')) {
+              propriedades.add('agil');
+            }
+            if (item['alcance_ataque'] != null) {
+              alcanceAtaqueMetros = JsonParseHelpers.toDouble(
+                item['alcance_ataque'],
+              );
+            }
+          }
+        }
+
         final PropositoArma proposito;
-        if (propText.contains('arremess')) {
+        if (propText.contains('arremess') || idLow == 'azagaia' || idLow == 'rede') {
           proposito = PropositoArma.arremesso;
         } else if (range != null &&
             range.isNotEmpty &&
@@ -68,13 +96,36 @@ class BancoDeArmas {
 
         final weight = JsonParseHelpers.toDouble(row['weight']) ?? 1.0;
         final EmpunhaduraArma empunhadura;
-        if (propText.contains('duas_maos') || propText.contains('duas mãos') || weight >= 2.0) {
+        if (propText.contains('duas_maos') ||
+            propText.contains('duas mãos') ||
+            weight >= 2.0) {
           empunhadura = EmpunhaduraArma.duasMaos;
-        } else if (propText.contains('agil') || propText.contains('leve') || weight <= 0.5) {
+        } else if (armasLevesT20.contains(idLow) ||
+            propText.contains('leve') ||
+            weight <= 0.5) {
           empunhadura = EmpunhaduraArma.leve;
         } else {
           empunhadura = EmpunhaduraArma.umaMao;
         }
+
+        final String alcanceFinal;
+        if (range != null && range.isNotEmpty) {
+          alcanceFinal = range;
+        } else if (alcanceAtaqueMetros != null) {
+          final fmt = alcanceAtaqueMetros == alcanceAtaqueMetros.roundToDouble()
+              ? alcanceAtaqueMetros.round().toString()
+              : alcanceAtaqueMetros.toString().replaceAll('.', ',');
+          alcanceFinal = 'Corpo a corpo (${fmt}m)';
+        } else if (propriedades.contains('alongada')) {
+          alcanceFinal = 'Corpo a corpo (3m)';
+        } else {
+          alcanceFinal = 'Corpo a corpo';
+        }
+
+        final rawDamage = row['damage']?.toString().trim();
+        final danoFinal = (rawDamage == null || rawDamage.isEmpty)
+            ? (propText.contains('nao_causa_dano') ? '0d0' : '1d4')
+            : rawDamage;
 
         return Arma(
           key: id.toUpperCase(),
@@ -84,11 +135,12 @@ class BancoDeArmas {
           proficiencia: _parseProficiencia((row['category'] ?? 'simples').toString()),
           proposito: proposito,
           empunhadura: empunhadura,
-          dano: (row['damage'] ?? '1d4').toString(),
+          dano: danoFinal,
           margemAmeaca: crit.margem,
           multiplicadorCritico: crit.mult,
           tipoDano: TipoDanoArma.fromString((row['damage_type'] ?? 'corte').toString()),
-          alcance: (range == null || range.isEmpty) ? 'Corpo a corpo' : range,
+          alcance: alcanceFinal,
+          propriedades: propriedades,
           espacos: weight.ceil().clamp(1, 10),
         );
       }).toList();

@@ -272,8 +272,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Simula tentativa de voltar do Android (PopScope)
+        // 1º gesto de voltar na etapa 2 com método selecionado volta para escolha de método
         final dynamic widgetsAppState = tester.state(find.byType(WidgetsApp));
+        await widgetsAppState.didPopRoute();
+        await tester.pumpAndSettle();
+        expect(personagemCubit.state.metodoAtributos, MetodoAtributos.nenhum);
+        expect(personagemCubit.state.etapaAtual, equals(2));
+
+        // 2º gesto de voltar aciona diálogo de cancelamento sem retroceder etapa
         await widgetsAppState.didPopRoute();
         await tester.pumpAndSettle();
 

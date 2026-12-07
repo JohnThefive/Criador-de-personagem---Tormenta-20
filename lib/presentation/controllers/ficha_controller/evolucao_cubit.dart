@@ -189,6 +189,114 @@ class EvolucaoCubit extends Cubit<EvolucaoState> {
     emit(state.copyWith(anularErro: true, anularSucesso: true));
   }
 
+  static String _normalizarTexto(String texto) {
+    return texto
+        .trim()
+        .toLowerCase()
+        .replaceAll('_', ' ')
+        .replaceAll('-', ' ')
+        .replaceAll(RegExp(r'[áàâã]'), 'a')
+        .replaceAll(RegExp(r'[éèê]'), 'e')
+        .replaceAll(RegExp(r'[íìî]'), 'i')
+        .replaceAll(RegExp(r'[óòôõ]'), 'o')
+        .replaceAll(RegExp(r'[úùû]'), 'u')
+        .replaceAll('ç', 'c')
+        .replaceAll(RegExp(r'\s+'), ' ');
+  }
+
+  /// Habilidades inatas ganhas automaticamente por nível (NÃO devem aparecer em "Escolher Poder").
+  static const Map<String, Set<String>> _habilidadesInatasPorClasse = {
+    'arcanista': {'alta arcana', 'magias', 'caminho do arcanista'},
+    'barbaro': {
+      'furia',
+      'instinto selvagem',
+      'reducao de dano',
+      'furia titanica',
+    },
+    'bardo': {'inspiracao', 'magias', 'ecletico', 'artista completo'},
+    'bucaneiro': {
+      'audacia',
+      'insolencia',
+      'evasao',
+      'esquiva sagaz',
+      'panache',
+      'evasao aprimorada',
+      'sorte de nimb',
+    },
+    'cacador': {
+      'marca da presa',
+      'rastreador',
+      'explorador',
+      'caminho do explorador',
+      'mestre cacador',
+    },
+    'cavaleiro': {
+      'codigo de honra',
+      'baluarte',
+      'duelo',
+      'caminho do cavaleiro',
+      'resoluto',
+      'bravura final',
+    },
+    'clerigo': {'devoto fiel', 'magias', 'mao da divindade'},
+    'druida': {'devoto fiel', 'empatia selvagem', 'magias'},
+    'guerreiro': {'ataque especial', 'durao', 'ataque extra', 'campeao'},
+    'inventor': {
+      'engenhosidade',
+      'prototipo',
+      'fabricar item superior',
+      'comerciante',
+      'encontrar fraqueza',
+      'fabricar item magico',
+      'olho do dragao',
+      'obra prima',
+    },
+    'ladino': {
+      'ataque furtivo',
+      'especialista',
+      'evasao',
+      'esquiva sobrenatural',
+      'olhos nas costas',
+      'evasao aprimorada',
+      'a pessoa certa para o trabalho',
+    },
+    'lutador': {
+      'briga',
+      'golpe relampago',
+      'casca grossa',
+      'golpe cruel',
+      'golpe violento',
+      'dono da rua',
+    },
+    'nobre': {
+      'autoconfianca',
+      'espolio',
+      'orgulho',
+      'palavras afiadas',
+      'riqueza',
+      'gritar ordens',
+      'presenca aristocratica',
+      'realeza',
+    },
+    'paladino': {
+      'abencoado',
+      'codigo do heroi',
+      'golpe divino',
+      'cura pelas maos',
+      'aura sagrada',
+      'bencao da justica',
+      'vingador sagrado',
+    },
+  };
+
+  static bool _ehHabilidadeInataDeClasse(String idClasseNorm, Poder poder) {
+    final inatas = _habilidadesInatasPorClasse[idClasseNorm];
+    if (inatas == null) return false;
+    final nomeNorm = _normalizarTexto(poder.nome);
+    final keyNorm = _normalizarTexto(poder.key);
+    return inatas.contains(nomeNorm) || inatas.contains(keyNorm);
+  }
+
   /// Recalcula os poderes da categoria selecionada com suas respectivas regras de elegibilidade
   void _recalcularItens([Personagem? personagemAtualizado]) {
     final p = personagemAtualizado ?? state.personagem;
@@ -198,10 +306,13 @@ class EvolucaoCubit extends Cubit<EvolucaoState> {
     }
 
     final classeAtual = p.classes[state.indiceClasse];
+    final idClasseNorm = _normalizarTexto(
+      classeAtual.classeDefinicao.idClasse,
+    );
     final List<Poder> todosPoderes = switch (state.categoria) {
       CategoriaEvolucaoPoder.classe => BancoDePoderes.poderesDaClasse(
         classeAtual.classeDefinicao.idClasse,
-      ),
+      ).where((pod) => !_ehHabilidadeInataDeClasse(idClasseNorm, pod)).toList(),
       CategoriaEvolucaoPoder.combate => BancoDePoderesGerais.poderesCombate,
       CategoriaEvolucaoPoder.destino => BancoDePoderesGerais.poderesDestino,
       CategoriaEvolucaoPoder.magia => BancoDePoderesGerais.poderesMagia,

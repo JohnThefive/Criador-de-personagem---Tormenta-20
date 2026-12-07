@@ -163,7 +163,7 @@ void main() {
         expect(
           resWynna.motivoIneligibilidade,
           contains(
-            'Paladinos só podem cultuar deuses com tendência compatível',
+            'Paladinos só podem seguir o Bem ou cultuar deuses compatíveis',
           ),
         );
 

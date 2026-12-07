@@ -9,6 +9,7 @@ import '../habilidades_complexas/forma_selvagem.dart';
 import '../habilidades_complexas/golpe_pessoal.dart';
 import '../habilidades_complexas/engenhoca.dart';
 import '../habilidades_complexas/montaria_sagrada.dart';
+import '../../services/combate_services/motor_ataque_generico_service.dart';
 import '../../services/data_services/call_montaria_sagrada.dart';
 import '../../services/ficha_services/regras_carga_service.dart';
 import '../../services/ficha_services/motor_modificadores_service.dart';
@@ -553,11 +554,28 @@ class Personagem {
   bool get estaEmFormaSelvagem => formaSelvagemAtiva != null;
 
   bool get temPoderFormaSelvagem => classes.any(
-    (c) => c.poderesEscolhidos.any((p) => p.key == 'FORMA_SELVAGEM'),
+    (c) => c.poderesEscolhidos.any((p) {
+      final k = p.key.trim().toLowerCase();
+      final n = p.nome.trim().toLowerCase();
+      return k.contains('forma_selvagem') || n.contains('forma selvagem');
+    }),
   );
 
   bool get temPoderCompanheiroAnimal => classes.any(
-    (c) => c.poderesEscolhidos.any((p) => p.key == 'COMPANHEIRO_ANIMAL'),
+    (c) => c.poderesEscolhidos.any((p) {
+      final k = p.key.trim().toLowerCase();
+      final n = p.nome.trim().toLowerCase();
+      return k.contains('companheiro_animal') ||
+          n.contains('companheiro animal');
+    }),
+  );
+
+  bool get temPoderTotemEspiritual => classes.any(
+    (c) => c.poderesEscolhidos.any((p) {
+      final k = p.key.trim().toLowerCase();
+      final n = p.nome.trim().toLowerCase();
+      return k.contains('totem_espiritual') || n.contains('totem espiritual');
+    }),
   );
 
   /// Verdadeiro quando o personagem é um Arcanista do caminho Mago (usa Grimório).
@@ -602,6 +620,35 @@ class Personagem {
       }
     }
     return res;
+  }
+
+  /// Retorna as 3 escolas de magia escolhidas para Bardo ou Druida (suporta
+  /// chave por classe `escolas_magia_bardo` / `escolas_magia_druida` e fallback
+  /// na chave legada `escolas_magia_classe` da criação de personagem).
+  List<String> escolasMagiaDaClasse(String classeId) {
+    final id = classeId.trim().toLowerCase();
+    final porClasse = escolhasHooks['escolas_magia_$id'];
+    if (porClasse is List && porClasse.isNotEmpty) {
+      return porClasse.map((e) => e.toString().trim().toLowerCase()).toList();
+    }
+    final legado = escolhasHooks['escolas_magia_classe'];
+    if (legado is List && legado.isNotEmpty) {
+      final ehClasseInicial =
+          classes.isNotEmpty &&
+          classes.first.classeDefinicao.idClasse.trim().toLowerCase() == id;
+      final soTemEstaRestrita =
+          classes
+              .where((c) {
+                final cid = c.classeDefinicao.idClasse.trim().toLowerCase();
+                return cid == 'bardo' || cid == 'druida';
+              })
+              .length <=
+          1;
+      if (ehClasseInicial || soTemEstaRestrita) {
+        return legado.map((e) => e.toString().trim().toLowerCase()).toList();
+      }
+    }
+    return const [];
   }
 
   /// Motivo/origem registrado pelo jogador para o bônus/penalidade "Outros" em PV Máximo.
@@ -865,12 +912,20 @@ class Personagem {
     );
   }
 
-  /// Retorna as armas efetivas do personagem (se transformado, retorna as armas naturais da forma selvagem)
+  /// Retorna as armas efetivas do personagem:
+  /// - Se em Forma Selvagem (Druida), retorna as armas naturais da forma.
+  /// - Caso contrário, retorna armas equipadas + armas naturais raciais/poderes (Chifres, Mordida, Cauda, Presas) + Briga (Lutador).
   List<Arma> get armasEfetivas {
     if (estaEmFormaSelvagem) {
       return formaSelvagemAtiva!.gerarArmas();
     }
-    return armas;
+    final inatas = MotorAtaqueGenericoService.armasInatasDoPersonagem(this);
+    if (inatas.isEmpty) return armas;
+    final keysExistentes = armas.map((a) => a.key).toSet();
+    return [
+      ...armas,
+      ...inatas.where((a) => !keysExistentes.contains(a.key)),
+    ];
   }
 
   // --- BÔNUS DE EFEITOS TEMPORÁRIOS ATIVOS ---

@@ -232,14 +232,16 @@ class FichaBannerLembretesIniciais extends StatelessWidget {
     var melhoria = 'Certeira';
     Arma? armaEscolhida;
     final customCtrl = TextEditingController();
-    const melhorias = [
-      'Certeira',
-      'Cruel',
-      'Pungente',
-      'Reforçada',
-      'Ajustada',
-      'Aprimorada',
-    ];
+    const melhoriasDetalhadas = {
+      'Certeira': '+1 nos testes de ataque com a arma.',
+      'Cruel': '+1 nas rolagens de dano com a arma.',
+      'Pungente': '+2 nos testes de ataque (ou +1 margem de ameaça com Precisa).',
+      'Reforçada': '+1 na Defesa da armadura/escudo (-1 penalidade adicional).',
+      'Ajustada': 'Reduz a penalidade de armadura em 1 ponto.',
+      'Aprimorada': '+1 em testes de uma perícia ligada ao item/ferramenta.',
+    };
+    final melhorias = melhoriasDetalhadas.keys.toList();
+    int espacosCustom = 1;
     // Item superior (+1 melhoria = +T$ 300) dentro do teto de T$ 500 -> item base até T$ 200
     final armasBase = BancoDeArmas.todas
         .where((a) => a.precoTibar <= 200)
@@ -284,30 +286,67 @@ class FichaBannerLembretesIniciais extends StatelessWidget {
                 if (!modoAlquimico) ...[
                   DropdownButtonFormField<String>(
                     initialValue: melhoria,
+                    isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Melhoria Superior (+T\$ 300)',
                       isDense: true,
                     ),
                     items: melhorias
-                        .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                        .map(
+                          (m) => DropdownMenuItem(
+                            value: m,
+                            child: Text(
+                              '$m — ${melhoriasDetalhadas[m]}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        )
                         .toList(),
                     onChanged: (v) {
                       if (v != null) setState(() => melhoria = v);
                     },
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: const Color(0xFFB45309).withValues(alpha: 0.30),
+                      ),
+                    ),
+                    child: Text(
+                      '$melhoria: ${melhoriasDetalhadas[melhoria]}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<Arma>(
                     initialValue: armaEscolhida,
                     isExpanded: true,
                     decoration: const InputDecoration(
-                      labelText: 'Escolher arma base (até T\$ 200) ou digite abaixo',
+                      labelText:
+                          'Escolher arma base (até T\$ 200) ou digite abaixo',
                       isDense: true,
                     ),
                     items: armasBase
                         .map(
                           (a) => DropdownMenuItem(
                             value: a,
-                            child: Text('${a.nome} (T\$ ${a.precoTibar})'),
+                            child: Text(
+                              '${a.nome} (T\$ ${a.precoTibar} • ${a.espacos} esp.)',
+                            ),
                           ),
                         )
                         .toList(),
@@ -317,18 +356,57 @@ class FichaBannerLembretesIniciais extends StatelessWidget {
                   TextField(
                     controller: customCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Ou outro item superior (ex.: Ferramentas Aprimoradas)',
+                      labelText:
+                          'Ou outro item superior (ex.: Ferramentas Aprimoradas)',
                       isDense: true,
                     ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Espaços na mochila (item personalizado):',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: espacosCustom > 1
+                            ? () => setState(() => espacosCustom--)
+                            : null,
+                        icon: const Icon(Icons.remove_circle_outline, size: 19),
+                      ),
+                      Text(
+                        '$espacosCustom esp.',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: espacosCustom < 5
+                            ? () => setState(() => espacosCustom++)
+                            : null,
+                        icon: const Icon(Icons.add_circle_outline, size: 19),
+                      ),
+                    ],
                   ),
                 ] else ...[
                   TextField(
                     controller: customCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Descreva seus 10 itens alquímicos (até T\$ 500)',
+                      labelText:
+                          'Descreva seus 10 itens alquímicos (até T\$ 500)',
                       hintText: 'Ex.: 5x Fogo Alquímico, 5x Ácido',
                       isDense: true,
                     ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Carga: 10 itens alquímicos ocupam 5 espaços (0,5 esp. cada) na mochila.',
+                    style: TextStyle(fontSize: 11.5, color: Colors.black54),
                   ),
                 ],
                 const SizedBox(height: 18),
@@ -343,7 +421,10 @@ class FichaBannerLembretesIniciais extends StatelessWidget {
                         final desc = customCtrl.text.trim().isEmpty
                             ? 'Kit de 10 Itens Alquímicos (Protótipo)'
                             : '${customCtrl.text.trim()} (Protótipo)';
-                        cubit.resgatarPrototipoInventor(descricaoItem: desc);
+                        cubit.resgatarPrototipoInventor(
+                          descricaoItem: desc,
+                          espacos: 5,
+                        );
                       } else if (armaEscolhida != null &&
                           customCtrl.text.trim().isEmpty) {
                         final armaSup = armaEscolhida!.copyWith(
@@ -359,6 +440,7 @@ class FichaBannerLembretesIniciais extends StatelessWidget {
                             : customCtrl.text.trim();
                         cubit.resgatarPrototipoInventor(
                           descricaoItem: '$base ($melhoria • Protótipo)',
+                          espacos: espacosCustom,
                         );
                       }
                       Navigator.pop(ctx);
