@@ -4,14 +4,17 @@ import 'package:t20_creator/domain/entities/combate/combatente.dart';
 import 'package:t20_creator/domain/entities/combate/grid_tatico.dart';
 import 'package:t20_creator/domain/entities/combate/monstro.dart';
 import 'package:t20_creator/domain/entities/equipamento/arma.dart';
+import 'package:t20_creator/domain/entities/equipamento/protecao.dart';
 import 'package:t20_creator/domain/entities/personagem/atributos.dart';
 import 'package:t20_creator/domain/entities/personagem/classe.dart';
 import 'package:t20_creator/domain/entities/personagem/classe_do_personagem.dart';
 import 'package:t20_creator/domain/entities/personagem/personagem.dart';
 import 'package:t20_creator/domain/entities/personagem/poder.dart';
 import 'package:t20_creator/domain/entities/personagem/raca.dart';
+import 'package:t20_creator/domain/services/combate_services/calculadora_tatica_t20.dart';
 import 'package:t20_creator/domain/services/combate_services/dice_roll_service.dart';
 import 'package:t20_creator/domain/services/combate_services/motor_ataque_generico_service.dart';
+import 'package:t20_creator/domain/services/ficha_services/calculo_ficha_service.dart';
 import 'package:t20_creator/presentation/controllers/combate_controller/combate_cubit.dart';
 
 Classe _classe(String id, String nome) => Classe(
@@ -300,6 +303,134 @@ void main() {
         res.total,
         equals(res.dadosRolados.fold<int>(0, (a, b) => a + b)),
       );
+    });
+
+    test('Crítico Efetivo soma melhorias da arma + poderes do personagem (Crítico Brutal, Ataque Preciso, Bravata Imprudente, Mira Apurada)', () {
+      // 1. Bárbaro nv 6 (Crítico Brutal +1x) com Espada Longa Maciça (+1x) e Precisa (+1 margem):
+      // Base 19/x2 -> Precisa (18) + Maciça (x3) + Crítico Brutal (x4) = 18/x4!
+      final espadaMelhorada = _espadaLonga.copyWith(
+        melhorias: const ['PRECISA', 'MACICA'],
+      );
+      final barbaro6 = Personagem(
+        id: 'b6',
+        nome: 'Krag',
+        atributos: Personagem.inicial().atributos,
+        classes: [
+          ClasseDoPersonagem(
+            classeDefinicao: _classe('barbaro', 'Bárbaro'),
+            nivel: 6,
+          ),
+        ],
+        armas: [espadaMelhorada],
+      );
+      final critBarbaro = MotorAtaqueGenericoService.calcularCriticoEfetivo(
+        barbaro6,
+        espadaMelhorada,
+      );
+      expect(critBarbaro.margemAmeaca, equals(18));
+      expect(critBarbaro.multiplicadorCritico, equals(4));
+      expect(critBarbaro.formatado, equals('18/x4'));
+
+      // Preview da Ficha/LAN reflete exatamente o mesmo crítico efetivo!
+      final prevBarbaro = CalculoFichaService.prepararPreviewAtaqueArma(
+        barbaro6,
+        espadaMelhorada,
+      );
+      expect(prevBarbaro.margemAmeaca, equals(18));
+      expect(prevBarbaro.multiplicadorCritico, equals(4));
+      expect(prevBarbaro.criticoFormatado, equals('18/x4'));
+
+      // 2. Ataque Preciso (+2 margem, +1x) funciona sem escudo e NÃO aplica com escudo equipado
+      final espadachimSemEscudo = Personagem(
+        id: 'e1',
+        nome: 'Duelista',
+        atributos: Personagem.inicial().atributos,
+        poderesGerais: const [
+          Poder(
+            key: 'ataque_preciso',
+            nome: 'Ataque Preciso',
+            tipo: 'Combate',
+            descricao: '+2 margem e +1x com uma mão livre',
+          ),
+        ],
+      );
+      final critSemEscudo = MotorAtaqueGenericoService.calcularCriticoEfetivo(
+        espadachimSemEscudo,
+        _espadaLonga,
+      );
+      expect(critSemEscudo.margemAmeaca, equals(17)); // 19 - 2
+      expect(critSemEscudo.multiplicadorCritico, equals(3)); // x2 + 1
+
+      final espadachimComEscudo = espadachimSemEscudo.copyWith(
+        escudoEquipado: const Protecao(
+          key: 'escudo_leve',
+          nome: 'Escudo Leve',
+          tipo: TipoProtecao.escudoLeve,
+          bonusDefesa: 1,
+          penalidadeArmadura: -1,
+          espacos: 1,
+          precoEmTibares: 5,
+          descricao: 'Escudo leve',
+        ),
+      );
+      final critComEscudo = MotorAtaqueGenericoService.calcularCriticoEfetivo(
+        espadachimComEscudo,
+        _espadaLonga,
+      );
+      expect(critComEscudo.margemAmeaca, equals(19));
+      expect(critComEscudo.multiplicadorCritico, equals(2));
+
+      // 3. CalculadoraTaticaT20 usa margemAmeacaEfetiva e multiplicadorCriticoEfetivo por padrão
+      final eval = CalculadoraTaticaT20.calcularAvaliacaoAtaque(
+        modAtaqueTotal: 10,
+        modDanoTotal: 4,
+        defesaAlvo: 15,
+        arma: espadaMelhorada,
+      );
+      expect(eval.margemAmeaca, equals(18));
+      expect(eval.multiplicadorCritico, equals(3));
+    });
+
+    test('Todo personagem recebe Ataque Desarmado 1d3 não letal; armas naturais/desarmadas ignoram poderes de arma empunhada', () {
+      final comum = Personagem(
+        id: 'p_comum',
+        nome: 'Arcanista',
+        atributos: Personagem.inicial().atributos,
+        poderesGerais: const [
+          Poder(
+            key: 'ataque_preciso',
+            nome: 'Ataque Preciso',
+            tipo: 'Combate',
+            descricao: 'Arma empunhada',
+          ),
+          Poder(
+            key: 'estilo_duas_armas',
+            nome: 'Estilo de Duas Armas',
+            tipo: 'Combate',
+            descricao: 'Armas empunhadas',
+          ),
+        ],
+      );
+      final desarmados = comum.armasEfetivas
+          .where((a) => a.key == 'natural_ataque_desarmado')
+          .toList();
+      expect(desarmados, hasLength(1));
+      final soco = desarmados.first;
+      expect(soco.dano, equals('1d3'));
+      expect(soco.tipoDano, equals(TipoDanoArma.impacto));
+      expect(soco.ehDanoNaoLetalPadrao, isTrue);
+      expect(soco.ehNaturalOuDesarmada, isTrue);
+      expect(soco.espacos, equals(0));
+
+      // Não recebe Ataque Preciso (+2 margem, +1x) nem Estilo de Duas Armas
+      final critSoco = MotorAtaqueGenericoService.calcularCriticoEfetivo(
+        comum,
+        soco,
+      );
+      expect(critSoco.margemAmeaca, equals(20));
+      expect(critSoco.multiplicadorCritico, equals(2));
+      final opSoco = MotorAtaqueGenericoService.opcoesPara(comum, soco);
+      expect(opSoco.any((o) => o.id == 'geral_duas_armas'), isFalse);
     });
   });
 }

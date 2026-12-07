@@ -75,6 +75,8 @@ class CombateState extends Equatable {
   final VerticeGrid? centroAreaMagia;
   final List<AreaPersistenteCombate> areasPersistentes;
   final ReacaoPendenteCombate? reacaoPendente;
+  /// Chaves `'${combatenteId}:${arma.key}'` de armas de disparo aguardando recarga (Seção 8.3).
+  final Set<String> armasDescarregadas;
 
   const CombateState({
     this.filaIniciativa = const [],
@@ -99,6 +101,7 @@ class CombateState extends Equatable {
     this.centroAreaMagia,
     this.areasPersistentes = const [],
     this.reacaoPendente,
+    this.armasDescarregadas = const {},
   });
 
   Combatente? get combatenteAtual =>
@@ -141,6 +144,7 @@ class CombateState extends Equatable {
     List<AreaPersistenteCombate>? areasPersistentes,
     ReacaoPendenteCombate? reacaoPendente,
     bool limparReacaoPendente = false,
+    Set<String>? armasDescarregadas,
   }) {
     return CombateState(
       filaIniciativa: filaIniciativa ?? this.filaIniciativa,
@@ -173,6 +177,7 @@ class CombateState extends Equatable {
       reacaoPendente: limparReacaoPendente
           ? null
           : (reacaoPendente ?? this.reacaoPendente),
+      armasDescarregadas: armasDescarregadas ?? this.armasDescarregadas,
     );
   }
 
@@ -200,5 +205,6 @@ class CombateState extends Equatable {
     centroAreaMagia,
     areasPersistentes,
     reacaoPendente,
+    armasDescarregadas,
   ];
 }

@@ -23,6 +23,7 @@ class _FakeEncontroGateway implements AgentGateway {
   Future<Map<String, dynamic>> gerarJson({
     required String instrucaoSistema,
     required String promptUsuario,
+    List<FerramentaAgente> ferramentas = const [],
     Duration timeout = const Duration(seconds: 45),
   }) async {
     return {

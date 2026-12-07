@@ -31,9 +31,10 @@ class PropostaNotaSheet extends StatefulWidget {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF161622),
+      showDragHandle: true,
+      backgroundColor: AgenteSheetTokens.fundoSheet,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (_) => PropostaNotaSheet(
         agenteCubit: agenteCubit,
@@ -65,70 +66,43 @@ class _PropostaNotaSheetState extends State<PropostaNotaSheet> {
 
     return SafeArea(
       child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + bottomInset),
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + bottomInset),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [estilo.corPrimaria, estilo.corSecundaria],
-                      ),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(estilo.icone, color: Colors.white, size: 20),
-                  ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Co-Mestre • Rascunho Narrativo',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          'Sempre nasce privado (Somente Mestre) — nunca vai para a LAN',
-                          style: TextStyle(color: Colors.white60, fontSize: 11.5),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Fechar',
-                    icon: const Icon(Icons.close, color: Colors.white70),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
+              CabecalhoSheetAgente(
+                estilo: estilo,
+                iconeOverride: Icons.menu_book_rounded,
+                titulo: 'Co-Mestre • Rascunho Narrativo',
+                subtitulo:
+                    'Sempre nasce privado (Somente Mestre) — nunca vai para a LAN',
+                onFechar: () => Navigator.of(context).pop(),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
+              const Text(
+                'Tipo de rascunho',
+                style: TextStyle(
+                  color: AgenteSheetTokens.textoSecundario,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 8),
               Wrap(
-                spacing: 6,
-                runSpacing: 6,
+                spacing: 8,
+                runSpacing: 8,
                 children: TipoRascunhoNarrativo.values.map((t) {
-                  final ativo = _tipo == t;
-                  return ChoiceChip(
-                    label: Text(t.rotulo, style: const TextStyle(fontSize: 12)),
-                    selected: ativo,
-                    selectedColor: estilo.corPrimaria.withValues(alpha: 0.45),
-                    backgroundColor: const Color(0xFF222234),
-                    labelStyle: TextStyle(
-                      color: ativo ? Colors.amber.shade200 : Colors.white70,
-                    ),
-                    onSelected: (_) => setState(() => _tipo = t),
+                  return ChipOpcaoAgente(
+                    rotulo: t.rotulo,
+                    selecionado: _tipo == t,
+                    estilo: estilo,
+                    onTap: () => setState(() => _tipo = t),
                   );
                 }).toList(),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 key: const Key('campo_tema_nota_co_mestre'),
                 controller: _temaCtrl,
@@ -137,21 +111,35 @@ class _PropostaNotaSheetState extends State<PropostaNotaSheet> {
                 decoration: InputDecoration(
                   hintText:
                       'Pedido (ex.: carta misteriosa do vilão ou gancho na taverna)',
-                  hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
+                  hintStyle: const TextStyle(
+                    color: AgenteSheetTokens.textoHint,
+                    fontSize: 12.5,
+                  ),
                   counterStyle: const TextStyle(
-                    color: Colors.white38,
-                    fontSize: 10,
+                    color: AgenteSheetTokens.textoHint,
+                    fontSize: 10.5,
                   ),
                   filled: true,
-                  fillColor: const Color(0xFF222234),
-                  isDense: true,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide.none,
+                  fillColor: AgenteSheetTokens.superficieCampo,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(
+                      color: AgenteSheetTokens.bordaSutil,
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(
+                      color: estilo.corDestaque.withValues(alpha: 0.7),
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               BlocBuilder<
                 AgenteCubit<RascunhoNarrativoMestre>,
                 AgenteState<RascunhoNarrativoMestre>
@@ -164,12 +152,15 @@ class _PropostaNotaSheetState extends State<PropostaNotaSheet> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       SizedBox(
-                        height: 44,
+                        height: 46,
                         child: FilledButton.icon(
                           key: const Key('btn_consultar_co_mestre_nota'),
                           style: FilledButton.styleFrom(
                             backgroundColor: estilo.corPrimaria,
                             foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
                           ),
                           onPressed: carregando
                               ? null
@@ -186,12 +177,15 @@ class _PropostaNotaSheetState extends State<PropostaNotaSheet> {
                                     color: Colors.white,
                                   ),
                                 )
-                              : Icon(estilo.icone, size: 18),
+                              : const Icon(Icons.menu_book_rounded, size: 18),
                           label: Text(
                             carregando
                                 ? 'Redigindo rascunho...'
                                 : 'Consultar Co-Mestre',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
                           ),
                         ),
                       ),
@@ -204,13 +198,13 @@ class _PropostaNotaSheetState extends State<PropostaNotaSheet> {
                             child: Text(
                               'Preparando rascunho privado para sua sessão...',
                               style: TextStyle(
-                                color: Colors.white70,
+                                color: AgenteSheetTokens.textoSecundario,
                                 fontSize: 12,
                               ),
                             ),
                           ),
                         ),
-                        AgenteErro(:final erro) => _BannerNota(
+                        AgenteErro(:final erro) => BannerEstadoAgente(
                           icone: Icons.error_outline,
                           cor: Colors.redAccent,
                           mensagem: erro.mensagemUsuario,
@@ -224,9 +218,9 @@ class _PropostaNotaSheetState extends State<PropostaNotaSheet> {
                                   )
                               : null,
                         ),
-                        AgenteObsoleta(:final motivo) => _BannerNota(
+                        AgenteObsoleta(:final motivo) => BannerEstadoAgente(
                           icone: Icons.update,
-                          cor: Colors.amber,
+                          cor: AgenteSheetTokens.ouroArton,
                           mensagem: motivo,
                           rotuloAcao: 'Gerar novamente',
                           onAcao: () =>
@@ -234,6 +228,7 @@ class _PropostaNotaSheetState extends State<PropostaNotaSheet> {
                         ),
                         AgenteComProposta(:final proposta) => _ResultadoNota(
                           proposta: proposta,
+                          estilo: estilo,
                           onReportar: widget.onReportar,
                           onSalvar: () {
                             Navigator.of(context).pop();
@@ -255,11 +250,13 @@ class _PropostaNotaSheetState extends State<PropostaNotaSheet> {
 
 class _ResultadoNota extends StatelessWidget {
   final PropostaAgente<RascunhoNarrativoMestre> proposta;
+  final EstiloAgenteUi estilo;
   final VoidCallback onSalvar;
   final VoidCallback? onReportar;
 
   const _ResultadoNota({
     required this.proposta,
+    required this.estilo,
     required this.onSalvar,
     this.onReportar,
   });
@@ -268,18 +265,20 @@ class _ResultadoNota extends StatelessWidget {
   Widget build(BuildContext context) {
     final r = proposta.conteudo;
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFF202032),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.purpleAccent.withValues(alpha: 0.45)),
+        color: AgenteSheetTokens.superficieCard,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: estilo.corDestaque.withValues(alpha: 0.4),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Wrap(
             spacing: 6,
-            runSpacing: 4,
+            runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (proposta.exigeRotuloIa)
@@ -289,23 +288,27 @@ class _ResultadoNota extends StatelessWidget {
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.amber.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(12),
+                    color: AgenteSheetTokens.ouroArton.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: Colors.amber.withValues(alpha: 0.5),
+                      color: AgenteSheetTokens.ouroArton.withValues(alpha: 0.45),
                     ),
                   ),
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.auto_awesome, size: 12, color: Colors.amber),
+                      Icon(
+                        Icons.auto_awesome,
+                        size: 12,
+                        color: AgenteSheetTokens.ouroArton,
+                      ),
                       SizedBox(width: 4),
                       Text(
                         'Gerado por IA',
                         style: TextStyle(
-                          color: Colors.amber,
+                          color: AgenteSheetTokens.ouroArton,
                           fontSize: 11,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ],
@@ -314,10 +317,10 @@ class _ResultadoNota extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: Colors.redAccent.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(12),
+                  color: Colors.redAccent.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: Colors.redAccent.withValues(alpha: 0.5),
+                    color: Colors.redAccent.withValues(alpha: 0.45),
                   ),
                 ),
                 child: const Row(
@@ -330,7 +333,7 @@ class _ResultadoNota extends StatelessWidget {
                       style: TextStyle(
                         color: Colors.redAccent,
                         fontSize: 11,
-                        fontWeight: FontWeight.bold,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],
@@ -339,7 +342,7 @@ class _ResultadoNota extends StatelessWidget {
               if (onReportar != null)
                 TextButton.icon(
                   style: TextButton.styleFrom(
-                    foregroundColor: Colors.white54,
+                    foregroundColor: AgenteSheetTokens.textoSecundario,
                     visualDensity: VisualDensity.compact,
                   ),
                   onPressed: onReportar,
@@ -348,106 +351,67 @@ class _ResultadoNota extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Text(
             r.titulo,
             style: const TextStyle(
               color: Colors.white,
               fontSize: 14.5,
-              fontWeight: FontWeight.bold,
+              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 6),
           Text(
             r.conteudo,
-            style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+            style: const TextStyle(
+              color: AgenteSheetTokens.textoSecundario,
+              fontSize: 12.5,
+              height: 1.45,
+            ),
           ),
           if (r.itensChecklist.isNotEmpty) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             const Text(
               'Itens sugeridos para a checklist:',
               style: TextStyle(
-                color: Colors.amber,
+                color: AgenteSheetTokens.ouroArton,
                 fontSize: 11.5,
-                fontWeight: FontWeight.bold,
+                fontWeight: FontWeight.w700,
               ),
             ),
             const SizedBox(height: 4),
             for (final it in r.itensChecklist)
-              Text(
-                '• $it',
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Text(
+                  '• $it',
+                  style: const TextStyle(
+                    color: AgenteSheetTokens.textoSecundario,
+                    fontSize: 12,
+                  ),
+                ),
               ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           SizedBox(
-            height: 44,
+            height: 46,
             child: FilledButton.icon(
               key: const Key('btn_salvar_nota_privada'),
               style: FilledButton.styleFrom(
-                backgroundColor: Colors.amber.shade700,
-                foregroundColor: Colors.black,
+                backgroundColor: AgenteSheetTokens.ouroArton,
+                foregroundColor: const Color(0xFF1C1618),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
               onPressed: onSalvar,
               icon: const Icon(Icons.save_outlined, size: 18),
               label: const Text(
                 'Salvar nas Notas Privadas',
-                style: TextStyle(fontWeight: FontWeight.bold),
+                style: TextStyle(fontWeight: FontWeight.w700),
               ),
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _BannerNota extends StatelessWidget {
-  final IconData icone;
-  final Color cor;
-  final String mensagem;
-  final String? rotuloAcao;
-  final VoidCallback? onAcao;
-
-  const _BannerNota({
-    required this.icone,
-    required this.cor,
-    required this.mensagem,
-    this.rotuloAcao,
-    this.onAcao,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: cor.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: cor.withValues(alpha: 0.5)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icone, color: cor, size: 18),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  mensagem,
-                  style: const TextStyle(color: Colors.white, fontSize: 12.5),
-                ),
-              ),
-            ],
-          ),
-          if (rotuloAcao != null && onAcao != null) ...[
-            const SizedBox(height: 6),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(onPressed: onAcao, child: Text(rotuloAcao!)),
-            ),
-          ],
         ],
       ),
     );

@@ -457,10 +457,10 @@ void main() {
         await tester.tap(find.byKey(const Key('btn_subir_nivel_inicio')));
         await tester.pumpAndSettle();
         expect(
-          find.textContaining('Você tem certeza que quer subir de nível?'),
+          find.textContaining('Progressão & Multiclasse'),
           findsOneWidget,
         );
-        await tester.tap(find.text('Cancelar'));
+        await tester.tap(find.byIcon(Icons.close).first);
         await tester.pumpAndSettle();
         expect(cubit.personagem.nivelPersonagem, 1);
 
@@ -525,6 +525,12 @@ void main() {
         await tester.tap(find.byIcon(Icons.close));
         await tester.pumpAndSettle();
 
+        await tester.scrollUntilVisible(
+          find.text('+ Item'),
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.text('+ Item'));
         await tester.pumpAndSettle();
         expect(find.text('Mochila & Equipamentos'), findsOneWidget);
@@ -790,7 +796,7 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.scrollUntilVisible(
-          find.byKey(const Key('btn_multiclasse_evolucao')),
+          find.byKey(const Key('btn_subir_nivel_inicio')),
           250,
           scrollable: find.byType(Scrollable).first,
         );
@@ -798,11 +804,8 @@ void main() {
         final btnSubir = tester.widget<FilledButton>(
           find.byKey(const Key('btn_subir_nivel_inicio')),
         );
-        final btnMulti = tester.widget<FilledButton>(
-          find.byKey(const Key('btn_multiclasse_evolucao')),
-        );
         expect(btnSubir.onPressed, isNull);
-        expect(btnMulti.onPressed, isNull);
+        expect(find.byKey(const Key('btn_multiclasse_evolucao')), findsNothing);
 
         // DialogLevelUpWizard bloqueia o botão de magia quando magiasPendentes == 0
         final resumo = ResumoLevelUp.calcular(

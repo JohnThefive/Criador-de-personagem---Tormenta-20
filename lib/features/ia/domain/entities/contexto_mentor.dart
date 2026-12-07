@@ -9,16 +9,27 @@ class CandidatoPoderLegal extends Equatable {
   final String nome;
   final String categoria;
   final String resumoCurto;
+  final String descricaoCompleta;
+  final String preRequisitoTexto;
 
   const CandidatoPoderLegal({
     required this.key,
     required this.nome,
     required this.categoria,
     required this.resumoCurto,
+    this.descricaoCompleta = '',
+    this.preRequisitoTexto = '',
   });
 
   @override
-  List<Object?> get props => [key, nome, categoria, resumoCurto];
+  List<Object?> get props => [
+    key,
+    nome,
+    categoria,
+    resumoCurto,
+    descricaoCompleta,
+    preRequisitoTexto,
+  ];
 }
 
 /// Contexto mínimo e puramente do jogador para sugestão de poderes no Level Up (RF-IA1).
@@ -30,9 +41,15 @@ class ContextoMentorLevelUp extends Equatable {
   final int nivelTotal;
   final String racaNome;
   final String? caminhoNome;
+  final String? origemNome;
+  final String? divindadeNome;
   final Map<String, int> atributos;
+  final List<String> periciasTreinadas;
   final List<String> poderesPossuidos;
   final List<String> magiasPossuidas;
+  final List<String> armasEquipadas;
+  final String? armaduraEquipada;
+  final String? escudoEquipado;
   final int poderesPendentes;
   final String objetivo;
   final List<CandidatoPoderLegal> candidatosLegais;
@@ -45,9 +62,15 @@ class ContextoMentorLevelUp extends Equatable {
     required this.nivelTotal,
     required this.racaNome,
     this.caminhoNome,
+    this.origemNome,
+    this.divindadeNome,
     required this.atributos,
+    this.periciasTreinadas = const [],
     required this.poderesPossuidos,
     this.magiasPossuidas = const [],
+    this.armasEquipadas = const [],
+    this.armaduraEquipada,
+    this.escudoEquipado,
     required this.poderesPendentes,
     required this.objetivo,
     required this.candidatosLegais,
@@ -92,9 +115,15 @@ class ContextoMentorLevelUp extends Equatable {
     nivelTotal,
     racaNome,
     caminhoNome,
+    origemNome,
+    divindadeNome,
     atributos,
+    periciasTreinadas,
     poderesPossuidos,
     magiasPossuidas,
+    armasEquipadas,
+    armaduraEquipada,
+    escudoEquipado,
     poderesPendentes,
     objetivo,
     candidatosLegais,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../domain/entities/equipamento/municao.dart';
 import '../../../../domain/entities/personagem/personagem.dart';
 import '../../../../domain/services/ficha_services/regras_carga_service.dart';
 import '../../../controllers/ficha_controller/ficha_cubit.dart';
@@ -492,6 +493,103 @@ class AbaInventarioView extends StatelessWidget {
             const SizedBox(height: 12),
 
             // 3. MOCHILA / ITENS (USO FREQUENTE — ACIMA DOS SLOTS VAZIOS!)
+            // SEÇÃO DE MUNIÇÕES (Seção 8 — Pacotes de 20 = 1 esp.)
+            _buildSecaoHeader(
+              context,
+              titulo: 'Munições (${p.municoes.length})',
+              rotuloBotao: '+ Pacote',
+              onPressed: () => _abrirDialogAdicionarMunicao(context, cubit),
+            ),
+            const SizedBox(height: 6),
+            if (p.municoes.isEmpty)
+              _buildEstadoVazio(
+                context,
+                'Sem munições (Flechas, Virotes, Pedras ou Balas). Toque em "+ Pacote" para adicionar 20 un. (1 esp.).',
+              )
+            else
+              Card(
+                margin: EdgeInsets.zero,
+                color: FichaTokens.card(context),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: FichaTokens.border(context)),
+                ),
+                child: Column(
+                  children: p.municoes.map((m) {
+                    final armasCompativeis = p.armas
+                        .where((a) => a.tipoMunicaoAssociada == m.tipo)
+                        .toList();
+                    return ListTile(
+                      dense: true,
+                      title: Text(
+                        '${m.nomeExibicao} • ${m.quantidade} un.',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                          color: FichaTokens.textPrimary(context),
+                        ),
+                      ),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${m.espacosOcupados} espaço${m.espacosOcupados == 1 ? "" : "s"} (20 un./esp.)',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: FichaTokens.textSecondary(context),
+                            ),
+                          ),
+                          if (armasCompativeis.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Wrap(
+                                spacing: 4,
+                                runSpacing: 4,
+                                children: armasCompativeis.map((a) {
+                                  final equipada =
+                                      p.municaoEquipadaPara(a)?.id == m.id;
+                                  return ChoiceChip(
+                                    label: Text(
+                                      equipada
+                                          ? 'Equipada: ${a.nome}'
+                                          : 'Equipar em ${a.nome}',
+                                      style: const TextStyle(fontSize: 10.5),
+                                    ),
+                                    selected: equipada,
+                                    visualDensity: VisualDensity.compact,
+                                    onSelected: (_) => cubit
+                                        .equiparMunicaoNaArma(a.key, m.id),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                        ],
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Usar 1 unidade',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.remove_circle_outline, size: 18),
+                            onPressed: () =>
+                                cubit.alterarQuantidadeMunicao(m.id, -1),
+                          ),
+                          IconButton(
+                            tooltip: 'Adicionar +20 unidades',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.add_circle_outline, size: 18),
+                            onPressed: () =>
+                                cubit.alterarQuantidadeMunicao(m.id, 20),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            const SizedBox(height: 16),
+
             _buildSecaoHeader(
               context,
               titulo: 'Mochila & Itens (${p.itensInventario.length})',
@@ -608,7 +706,10 @@ class AbaInventarioView extends StatelessWidget {
                 children: [
                   ListTile(
                     dense: true,
-                    leading: const Icon(Icons.shield_outlined),
+                    leading: Icon(
+                      Icons.shield_outlined,
+                      color: p.armaduraSemProficiencia ? Colors.redAccent : null,
+                    ),
                     title: Text(
                       p.ehGolem
                           ? 'Armadura: Chassi de Golem (+2 Def)'
@@ -618,8 +719,33 @@ class AbaInventarioView extends StatelessWidget {
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     subtitle: p.armaduraEquipada != null
-                        ? Text(
-                            'Defesa +${p.armaduraEquipada!.bonusDefesaEfetivo} • Pen. -${p.armaduraEquipada!.penalidadeArmaduraEfetiva.abs()} • ${p.armaduraEquipada!.espacosEfetivos} esp.',
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Defesa +${p.armaduraEquipada!.bonusDefesaEfetivo} • Pen. -${p.armaduraEquipada!.penalidadeArmaduraEfetiva.abs()} • ${p.armaduraEquipada!.espacosEfetivos} esp.',
+                              ),
+                              if (p.usaArmaduraPesada || p.armaduraSemProficiencia)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    children: [
+                                      if (p.usaArmaduraPesada)
+                                        _buildTagProtecao(
+                                          'Pesada: sem DES na Def • -3m desloc.',
+                                          const Color(0xFFB45309),
+                                        ),
+                                      if (p.armaduraSemProficiencia)
+                                        _buildTagProtecao(
+                                          'Sem Proficiência (-${p.armaduraEquipada!.penalidadeArmaduraEfetiva.abs()} em FOR/DES)',
+                                          const Color(0xFFDC2626),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                            ],
                           )
                         : null,
                     trailing: const Icon(Icons.chevron_right),
@@ -628,7 +754,10 @@ class AbaInventarioView extends StatelessWidget {
                   const Divider(height: 1),
                   ListTile(
                     dense: true,
-                    leading: const Icon(Icons.security_outlined),
+                    leading: Icon(
+                      Icons.security_outlined,
+                      color: p.escudoSemProficiencia ? Colors.redAccent : null,
+                    ),
                     title: Text(
                       p.escudoEquipado != null
                           ? 'Escudo: ${p.escudoEquipado!.nome}'
@@ -636,8 +765,67 @@ class AbaInventarioView extends StatelessWidget {
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     subtitle: p.escudoEquipado != null
-                        ? Text(
-                            'Defesa +${p.escudoEquipado!.bonusDefesaEfetivo} • Pen. -${p.escudoEquipado!.penalidadeArmaduraEfetiva.abs()}',
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Defesa +${p.escudoEquipado!.bonusDefesaEfetivo} • Pen. -${p.escudoEquipado!.penalidadeArmaduraEfetiva.abs()} • ${p.escudoEquipado!.espacosEfetivos} esp.',
+                              ),
+                              if (p.escudoSemProficiencia ||
+                                  p.escudoComDefesaSuspensa)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    children: [
+                                      if (p.escudoSemProficiencia)
+                                        _buildTagProtecao(
+                                          'Sem Proficiência (-${p.escudoEquipado!.penalidadeArmaduraEfetiva.abs()} em FOR/DES)',
+                                          const Color(0xFFDC2626),
+                                        ),
+                                      if (p.escudoComDefesaSuspensa)
+                                        _buildTagProtecao(
+                                          'Defesa suspensa até próximo turno',
+                                          const Color(0xFFD97706),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              if (p.armaGolpeEscudo != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: OutlinedButton.icon(
+                                    key: const Key('btn_golpear_com_escudo'),
+                                    style: OutlinedButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.sports_mma_rounded,
+                                      size: 14,
+                                    ),
+                                    label: Text(
+                                      'Golpear com Escudo (${p.armaGolpeEscudo!.dano} • suspende Def)',
+                                      style: const TextStyle(fontSize: 11.5),
+                                    ),
+                                    onPressed: () async {
+                                      final armaEsc = p.armaGolpeEscudo!;
+                                      await cubit
+                                          .suspenderDefesaEscudoAteProximoTurno();
+                                      if (!context.mounted) return;
+                                      mostrarDialogoAtaqueArma(
+                                        context,
+                                        personagem: cubit.personagem,
+                                        arma: armaEsc,
+                                      );
+                                    },
+                                  ),
+                                ),
+                            ],
                           )
                         : null,
                     trailing: const Icon(Icons.chevron_right),
@@ -688,6 +876,138 @@ class AbaInventarioView extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+
+  Future<void> _abrirDialogAdicionarMunicao(
+    BuildContext context,
+    FichaCubit cubit,
+  ) async {
+    TipoMunicao tipo = TipoMunicao.flechas;
+    final melhoriasSel = <String>{};
+    bool descontarTibares = true;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final precoTotal = FichaCubit.calcularPrecoPacoteMunicao(
+            tipo,
+            melhorias: melhoriasSel.toList(),
+          );
+          final precoTotalFmt = precoTotal % 1 == 0
+              ? 'T\$ ${precoTotal.toInt()}'
+              : 'T\$ ${precoTotal.toStringAsFixed(1)}';
+          return AlertDialog(
+            title: const Text('Adicionar Pacote de Munição (20 un.)'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: TipoMunicao.values.map((t) {
+                      final preco = t.precoPacoteTibares ==
+                              t.precoPacoteTibares.roundToDouble()
+                          ? 'T\$ ${t.precoPacoteTibares.round()}'
+                          : 'T\$ ${t.precoPacoteTibares.toStringAsFixed(1)}';
+                      return ChoiceChip(
+                        label: Text('${t.nome} ($preco)'),
+                        selected: tipo == t,
+                        onSelected: (_) => setModalState(() => tipo = t),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Melhoria opcional (preço = metade da arma, não acumula com melhoria equivalente da arma):',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: const [
+                      ('CERTEIRA', 'Certeira (+1 Atq)'),
+                      ('CRUEL', 'Cruel (+1 Dano)'),
+                      ('PRECISA', 'Precisa (+1 Margem)'),
+                      ('MACICA', 'Maciça (+1x Crítico)'),
+                    ].map((par) {
+                      final sel = melhoriasSel.contains(par.$1);
+                      return FilterChip(
+                        label: Text(par.$2, style: const TextStyle(fontSize: 11)),
+                        selected: sel,
+                        onSelected: (v) => setModalState(() {
+                          if (v) {
+                            melhoriasSel.add(par.$1);
+                          } else {
+                            melhoriasSel.remove(par.$1);
+                          }
+                        }),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text(
+                      'Descontar $precoTotalFmt do inventário',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    value: descontarTibares,
+                    onChanged: (v) => setModalState(() => descontarTibares = v),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  Navigator.of(ctx).pop();
+                  await cubit.adicionarPacoteMunicao(
+                    tipo,
+                    melhorias: melhoriasSel.toList(),
+                    descontarTibares: descontarTibares,
+                  );
+                },
+                child: Text(
+                  descontarTibares
+                      ? 'Comprar ($precoTotalFmt)'
+                      : 'Adicionar grátis',
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildTagProtecao(String texto, Color cor) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: cor.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: cor.withValues(alpha: 0.6)),
+      ),
+      child: Text(
+        texto,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: cor,
+        ),
+      ),
     );
   }
 

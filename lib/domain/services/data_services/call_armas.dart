@@ -80,6 +80,12 @@ class BancoDeArmas {
                 item['alcance_ataque'],
               );
             }
+            if (item['recarregar'] != null) {
+              final tagRecarga = 'recarregar:${item['recarregar']}'.toLowerCase();
+              if (!propriedades.contains(tagRecarga)) {
+                propriedades.add(tagRecarga);
+              }
+            }
           }
         }
 

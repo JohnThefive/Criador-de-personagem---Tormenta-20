@@ -12,6 +12,8 @@ class OpcaoModificadorAtaque {
   final int custoPm;
   final int bonusAtaque;
   final int bonusDano;
+  final int bonusMargemAmeaca; // ex: +2 reduz margem de 19 para 17
+  final int bonusMultiplicadorCritico; // ex: +1 aumenta x2 para x3
   final String? dadoExtra; // ex: '2d6', '1d8', '1d4'
   final bool ataqueAdicional; // true = não consome Ação Padrão
   final bool ativoPorPadrao;
@@ -23,10 +25,31 @@ class OpcaoModificadorAtaque {
     this.custoPm = 0,
     this.bonusAtaque = 0,
     this.bonusDano = 0,
+    this.bonusMargemAmeaca = 0,
+    this.bonusMultiplicadorCritico = 0,
     this.dadoExtra,
     this.ataqueAdicional = false,
     this.ativoPorPadrao = false,
   });
+}
+
+/// Resultado consolidado da margem de ameaça e do multiplicador de crítico efetivos
+/// combinando a arma base + melhorias/encantos + poderes do personagem (T20 JdA).
+class CriticoEfetivoArma {
+  final int margemAmeaca;
+  final int multiplicadorCritico;
+  final List<String> fontes;
+
+  const CriticoEfetivoArma({
+    required this.margemAmeaca,
+    required this.multiplicadorCritico,
+    this.fontes = const [],
+  });
+
+  String get formatado {
+    final m = margemAmeaca < 20 ? '$margemAmeaca/' : '';
+    return '${m}x$multiplicadorCritico';
+  }
 }
 
 /// Motor genérico de ataques com armas (Arena, LAN e Ficha) cobrindo:
@@ -68,6 +91,81 @@ class MotorAtaqueGenericoService {
       }
     }
     return total;
+  }
+
+  /// Calcula a margem de ameaça e o multiplicador de crítico efetivos
+  /// somando características inatas da arma + melhorias/encantos + poderes do personagem:
+  /// - Crítico Brutal (Bárbaro nv 6+): +1 no multiplicador de crítico
+  /// - Ataque Preciso (Geral, arma corpo a corpo de uma mão ou leve, sem escudo): +2 margem, +1 multiplicador
+  /// - Bravata Imprudente (Bucaneiro): +2 margem de ameaça
+  /// - Mira Apurada (Geral, à distância quando mirando): +2 margem de ameaça
+  /// - Ponto Fraco (Caçador, contra presa marcada): +2 margem de ameaça
+  /// - Aumento de Crítico / Precisão / Letalidade (poderes/efeitos extras passados nos chips)
+  static CriticoEfetivoArma calcularCriticoEfetivo(
+    Personagem p,
+    Arma arma, {
+    bool mirou = false,
+    bool presaMarcada = false,
+    int bonusMargemExtra = 0,
+    int bonusMultiplicadorExtra = 0,
+  }) {
+    int margem = arma.margemAmeacaEfetiva;
+    int mult = arma.multiplicadorCriticoEfetivo;
+    final fontes = <String>[];
+
+    if (arma.encantos.contains('AMEACADORA')) fontes.add('Ameaçadora');
+    if (arma.melhorias.contains('PRECISA')) fontes.add('Precisa');
+    if (arma.melhorias.contains('MATERIAL_MITRAL')) fontes.add('Mitral');
+    if (arma.melhorias.contains('MACICA')) fontes.add('Maciça');
+
+    // Bárbaro nv 6+ — Crítico Brutal (+1 no multiplicador de crítico; +2 se também tiver poder/efeito adicional explícito)
+    final nvBarbaro = _nivelClasse(p, 'barbaro');
+    if (nvBarbaro >= 6 || _temPoder(p, 'critico brutal')) {
+      mult += 1;
+      fontes.add('Crítico Brutal (+1x)');
+    }
+
+    // Poder Geral — Ataque Preciso (+2 margem e +1 multiplicador com arma empunhada de 1 mão ou leve, sem escudo)
+    if (_temPoder(p, 'ataque preciso') &&
+        !arma.ehNaturalOuDesarmada &&
+        arma.ehCorpoACorpo &&
+        arma.empunhadura != EmpunhaduraArma.duasMaos &&
+        p.escudoEquipado == null) {
+      margem -= 2;
+      mult += 1;
+      fontes.add('Ataque Preciso (+2 margem, +1x)');
+    }
+
+    // Bucaneiro — Bravata Imprudente (+2 margem de ameaça)
+    if (_temPoder(p, 'bravata imprudente')) {
+      margem -= 2;
+      fontes.add('Bravata Imprudente (+2 margem)');
+    }
+
+    // Geral — Mira Apurada (+2 margem de ameaça ao mirar com arma à distância)
+    if (mirou && arma.ehADistancia && _temPoder(p, 'mira apurada')) {
+      margem -= 2;
+      fontes.add('Mira Apurada (+2 margem)');
+    }
+
+    // Caçador — Ponto Fraco (+2 margem de ameaça contra presa marcada)
+    if (presaMarcada && _temPoder(p, 'ponto fraco')) {
+      margem -= 2;
+      fontes.add('Ponto Fraco (+2 margem)');
+    }
+
+    if (bonusMargemExtra > 0) {
+      margem -= bonusMargemExtra;
+    }
+    if (bonusMultiplicadorExtra > 0) {
+      mult += bonusMultiplicadorExtra;
+    }
+
+    return CriticoEfetivoArma(
+      margemAmeaca: margem.clamp(1, 20),
+      multiplicadorCritico: max(2, mult),
+      fontes: List.unmodifiable(fontes),
+    );
   }
 
   /// Gera as armas naturais raciais e o ataque desarmado (Briga / Estilo Desarmado)
@@ -178,7 +276,7 @@ class MotorAtaqueGenericoService {
       );
     }
 
-    // 2. Combate Desarmado (Lutador: Briga escala por nível; ou Estilo Desarmado; ou fallback sem armas)
+    // 2. Combate Desarmado (Lutador: Briga; Estilo Desarmado; ou Ataque Desarmado básico 1d3 não letal para qualquer criatura)
     final nvLutador = _nivelClasse(p, 'lutador');
     final temEstiloDesarmado = _temPoder(p, 'estilo desarmado');
     if (nvLutador > 0 || temEstiloDesarmado) {
@@ -202,9 +300,28 @@ class MotorAtaqueGenericoService {
           alcance: '1,5m',
           tipoDano: TipoDanoArma.impacto,
           espacos: 0,
+          propriedades: const ['desarmado'],
           descricao: nvLutador > 0
               ? 'Briga (Lutador nv $nvLutador): dano desarmado letal escalonado.'
               : 'Estilo Desarmado: ataques desarmados causam 1d6 de dano letal.',
+        ),
+      );
+    } else if (p.formaSelvagemAtiva == null) {
+      // Todo personagem possui um único ataque desarmado (1d3 impacto não letal)
+      resultado.add(
+        const Arma(
+          key: 'natural_ataque_desarmado',
+          nome: 'Ataque Desarmado',
+          proficiencia: ProficienciaArma.simples,
+          empunhadura: EmpunhaduraArma.leve,
+          proposito: PropositoArma.corpoACorpo,
+          dano: '1d3',
+          alcance: '1,5m',
+          tipoDano: TipoDanoArma.impacto,
+          espacos: 0,
+          propriedades: ['desarmado', 'nao_letal'],
+          descricao:
+              'Soco, chute ou golpe com o próprio corpo. Arma leve corpo a corpo, dano de impacto não letal (1d3). Não afetado por efeitos de objetos/armas empunhadas.',
         ),
       );
     }
@@ -693,14 +810,19 @@ class MotorAtaqueGenericoService {
     }
 
     // === PODERES GERAIS DE COMBATE ===
-    if (_temPoder(p, 'estilo de duas armas')) {
+    // Seção 6.5: Armas Duplas contam como 1 mão + leve para Estilo de Duas Armas
+    // Armas naturais/desarmadas não são empunhadas, portanto não acionam Estilo de Duas Armas
+    final compativelDuasArmas = !arma.ehNaturalOuDesarmada &&
+        (arma.ehDupla || arma.empunhadura != EmpunhaduraArma.duasMaos);
+    if (_temPoder(p, 'estilo de duas armas') && compativelDuasArmas) {
       final temAmbidestria = _temPoder(p, 'ambidestria');
+      final sufixoDupla = arma.ehDupla ? ' • Arma Dupla' : '';
       opcoes.add(
         OpcaoModificadorAtaque(
           id: 'geral_duas_armas',
           nome: temAmbidestria
-              ? 'Ambidestria (2º Ataque)'
-              : 'Estilo de Duas Armas (-2 Atq)',
+              ? 'Ambidestria (2º Ataque$sufixoDupla)'
+              : 'Estilo de Duas Armas (-2 Atq$sufixoDupla)',
           resumo: temAmbidestria
               ? '0 PM • ataque com arma secundária sem penalidade'
               : '0 PM • ataque secundário (-2 nos ataques)',

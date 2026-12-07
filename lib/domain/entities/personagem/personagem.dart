@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:t20_creator/domain/entities/personagem/poder.dart';
 import '../equipamento/arma.dart';
+import '../equipamento/municao.dart';
 import '../equipamento/protecao.dart';
 import '../equipamento/item_vestido.dart';
 import 'proficiencias.dart';
@@ -44,6 +45,9 @@ class Personagem {
   final List<ItemVestido>
   itensVestidosExtras; // Slots 2, 3 e 4 de itens vestidos (Slot 1 = armaduraEquipada)
   final List<Arma> armas; // Armas equipadas/carregadas
+  final List<Municao> municoes; // Pacotes de munições (20 un. = 1 esp.)
+  final Map<String, String>
+  municaoEquipadaPorArma; // arma.key -> municao.id
   final Protecao? armaduraEquipada; // Armadura equipada (Slot 1 vestido)
   final Protecao? escudoEquipado; // Escudo equipado (Empunhado)
   final int tibaresCobre; // TC (0,1 T$)
@@ -139,6 +143,8 @@ class Personagem {
     this.itensInventario = const [],
     this.itensVestidosExtras = const [],
     this.armas = const [],
+    this.municoes = const [],
+    this.municaoEquipadaPorArma = const {},
     this.armaduraEquipada,
     this.escudoEquipado,
     this.tibaresCobre = 0,
@@ -291,6 +297,8 @@ class Personagem {
     List<String>? itensInventario,
     List<ItemVestido>? itensVestidosExtras,
     List<Arma>? armas,
+    List<Municao>? municoes,
+    Map<String, String>? municaoEquipadaPorArma,
     Protecao? armaduraEquipada,
     bool anularArmadura = false,
     Protecao? escudoEquipado,
@@ -368,6 +376,9 @@ class Personagem {
       itensInventario: itensInventario ?? this.itensInventario,
       itensVestidosExtras: itensVestidosExtras ?? this.itensVestidosExtras,
       armas: armas ?? this.armas,
+      municoes: municoes ?? this.municoes,
+      municaoEquipadaPorArma:
+          municaoEquipadaPorArma ?? this.municaoEquipadaPorArma,
       armaduraEquipada: anularArmadura
           ? null
           : (armaduraEquipada ?? this.armaduraEquipada),
@@ -1247,7 +1258,7 @@ class Personagem {
     return 10 +
         modDesAplicado +
         bonusArmadura +
-        bonusEscudo +
+        (escudoComDefesaSuspensa ? 0 : bonusEscudo) +
         bonusRacialDefesa +
         bonusFormaDefesa +
         bonusCompanheiroDefesa +
@@ -1279,21 +1290,78 @@ class Personagem {
     return total;
   }
 
-  /// Verifica se o personagem está usando armadura ou escudo sem a proficiência necessária
-  bool get usaProtecaoSemProficiencia {
-    if (armaduraEquipada != null) {
-      if (armaduraEquipada!.ehArmaduraPesada &&
-          !temProficienciaArmadurasPesadas) {
-        return true;
-      }
-      if (armaduraEquipada!.ehArmaduraLeve && !temProficienciaArmadurasLeves) {
-        return true;
-      }
-    }
-    if (escudoEquipado != null && !temProficienciaEscudos) {
-      return true;
-    }
+  /// Verifica separadamente se a armadura equipada está sem proficiência (Seção 4.1).
+  bool get armaduraSemProficiencia {
+    final arm = armaduraEquipada;
+    if (arm == null) return false;
+    if (arm.ehArmaduraPesada && !temProficienciaArmadurasPesadas) return true;
+    if (arm.ehArmaduraLeve && !temProficienciaArmadurasLeves) return true;
     return false;
+  }
+
+  /// Verifica separadamente se o escudo equipado está sem proficiência (Seção 4.1).
+  bool get escudoSemProficiencia =>
+      escudoEquipado != null && !temProficienciaEscudos;
+
+  /// Verifica se o personagem está usando armadura ou escudo sem a proficiência necessária
+  bool get usaProtecaoSemProficiencia =>
+      armaduraSemProficiencia || escudoSemProficiencia;
+
+  /// Seção 3.2: verdadeiro quando o bônus defensivo do escudo foi suspenso até o próximo turno (Golpe com Escudo).
+  bool get escudoComDefesaSuspensa => efeitosTemporarios.any(
+        (e) => e.ativo && e.id == 'escudo_defesa_suspensa',
+      );
+
+  /// Seção 3.2: gera o ataque pontual com escudo quando o personagem tem proficiência em armas marciais.
+  /// Escudos NÃO são classificados como armas (não entram em `armas` nem em `armasEfetivas`).
+  Arma? get armaGolpeEscudo {
+    final esc = escudoEquipado;
+    if (esc == null || !temProficienciaMarcial) return null;
+    return Arma(
+      key: 'golpe_escudo',
+      nome: 'Golpe com ${esc.nome}',
+      proficiencia: ProficienciaArma.marcial,
+      empunhadura: esc.ehEscudoLeve
+          ? EmpunhaduraArma.leve
+          : EmpunhaduraArma.umaMao,
+      proposito: PropositoArma.corpoACorpo,
+      dano: esc.danoAtaque ?? (esc.ehEscudoLeve ? '1d4' : '1d6'),
+      margemAmeaca: 20,
+      multiplicadorCritico: esc.multiplicadorCriticoAtaque,
+      tipoDano: TipoDanoArma.impacto,
+      alcance: '1,5m',
+      espacos: 0,
+      propriedades: const ['golpe_escudo'],
+      descricao:
+          'Ataque com escudo (requer proficiência em armas marciais). Suspende o bônus defensivo do escudo até o próximo turno.',
+    );
+  }
+
+  /// Seções 4.1 e 5.3: calcula separadamente por equipamento a penalidade de armadura aplicável à [pericia],
+  /// sem nunca duplicar a penalidade de um mesmo equipamento e sem aplicar automaticamente a Atletismo fora de natação.
+  int penalidadeArmaduraParaPericia(
+    Pericia pericia, {
+    bool ehNatacao = false,
+  }) {
+    final sofreConvencional =
+        pericia.penalidadeArmadura ||
+        (ehNatacao && pericia.key.toUpperCase() == 'ATLETISMO');
+    final attr = atributoChaveEfetivoPericia(pericia).toUpperCase();
+    final ehForOuDes = attr == 'FOR' || attr == 'DES';
+
+    if (sofreConvencional) {
+      return penalidadeArmaduraTotal;
+    }
+    if (!ehForOuDes) return 0;
+
+    int penSemProf = 0;
+    if (armaduraSemProficiencia) {
+      penSemProf += armaduraEquipada!.penalidadeArmaduraEfetiva.abs();
+    }
+    if (escudoSemProficiencia) {
+      penSemProf += escudoEquipado!.penalidadeArmaduraEfetiva.abs();
+    }
+    return penSemProf;
   }
 
   // PV do Foco Mágico (Regra Específica do Arcanista Bruxo)
@@ -1374,8 +1442,9 @@ class Personagem {
   // Cálculo final da perícia
   int getValorPericia(String periciaKey, {int? penalidadeArmaduraCustom}) {
     final pericia = BancoDePericias.getByKey(periciaKey);
-    final penalidade = penalidadeArmaduraCustom ?? penalidadeArmaduraTotal;
-    final penalidadeAplicada = periciaSofrePenalidade(pericia) ? penalidade : 0;
+    final penalidadeAplicada = penalidadeArmaduraCustom != null
+        ? (periciaSofrePenalidade(pericia) ? penalidadeArmaduraCustom : 0)
+        : penalidadeArmaduraParaPericia(pericia);
     final attrEfetivo = atributoChaveEfetivoPericia(pericia);
 
     return (nivelPersonagem / 2).floor() +
@@ -1440,6 +1509,37 @@ class Personagem {
       RegrasCargaService.calcularLimiteCarga(getValorFinal('FOR')) +
       MotorModificadoresService.calcularBonusDeclarativoLimiteCarga(this);
 
+  /// Retorna a munição equipada para [arma] (ou a primeira compatível com quantidade > 0).
+  Municao? municaoEquipadaPara(Arma arma) {
+    final tipo = arma.tipoMunicaoAssociada;
+    if (tipo == null) return null;
+    final idEquipado = municaoEquipadaPorArma[arma.key];
+    if (idEquipado != null) {
+      final escolhida = municoes
+          .where((m) => m.id == idEquipado && m.tipo == tipo && m.quantidade > 0)
+          .firstOrNull;
+      if (escolhida != null) return escolhida;
+    }
+    return municoes
+        .where((m) => m.tipo == tipo && m.quantidade > 0)
+        .firstOrNull;
+  }
+
+  /// Consome [qtd] unidades da munição equipada em [arma], retornando o personagem atualizado.
+  /// Se não houver munição compatível disponível, retorna `null`.
+  Personagem? consumirMunicaoParaArma(Arma arma, {int qtd = 1}) {
+    final mun = municaoEquipadaPara(arma);
+    if (mun == null || mun.quantidade < qtd) return null;
+    final novas = municoes
+        .map(
+          (m) => m.id == mun.id
+              ? m.copyWith(quantidade: (m.quantidade - qtd).clamp(0, 9999))
+              : m,
+        )
+        .toList();
+    return copyWith(municoes: novas);
+  }
+
   late final int cargaAtual = RegrasCargaService.calcularEspacosOcupados(
     armas: armas,
     itensInventario: itensInventario,
@@ -1447,6 +1547,7 @@ class Personagem {
     escudo: escudoEquipado,
     engenhocas: engenhocas,
     itensVestidosExtras: itensVestidosExtras,
+    municoes: municoes,
   );
 
   bool get estaSobrecarregado => cargaAtual > limiteCarga;

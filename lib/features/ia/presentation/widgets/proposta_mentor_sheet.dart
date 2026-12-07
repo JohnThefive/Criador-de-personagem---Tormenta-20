@@ -31,9 +31,10 @@ class PropostaMentorSheet extends StatefulWidget {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF161622),
+      showDragHandle: true,
+      backgroundColor: AgenteSheetTokens.fundoSheet,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (_) => PropostaMentorSheet(
         agenteCubit: agenteCubit,
@@ -79,106 +80,106 @@ class _PropostaMentorSheetState extends State<PropostaMentorSheet> {
 
     return SafeArea(
       child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + bottomInset),
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + bottomInset),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [estilo.corPrimaria, estilo.corSecundaria],
-                      ),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(estilo.icone, color: Colors.white, size: 20),
-                  ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Pedir ao Sábio',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          'Sugestões dentro dos poderes legais do seu nível',
-                          style: TextStyle(color: Colors.white60, fontSize: 12),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Fechar',
-                    icon: const Icon(Icons.close, color: Colors.white70),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
+              CabecalhoSheetAgente(
+                estilo: estilo,
+                titulo: 'Pedir ao Sábio',
+                subtitulo: 'Sugestões dentro dos poderes legais do seu nível',
+                onFechar: () => Navigator.of(context).pop(),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
+              const Text(
+                'Foco da build',
+                style: TextStyle(
+                  color: AgenteSheetTokens.textoSecundario,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 8),
               Wrap(
-                spacing: 6,
-                runSpacing: 6,
+                spacing: 8,
+                runSpacing: 8,
                 children: _objetivosRapidos.map((obj) {
-                  final ativo = _chipSelecionado == obj && _campoObjetivo.text.trim().isEmpty;
-                  return ChoiceChip(
-                    label: Text(obj, style: const TextStyle(fontSize: 12)),
-                    selected: ativo,
-                    selectedColor: estilo.corPrimaria.withValues(alpha: 0.35),
-                    backgroundColor: const Color(0xFF222234),
-                    labelStyle: TextStyle(
-                      color: ativo ? Colors.amber.shade200 : Colors.white70,
-                    ),
-                    onSelected: (_) => setState(() {
+                  final ativo =
+                      _chipSelecionado == obj &&
+                      _campoObjetivo.text.trim().isEmpty;
+                  return ChipOpcaoAgente(
+                    rotulo: obj,
+                    selecionado: ativo,
+                    estilo: estilo,
+                    onTap: () => setState(() {
                       _chipSelecionado = obj;
                       _campoObjetivo.clear();
                     }),
                   );
                 }).toList(),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 key: const Key('campo_objetivo_sabio'),
                 controller: _campoObjetivo,
                 maxLength: 140,
+                onChanged: (_) => setState(() {}),
                 style: const TextStyle(color: Colors.white, fontSize: 13),
                 decoration: InputDecoration(
-                  hintText: 'Ou descreva seu foco (ex.: maximizar Bola de Fogo)',
-                  hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
-                  counterStyle: const TextStyle(color: Colors.white38, fontSize: 10),
+                  hintText:
+                      'Ou descreva seu foco (ex.: maximizar Bola de Fogo)',
+                  hintStyle: const TextStyle(
+                    color: AgenteSheetTokens.textoHint,
+                    fontSize: 12.5,
+                  ),
+                  counterStyle: const TextStyle(
+                    color: AgenteSheetTokens.textoHint,
+                    fontSize: 10.5,
+                  ),
                   filled: true,
-                  fillColor: const Color(0xFF222234),
-                  isDense: true,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide.none,
+                  fillColor: AgenteSheetTokens.superficieCampo,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(
+                      color: AgenteSheetTokens.bordaSutil,
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(
+                      color: estilo.corDestaque.withValues(alpha: 0.7),
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(height: 6),
-              BlocBuilder<AgenteCubit<SugestaoBuildLevelUp>, AgenteState<SugestaoBuildLevelUp>>(
+              const SizedBox(height: 8),
+              BlocBuilder<
+                AgenteCubit<SugestaoBuildLevelUp>,
+                AgenteState<SugestaoBuildLevelUp>
+              >(
                 bloc: widget.agenteCubit,
                 builder: (context, state) {
-                  final carregando = state is AgenteCarregando<SugestaoBuildLevelUp>;
+                  final carregando =
+                      state is AgenteCarregando<SugestaoBuildLevelUp>;
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       SizedBox(
-                        height: 44,
+                        height: 46,
                         child: FilledButton.icon(
                           key: const Key('btn_consultar_sabio'),
                           style: FilledButton.styleFrom(
                             backgroundColor: estilo.corPrimaria,
                             foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
                           ),
                           onPressed: carregando
                               ? null
@@ -192,10 +193,19 @@ class _PropostaMentorSheetState extends State<PropostaMentorSheet> {
                                     color: Colors.white,
                                   ),
                                 )
-                              : Icon(estilo.icone, size: 18),
+                              : IconeAgente(
+                                  estilo: estilo,
+                                  tamanho: 18,
+                                  cor: estilo.corDestaque,
+                                ),
                           label: Text(
-                            carregando ? 'Consultando o Sábio...' : 'Consultar Sábio',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
+                            carregando
+                                ? 'Consultando o Sábio...'
+                                : 'Consultar Sábio',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
                           ),
                         ),
                       ),
@@ -207,22 +217,27 @@ class _PropostaMentorSheetState extends State<PropostaMentorSheet> {
                           child: Center(
                             child: Text(
                               'Analisando poderes legais e sinergias de Tormenta20...',
-                              style: TextStyle(color: Colors.white70, fontSize: 12),
+                              style: TextStyle(
+                                color: AgenteSheetTokens.textoSecundario,
+                                fontSize: 12,
+                              ),
                             ),
                           ),
                         ),
-                        AgenteErro(:final erro) => _BannerMentor(
+                        AgenteErro(:final erro) => BannerEstadoAgente(
                           icone: Icons.error_outline,
                           cor: Colors.redAccent,
                           mensagem: erro.mensagemUsuario,
-                          rotuloAcao: erro.tentavelNovamente ? 'Tentar novamente' : null,
+                          rotuloAcao: erro.tentavelNovamente
+                              ? 'Tentar novamente'
+                              : null,
                           onAcao: erro.tentavelNovamente
                               ? () => widget.onGerar(_objetivoAtual)
                               : null,
                         ),
-                        AgenteObsoleta(:final motivo) => _BannerMentor(
+                        AgenteObsoleta(:final motivo) => BannerEstadoAgente(
                           icone: Icons.update,
-                          cor: Colors.amber,
+                          cor: AgenteSheetTokens.ouroArton,
                           mensagem: motivo,
                           rotuloAcao: 'Gerar novamente',
                           onAcao: () => widget.onGerar(_objetivoAtual),
@@ -268,23 +283,29 @@ class _ResultadosMentor extends StatelessWidget {
           children: [
             if (proposta.exigeRotuloIa)
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
-                  color: Colors.amber.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.amber.withValues(alpha: 0.5)),
+                  color: AgenteSheetTokens.ouroArton.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: AgenteSheetTokens.ouroArton.withValues(alpha: 0.45),
+                  ),
                 ),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.auto_awesome, size: 12, color: Colors.amber),
+                    Icon(
+                      Icons.auto_awesome,
+                      size: 12,
+                      color: AgenteSheetTokens.ouroArton,
+                    ),
                     SizedBox(width: 4),
                     Text(
                       'Gerado por IA',
                       style: TextStyle(
-                        color: Colors.amber,
+                        color: AgenteSheetTokens.ouroArton,
                         fontSize: 11,
-                        fontWeight: FontWeight.bold,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],
@@ -294,7 +315,7 @@ class _ResultadosMentor extends StatelessWidget {
             if (onReportar != null)
               TextButton.icon(
                 style: TextButton.styleFrom(
-                  foregroundColor: Colors.white54,
+                  foregroundColor: AgenteSheetTokens.textoSecundario,
                   visualDensity: VisualDensity.compact,
                 ),
                 onPressed: onReportar,
@@ -307,17 +328,17 @@ class _ResultadosMentor extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             aviso.mensagem,
-            style: const TextStyle(color: Colors.amberAccent, fontSize: 11),
+            style: const TextStyle(color: Colors.amberAccent, fontSize: 11.5),
           ),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         for (int i = 0; i < proposta.conteudo.escolhas.length; i++) ...[
           _CardSugestaoMentor(
             indice: i,
             escolha: proposta.conteudo.escolhas[i],
             onAplicar: () => onAplicar(proposta.conteudo.escolhas[i]),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
         ],
       ],
     );
@@ -339,13 +360,15 @@ class _CardSugestaoMentor extends StatelessWidget {
   Widget build(BuildContext context) {
     final destaque = indice == 0;
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFF202032),
-        borderRadius: BorderRadius.circular(12),
+        color: AgenteSheetTokens.superficieCard,
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: destaque ? Colors.amber.withValues(alpha: 0.7) : Colors.white12,
-          width: destaque ? 1.4 : 1,
+          color: destaque
+              ? AgenteSheetTokens.ouroArton.withValues(alpha: 0.65)
+              : AgenteSheetTokens.bordaSutil,
+          width: destaque ? 1.3 : 1,
         ),
       ),
       child: Column(
@@ -354,19 +377,21 @@ class _CardSugestaoMentor extends StatelessWidget {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: destaque
-                      ? Colors.amber.withValues(alpha: 0.2)
+                      ? AgenteSheetTokens.ouroArton.withValues(alpha: 0.18)
                       : Colors.white10,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
                   destaque ? '#1 Recomendado' : '#${indice + 1}',
                   style: TextStyle(
-                    color: destaque ? Colors.amber : Colors.white70,
+                    color: destaque
+                        ? AgenteSheetTokens.ouroArton
+                        : AgenteSheetTokens.textoSecundario,
                     fontSize: 11,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -376,30 +401,34 @@ class _CardSugestaoMentor extends StatelessWidget {
                   escolha.nome,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             escolha.motivo,
-            style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+            style: const TextStyle(
+              color: AgenteSheetTokens.textoSecundario,
+              fontSize: 12.5,
+              height: 1.4,
+            ),
           ),
           if (escolha.sinergia != null) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
             Text(
               'Sinergia: ${escolha.sinergia}',
               style: const TextStyle(
-                color: Colors.lightBlueAccent,
+                color: Color(0xFF7DD3FC),
                 fontSize: 11.5,
                 fontStyle: FontStyle.italic,
               ),
             ),
           ],
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerRight,
             child: SizedBox(
@@ -407,70 +436,23 @@ class _CardSugestaoMentor extends StatelessWidget {
               child: FilledButton.icon(
                 key: Key('btn_aplicar_sabio_${escolha.poderKey}'),
                 style: FilledButton.styleFrom(
-                  backgroundColor: Colors.amber.shade700,
-                  foregroundColor: Colors.black,
+                  backgroundColor: destaque
+                      ? AgenteSheetTokens.ouroArton
+                      : AgenteSheetTokens.superficieCampo,
+                  foregroundColor: destaque ? const Color(0xFF1C1618) : Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
                 onPressed: onAplicar,
-                icon: const Icon(Icons.check, size: 16),
+                icon: const Icon(Icons.check_rounded, size: 17),
                 label: const Text(
                   'Aplicar',
-                  style: TextStyle(fontWeight: FontWeight.bold),
+                  style: TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _BannerMentor extends StatelessWidget {
-  final IconData icone;
-  final Color cor;
-  final String mensagem;
-  final String? rotuloAcao;
-  final VoidCallback? onAcao;
-
-  const _BannerMentor({
-    required this.icone,
-    required this.cor,
-    required this.mensagem,
-    this.rotuloAcao,
-    this.onAcao,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: cor.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: cor.withValues(alpha: 0.5)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icone, color: cor, size: 18),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  mensagem,
-                  style: const TextStyle(color: Colors.white, fontSize: 12.5),
-                ),
-              ),
-            ],
-          ),
-          if (rotuloAcao != null && onAcao != null) ...[
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(onPressed: onAcao, child: Text(rotuloAcao!)),
-            ),
-          ],
         ],
       ),
     );

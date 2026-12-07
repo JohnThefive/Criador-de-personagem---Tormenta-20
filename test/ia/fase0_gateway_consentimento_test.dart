@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:t20_creator/features/ia/data/firebase_agent_gateway.dart';
 import 'package:t20_creator/features/ia/data/preferencias_ia_repository.dart';
+import 'package:t20_creator/features/ia/data/reporte_ia_repository.dart';
 import 'package:t20_creator/features/ia/domain/entities/erro_agente.dart';
 
 void main() {
@@ -79,6 +80,10 @@ void main() {
         FirebaseAgentGateway.parseJsonEstrito('{"ok": true}'),
         {'ok': true},
       );
+      expect(
+        FirebaseAgentGateway.parseJsonEstrito('```json\n{"ok": true}\n```'),
+        {'ok': true},
+      );
       for (final invalido in [null, '', '   ', 'texto solto', '[1, 2, 3]']) {
         expect(
           () => FirebaseAgentGateway.parseJsonEstrito(invalido),
@@ -91,6 +96,35 @@ void main() {
           ),
         );
       }
+    });
+
+    test('ReporteIaRepository persiste, lista e exporta reportes em JSON', () async {
+      final dir = await Directory.systemTemp.createTemp('reporte_ia_test_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+
+      final repo = ReporteIaRepository(
+        diretorioProvider: () async => dir,
+        relogio: () => DateTime(2026, 12, 7, 10, 30),
+        enviarNuvem: (_) async => true,
+      );
+
+      final salvo = await repo.registrar(
+        agente: 'Pedir ao Sábio (Poderes)',
+        motivo: MotivoReporteIa.regraIncorreta,
+        comentario: 'Sugeriu poder sem sinergia.',
+        resumoProposta: 'Arcano de Batalha',
+      );
+
+      final lista = await repo.listar();
+      expect(lista.length, 1);
+      expect(lista.first.id, salvo.id);
+      expect(lista.first.sincronizadoNuvem, isTrue);
+      expect(lista.first.motivo, MotivoReporteIa.regraIncorreta);
+      expect(salvo.formatarParaEnvio(), contains('Regra de T20 incorreta'));
+
+      final jsonExport = await repo.exportarJson();
+      expect(jsonExport, contains('Pedir ao Sábio (Poderes)'));
+      expect(jsonExport, contains('Arcano de Batalha'));
     });
   });
 }

@@ -553,6 +553,39 @@ class CombateCubit extends Cubit<CombateState> {
     return (ataque: r.ataque, dano: r.dano);
   }
 
+  /// Recarrega uma arma de disparo (Seção 8.3: Besta Leve/Funda = Movimento; Besta Pesada/Fogo = Padrão).
+  bool recarregarArma(Arma arma) {
+    final ator = state.combatenteAtual;
+    if (ator == null) return false;
+    final chave = '${ator.id}:${arma.key}';
+    if (!state.armasDescarregadas.contains(chave)) return true;
+
+    final acao = arma.acaoRecarga;
+    if (acao != TipoAcao.livre && !gastarAcao(acao)) {
+      emit(
+        state.copyWith(
+          logCombate: [
+            ...state.logCombate,
+            "⚠️ ${ator.nome} não possui Ação de ${acao.label} para recarregar ${arma.nome}.",
+          ],
+        ),
+      );
+      return false;
+    }
+
+    final novas = Set<String>.from(state.armasDescarregadas)..remove(chave);
+    emit(
+      state.copyWith(
+        armasDescarregadas: novas,
+        logCombate: [
+          ...state.logCombate,
+          "🔄 ${ator.nome} recarregou ${arma.nome} (Ação de ${acao.label}).",
+        ],
+      ),
+    );
+    return true;
+  }
+
   void executarAtaque({
     required Combatente defensor,
     required Arma arma,
@@ -589,6 +622,18 @@ class CombateCubit extends Cubit<CombateState> {
         tamanhoOutra: defensor.tamanhoQuadrados,
       );
       final alcanceMax = arma.alcanceMetros;
+      final alcanceMin = arma.alcanceMinimoMetros;
+      if (alcanceMin > 0 && distMetros < alcanceMin - 0.001) {
+        emit(
+          state.copyWith(
+            logCombate: [
+              ...state.logCombate,
+              "⚠️ ${defensor.nome} está adjacente (${distMetros.toStringAsFixed(1)}m)! ${arma.nome} é Alongada e exige ${alcanceMin.toStringAsFixed(1)}m (não pode atacar alvos adjacentes).",
+            ],
+          ),
+        );
+        return;
+      }
       if (distMetros > alcanceMax + 0.001) {
         emit(
           state.copyWith(
@@ -604,6 +649,36 @@ class CombateCubit extends Cubit<CombateState> {
       }
     }
 
+    // Validação de Recarga e Munição (Seção 8)
+    final chaveRecarga = '${atacante.id}:${arma.key}';
+    if (arma.exigeRecarga && state.armasDescarregadas.contains(chaveRecarga)) {
+      emit(
+        state.copyWith(
+          logCombate: [
+            ...state.logCombate,
+            "⚠️ ${arma.nome} está descarregada! Gaste Ação de ${arma.acaoRecarga.label} para recarregar antes de disparar.",
+          ],
+        ),
+      );
+      return;
+    }
+    final tipoMun = arma.tipoMunicaoAssociada;
+    final deveConsumirMunicao = tipoMun != null &&
+        atacante is CombatenteJogador &&
+        atacante.ficha.municoes.any((m) => m.tipo == tipoMun);
+    if (deveConsumirMunicao &&
+        atacante.ficha.municaoEquipadaPara(arma) == null) {
+      emit(
+        state.copyWith(
+          logCombate: [
+            ...state.logCombate,
+            "⚠️ ${atacante.nome} está sem ${tipoMun.nome} para disparar ${arma.nome}!",
+          ],
+        ),
+      );
+      return;
+    }
+
     if (!ehAtaqueAdicional && !gastarAcao(TipoAcao.padrao)) {
       emit(
         state.copyWith(
@@ -614,6 +689,51 @@ class CombateCubit extends Cubit<CombateState> {
         ),
       );
       return;
+    }
+
+    // Consome 1 unidade de munição (independente de acerto — Seção 8.1) e marca recarga se aplicável
+    if (deveConsumirMunicao) {
+      final fichaPosMun = atacante.ficha.consumirMunicaoParaArma(arma);
+      if (fichaPosMun != null) {
+        final filaComMun = state.filaIniciativa
+            .map(
+              (c) => c.id == atacante.id
+                  ? atacante.copyWith(ficha: fichaPosMun)
+                  : c,
+            )
+            .toList();
+        emit(state.copyWith(filaIniciativa: filaComMun));
+      }
+    }
+    if (arma.exigeRecarga) {
+      emit(
+        state.copyWith(
+          armasDescarregadas: {...state.armasDescarregadas, chaveRecarga},
+        ),
+      );
+    }
+    // Seção 3.2: Golpe com Escudo suspende o bônus de Defesa do escudo até o próximo turno
+    if (arma.key == 'golpe_escudo' &&
+        atacante is CombatenteJogador &&
+        atacante.ficha.bonusEscudo > 0) {
+      final efEscudo = EfeitoAtivoCombate(
+        id: 'escudo_suspenso_${atacante.id}',
+        nome: 'Escudo sem Defesa (Golpe com Escudo)',
+        descricaoEfeito:
+            '-${atacante.ficha.bonusEscudo} Defesa até o próximo turno',
+        combatenteId: atacante.id,
+        rodadasRestantes: 1,
+        modificadores: [
+          ModificadorStatEfeito(
+            alvo: AlvoStatEfeito.defesa,
+            valor: -atacante.ficha.bonusEscudo,
+          ),
+        ],
+      );
+      final outrosEf = state.efeitosAtivos
+          .where((e) => e.id != efEscudo.id)
+          .toList();
+      emit(state.copyWith(efeitosAtivos: [...outrosEf, efEscudo]));
     }
 
     final hooks = consumirHooksAtaque(atacante.id, arma);
@@ -707,7 +827,7 @@ class CombateCubit extends Cubit<CombateState> {
         if (c.id == defensor.id) {
           final ferido = resultado.aplicarAo(
             c,
-            naoLetal: state.ataqueNaoLetalAtivo,
+            naoLetal: state.ataqueNaoLetalAtivo || arma.ehDanoNaoLetalPadrao,
             rdExtra: statsDefensor.rdExtra,
           );
           if (ferido.estaMorto && !c.estaMorto) {
@@ -2015,9 +2135,12 @@ class CombateCubit extends Cubit<CombateState> {
       defensor,
       state.efeitosAtivos,
     );
+    final bonusVersatil = (tipo != 'agarrar' && atacante.armas.any((a) => a.ehVersatil))
+        ? 2
+        : 0;
     final rAtk = d20Atacante ?? (rng.nextInt(20) + 1);
     final rDef = d20Defensor ?? (rng.nextInt(20) + 1);
-    final totAtk = rAtk + statsAtk.modLuta + statsAtk.bonusAtaque;
+    final totAtk = rAtk + statsAtk.modLuta + statsAtk.bonusAtaque + bonusVersatil;
     final totDef = rDef + statsDef.modLuta + statsDef.bonusAtaque;
     final venceu = totAtk >= totDef;
 

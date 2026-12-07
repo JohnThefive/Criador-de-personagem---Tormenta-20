@@ -4,11 +4,13 @@ import '../entities/proposta_agente.dart';
 import '../ports/agent_gateway.dart';
 
 /// Mentor do Jogador (RF-IA1): escolhe até 3 poderes dentro da lista fechada de
-/// candidatos legais já validados pelo motor de regras (ADR-005, D2/D5).
+/// candidatos legais já validados pelo motor de regras (ADR-005, D2/D5), usando
+/// *function calling* somente-leitura para consultar ficha e catálogo elegível.
 class MentorBuildService {
   static const int _maxEscolhas = 3;
   static const int _maxCaracteresObjetivo = 200;
   static const int _maxEntradasCache = 30;
+  static const int _maxResultadosBusca = 40;
 
   // ponytail: cache em memória por sessão (TTL = PropostaAgente.validadePadrao = 5 min).
   static final Map<String, PropostaAgente<SugestaoBuildLevelUp>> _cache = {};
@@ -41,9 +43,11 @@ class MentorBuildService {
       return emCache;
     }
 
+    final ferramentas = construirFerramentas(ctx);
     final json = await _gateway.gerarJson(
       instrucaoSistema: _instrucaoSistema,
       promptUsuario: _montarPrompt(ctx, objetivoLimpo),
+      ferramentas: ferramentas,
     );
 
     final bruto = json['escolhas'];
@@ -129,9 +133,132 @@ class MentorBuildService {
     return proposta;
   }
 
+  /// Constrói as 3 ferramentas somente-leitura do Mentor sobre [ctx].
+  static List<FerramentaAgente> construirFerramentas(
+    ContextoMentorLevelUp ctx,
+  ) {
+    final mapaLegais = <String, CandidatoPoderLegal>{
+      for (final c in ctx.candidatosLegais) c.key.toLowerCase(): c,
+    };
+    final categoriasDisponiveis =
+        ctx.candidatosLegais.map((c) => c.categoria).toSet().toList()..sort();
+
+    return [
+      FerramentaAgente(
+        nome: 'obter_estado_personagem',
+        descricao:
+            'Retorna o estado atual da ficha do personagem (raça, classe, caminho, níveis, atributos, perícias treinadas como Ofícios, origem, divindade, poderes, magias e equipamentos) para identificar sinergias.',
+        executar: (_) => {
+          'raca': ctx.racaNome,
+          'classe': ctx.classeNome,
+          if (ctx.caminhoNome != null) 'caminho': ctx.caminhoNome,
+          'nivelClasse': ctx.nivelClasse,
+          'nivelTotal': ctx.nivelTotal,
+          'poderesPendentes': ctx.poderesPendentes,
+          if (ctx.origemNome != null) 'origem': ctx.origemNome,
+          if (ctx.divindadeNome != null) 'divindade': ctx.divindadeNome,
+          'atributos': ctx.atributos,
+          'periciasTreinadas': ctx.periciasTreinadas,
+          'poderesPossuidos': ctx.poderesPossuidos,
+          'magiasPossuidas': ctx.magiasPossuidas,
+          'armasEquipadas': ctx.armasEquipadas,
+          if (ctx.armaduraEquipada != null) 'armadura': ctx.armaduraEquipada,
+          if (ctx.escudoEquipado != null) 'escudo': ctx.escudoEquipado,
+        },
+      ),
+      FerramentaAgente(
+        nome: 'buscar_poderes_elegiveis',
+        descricao:
+            'Lista poderes já validados pelo motor de regras (todos com pré-requisitos cumpridos). Pode filtrar opcionalmente por categoria (ex.: nome da classe, Combate, Destino, Magia, Tormenta) e/ou termo de busca.',
+        parametros: const [
+          ParametroFerramenta(
+            nome: 'categoria',
+            descricao:
+                'Filtro opcional de categoria (ex.: Arcanista, Combate, Destino, Magia, Tormenta).',
+          ),
+          ParametroFerramenta(
+            nome: 'termo',
+            descricao:
+                'Palavra-chave opcional para buscar no nome ou descrição (ex.: escriba, fogo, defesa, PM).',
+          ),
+        ],
+        executar: (args) {
+          final catNorm = _normalizar(args['categoria']?.toString() ?? '');
+          final termoNorm = _normalizar(args['termo']?.toString() ?? '');
+
+          final filtrados = ctx.candidatosLegais.where((c) {
+            if (catNorm.isNotEmpty &&
+                !_normalizar(c.categoria).contains(catNorm)) {
+              return false;
+            }
+            if (termoNorm.isNotEmpty) {
+              final texto = _normalizar(
+                '${c.nome} ${c.descricaoCompleta.isNotEmpty ? c.descricaoCompleta : c.resumoCurto} ${c.categoria}',
+              );
+              if (!texto.contains(termoNorm)) return false;
+            }
+            return true;
+          }).toList(growable: false);
+
+          return {
+            'totalEncontrados': filtrados.length,
+            'categoriasDisponiveis': categoriasDisponiveis,
+            'poderes': filtrados
+                .take(_maxResultadosBusca)
+                .map(
+                  (c) => {
+                    'id': c.key,
+                    'nome': c.nome,
+                    'categoria': c.categoria,
+                    'resumo': c.resumoCurto,
+                  },
+                )
+                .toList(growable: false),
+          };
+        },
+      ),
+      FerramentaAgente(
+        nome: 'detalhar_poder',
+        descricao:
+            'Retorna a descrição completa, custos de PM e pré-requisitos oficiais de um poder elegível específico pela sua key/id exata.',
+        parametros: const [
+          ParametroFerramenta(
+            nome: 'key',
+            descricao: 'Chave (id) exata do poder elegível a detalhar.',
+            obrigatorio: true,
+          ),
+        ],
+        executar: (args) {
+          final keyRaw = args['key']?.toString().trim() ?? '';
+          final cand = mapaLegais[keyRaw.toLowerCase()];
+          if (cand == null) {
+            return {
+              'erro':
+                  'Poder "$keyRaw" não encontrado entre os poderes elegíveis do personagem.',
+            };
+          }
+          return {
+            'id': cand.key,
+            'nome': cand.nome,
+            'categoria': cand.categoria,
+            if (cand.preRequisitoTexto.isNotEmpty)
+              'preRequisito': cand.preRequisitoTexto,
+            'descricaoCompleta': cand.descricaoCompleta.isNotEmpty
+                ? cand.descricaoCompleta
+                : cand.resumoCurto,
+          };
+        },
+      ),
+    ];
+  }
+
   static const String _instrucaoSistema =
       'Você é o Sábio de Arton, mentor de builds de Tormenta20 (Jogo do Ano). '
-      'Escolha até 3 poderes EXCLUSIVAMENTE da lista <poderes_legais> usando o campo "id" exato. '
+      'Antes de responder, use as ferramentas disponíveis para: '
+      '(1) consultar o estado completo do personagem com obter_estado_personagem (incluindo perícias treinadas, ofícios, magias e equipamentos); '
+      '(2) pesquisar poderes já validados com buscar_poderes_elegiveis; '
+      '(3) ler o texto integral dos finalistas com detalhar_poder para confirmar custos de PM e sinergias. '
+      'Escolha até 3 poderes EXCLUSIVAMENTE entre os IDs retornados por buscar_poderes_elegiveis usando o campo "id" exato. '
       'Regras de acúmulo de T20 a respeitar ao avaliar sinergias: '
       '(1) benefícios da mesma fonte NÃO acumulam (aplica-se só o maior); '
       '(2) habilidades/perícias acumulam entre si, exceto usos repetidos da mesma habilidade/perícia; '
@@ -144,22 +271,18 @@ class MentorBuildService {
       '{"escolhas":[{"id":"KEY_EXATA","motivo":"1-2 frases objetivas","sinergia":"1 frase curta opcional"}]}.';
 
   static String _montarPrompt(ContextoMentorLevelUp ctx, String objetivoLimpo) {
-    final attrs = ctx.atributos.entries
-        .map((e) => '${e.key}:${e.value}')
-        .join(' ');
     final caminho = ctx.caminhoNome == null ? '' : ' (${ctx.caminhoNome})';
+    final categorias =
+        ctx.candidatosLegais.map((c) => c.categoria).toSet().toList()..sort();
     final buf = StringBuffer()
-      ..writeln('Personagem: ${ctx.racaNome}, ${ctx.classeNome}$caminho Nv.${ctx.nivelClasse} (Total Nv.${ctx.nivelTotal}).')
-      ..writeln('Atributos: $attrs')
-      ..writeln('Poderes atuais: ${ctx.poderesPossuidos.isEmpty ? "nenhum" : ctx.poderesPossuidos.join(", ")}')
-      ..writeln('Magias atuais: ${ctx.magiasPossuidas.isEmpty ? "nenhuma" : ctx.magiasPossuidas.join(", ")}')
+      ..writeln(
+        'Personagem: ${ctx.racaNome}, ${ctx.classeNome}$caminho Nv.${ctx.nivelClasse} (Total Nv.${ctx.nivelTotal}).',
+      )
       ..writeln('Vagas de poder: ${ctx.poderesPendentes}')
-      ..writeln('<objetivo_jogador>$objetivoLimpo</objetivo_jogador>')
-      ..writeln('<poderes_legais>');
-    for (final c in ctx.candidatosLegais) {
-      buf.writeln('${c.key} | ${c.nome} | ${c.categoria} | ${c.resumoCurto}');
-    }
-    buf.writeln('</poderes_legais>');
+      ..writeln(
+        'Total de poderes elegíveis disponíveis nas ferramentas: ${ctx.candidatosLegais.length} (${categorias.join(", ")}).',
+      )
+      ..writeln('<objetivo_jogador>$objetivoLimpo</objetivo_jogador>');
     return buf.toString();
   }
 
@@ -172,5 +295,17 @@ class MentorBuildService {
     return limpo.length <= _maxCaracteresObjetivo
         ? limpo
         : limpo.substring(0, _maxCaracteresObjetivo);
+  }
+
+  static String _normalizar(String s) {
+    return s
+        .toLowerCase()
+        .replaceAll(RegExp(r'[áàâã]'), 'a')
+        .replaceAll(RegExp(r'[éê]'), 'e')
+        .replaceAll(RegExp(r'[íî]'), 'i')
+        .replaceAll(RegExp(r'[óòôõ]'), 'o')
+        .replaceAll(RegExp(r'[úû]'), 'u')
+        .replaceAll('ç', 'c')
+        .trim();
   }
 }

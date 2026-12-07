@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../data/firebase_agent_gateway.dart';
 import '../../data/preferencias_ia_repository.dart';
+import '../../data/reporte_ia_repository.dart';
 import '../../domain/entities/erro_agente.dart';
 import '../../domain/ports/agent_gateway.dart';
 
@@ -87,7 +89,9 @@ class _ConfiguracoesIaSheet extends StatefulWidget {
 }
 
 class _ConfiguracoesIaSheetState extends State<_ConfiguracoesIaSheet> {
+  final ReporteIaRepository _reporteRepo = ReporteIaRepository();
   PreferenciasIa? _prefs;
+  int _qtdReportes = 0;
   bool _testando = false;
   String? _resultadoTeste;
 
@@ -99,7 +103,26 @@ class _ConfiguracoesIaSheetState extends State<_ConfiguracoesIaSheet> {
 
   Future<void> _carregar() async {
     final p = await widget.repo.carregar();
-    if (mounted) setState(() => _prefs = p);
+    final reportes = await _reporteRepo.listar();
+    if (mounted) {
+      setState(() {
+        _prefs = p;
+        _qtdReportes = reportes.length;
+      });
+    }
+  }
+
+  Future<void> _copiarReportesJson() async {
+    final json = await _reporteRepo.exportarJson();
+    await Clipboard.setData(ClipboardData(text: json));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '$_qtdReportes reporte(s) copiado(s) em JSON para a área de transferência.',
+        ),
+      ),
+    );
   }
 
   Future<void> _alternar(bool ligar) async {
@@ -169,6 +192,23 @@ class _ConfiguracoesIaSheetState extends State<_ConfiguracoesIaSheet> {
                     value: prefs.iaAtivada,
                     onChanged: _alternar,
                   ),
+                  if (_qtdReportes > 0) ...[
+                    const Divider(),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.flag_outlined),
+                      title: Text('Reportes de IA salvos: $_qtdReportes'),
+                      subtitle: const Text(
+                        'Exporte em JSON para análise ou envio ao desenvolvedor',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      trailing: TextButton.icon(
+                        onPressed: _copiarReportesJson,
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        label: const Text('Copiar JSON'),
+                      ),
+                    ),
+                  ],
                   if (kDebugMode) ...[
                     const Divider(),
                     OutlinedButton.icon(

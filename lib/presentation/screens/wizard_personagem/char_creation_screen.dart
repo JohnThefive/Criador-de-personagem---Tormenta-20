@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../features/ia/data/preferencias_ia_repository.dart';
+import '../../../features/ia/domain/entities/proposta_agente.dart';
+import '../../../features/ia/domain/ports/agent_gateway.dart';
+import '../../../features/ia/presentation/widgets/botao_agente.dart';
+import '../../../features/ia/presentation/widgets/tela_sabio_criacao.dart';
 import '../../controllers/ficha_controller/personagem_cubit.dart';
 import '../../widgets/app_safe_scaffold.dart';
 import 'widgets/pagina_atributos.dart';
@@ -19,7 +24,16 @@ import 'widgets/wizard_dialogs.dart';
 /// Gerencia a navegação unidirecional em etapas sequenciais (0 a 8) usando
 /// [PageView] e [PageController], sincronizado com o [PersonagemCubit].
 class CharacterCreatorScreen extends StatefulWidget {
-  const CharacterCreatorScreen({super.key});
+  final bool iniciarComSabio;
+  final AgentGateway? agentGateway;
+  final PreferenciasIaRepository? preferenciasIa;
+
+  const CharacterCreatorScreen({
+    super.key,
+    this.iniciarComSabio = false,
+    this.agentGateway,
+    this.preferenciasIa,
+  });
 
   @override
   State<CharacterCreatorScreen> createState() => _CharacterCreatorScreenState();
@@ -28,12 +42,18 @@ class CharacterCreatorScreen extends StatefulWidget {
 class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
   static const _totalEtapas = 9;
   late final PageController _pageController;
+  late bool _mostrarSabioInicial;
 
   @override
   void initState() {
     super.initState();
-    final etapaInicial = context.read<PersonagemCubit>().state.etapaAtual;
-    _pageController = PageController(initialPage: etapaInicial);
+    final stateInicial = context.read<PersonagemCubit>().state;
+    _pageController = PageController(initialPage: stateInicial.etapaAtual);
+    _mostrarSabioInicial =
+        widget.iniciarComSabio &&
+        stateInicial.etapaAtual == 0 &&
+        stateInicial.personagem.raca == null &&
+        stateInicial.personagem.classes.isEmpty;
   }
 
   @override
@@ -49,6 +69,22 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_mostrarSabioInicial) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, result) {
+          if (!didPop) mostrarDialogoDesistencia(context);
+        },
+        child: TelaSabioCriacao(
+          agentGateway: widget.agentGateway,
+          preferenciasIa: widget.preferenciasIa,
+          onCancelar: () => mostrarDialogoDesistencia(context),
+          onAvancarParaEtapas: () =>
+              setState(() => _mostrarSabioInicial = false),
+        ),
+      );
+    }
+
     return BlocListener<PersonagemCubit, PersonagemState>(
       listenWhen: (previous, current) =>
           current.etapaAtual > previous.etapaAtual,
@@ -119,6 +155,24 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
                           }
                         },
                       ),
+                      actions: [
+                        Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: Center(
+                            child: BotaoAgente(
+                              key: const Key('btn_sabio_criacao'),
+                              agente: TipoAgente.mentor,
+                              rotulo: 'Sábio',
+                              compacto: true,
+                              estiloClaro: true,
+                              iconeOverride: Icons.lock_outline_rounded,
+                              motivoDesabilitado:
+                                  'O Sábio fica bloqueado após iniciar as etapas de criação.',
+                              onPressed: null,
+                            ),
+                          ),
+                        ),
+                      ],
                     );
                   },
                 ),

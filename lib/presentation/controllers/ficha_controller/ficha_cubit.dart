@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../domain/entities/equipamento/arma.dart';
 import '../../../domain/entities/equipamento/item_geral.dart';
 import '../../../domain/entities/equipamento/item_vestido.dart';
+import '../../../domain/entities/equipamento/municao.dart';
 import '../../../domain/entities/equipamento/protecao.dart';
 import '../../../domain/entities/habilidades_complexas/engenhoca.dart';
 import '../../../domain/entities/habilidades_complexas/golpe_pessoal.dart';
@@ -470,6 +471,161 @@ class FichaCubit extends Cubit<FichaState> {
     await atualizarPersonagem(atualizado);
   }
 
+  /// Calcula o preço oficial T20 de 1 pacote (20 un.) de munição incluindo melhorias (metade do preço de arma).
+  static double calcularPrecoPacoteMunicao(
+    TipoMunicao tipo, {
+    List<String> melhorias = const [],
+  }) {
+    const custosMelhoriaArma = [0.0, 300.0, 3000.0, 9000.0, 18000.0];
+    final idx = melhorias.length.clamp(0, custosMelhoriaArma.length - 1);
+    return tipo.precoPacoteTibares +
+        Municao.precoMelhoriaMunicao(custosMelhoriaArma[idx]);
+  }
+
+  /// Adiciona um pacote de munição (padrão 20 unidades = 1 espaço) ao inventário.
+  /// Quando [descontarTibares] é `true`, valida e debita o preço oficial (incluindo melhorias pela metade).
+  Future<bool> adicionarPacoteMunicao(
+    TipoMunicao tipo, {
+    String? nomeCustomizado,
+    List<String> melhorias = const [],
+    List<String> encantos = const [],
+    int quantidade = 20,
+    bool descontarTibares = false,
+  }) async {
+    final p = state.personagem;
+    int tc = p.tibaresCobre;
+    int tp = p.tibares;
+    int to = p.tibaresOuro;
+    final precoTotal = calcularPrecoPacoteMunicao(tipo, melhorias: melhorias);
+
+    if (descontarTibares && precoTotal > 0) {
+      final custoEmCobre = (precoTotal * 10).round();
+      final totalCobreAtual = tc + (tp * 10) + (to * 100);
+      if (totalCobreAtual < custoEmCobre) {
+        final precoFmt = precoTotal % 1 == 0
+            ? precoTotal.toInt().toString()
+            : precoTotal.toStringAsFixed(1);
+        emit(
+          state.copyWith(
+            mensagemErro:
+                'Tibares insuficientes para comprar ${tipo.nome} (custa T\$ $precoFmt).',
+            anularSucesso: true,
+          ),
+        );
+        return false;
+      }
+      final restante = totalCobreAtual - custoEmCobre;
+      to = restante ~/ 100;
+      tp = (restante % 100) ~/ 10;
+      tc = restante % 10;
+    }
+
+    final melhKey = ([...melhorias]..sort()).join(',');
+    final encKey = ([...encantos]..sort()).join(',');
+    final existente = p.municoes.where((m) {
+      final mk = ([...m.melhorias]..sort()).join(',');
+      final ek = ([...m.encantos]..sort()).join(',');
+      return m.tipo == tipo &&
+          mk == melhKey &&
+          ek == encKey &&
+          (m.nomeCustomizado ?? '') == (nomeCustomizado ?? '');
+    }).firstOrNull;
+
+    final List<Municao> novas;
+    if (existente != null) {
+      novas = p.municoes
+          .map(
+            (m) => m.id == existente.id
+                ? m.copyWith(quantidade: m.quantidade + quantidade)
+                : m,
+          )
+          .toList();
+    } else {
+      final nova = Municao(
+        id: 'mun_${tipo.name}_${DateTime.now().microsecondsSinceEpoch}',
+        tipo: tipo,
+        nomeCustomizado: nomeCustomizado,
+        quantidade: quantidade,
+        melhorias: melhorias,
+        encantos: encantos,
+      );
+      novas = [...p.municoes, nova];
+    }
+    final precoFmt = precoTotal % 1 == 0
+        ? precoTotal.toInt().toString()
+        : precoTotal.toStringAsFixed(1);
+    await atualizarPersonagem(
+      p.copyWith(
+        municoes: novas,
+        tibaresCobre: tc,
+        tibares: tp,
+        tibaresOuro: to,
+      ),
+      mensagemSucesso: descontarTibares
+          ? '+$quantidade ${tipo.nome} compradas (-T\$ $precoFmt).'
+          : '+$quantidade ${tipo.nome} adicionadas ao inventário.',
+    );
+    return true;
+  }
+
+  /// Ajusta a quantidade de um lote de munição (+20, -1, etc.). Remove se chegar a 0.
+  Future<void> alterarQuantidadeMunicao(String municaoId, int delta) async {
+    final p = state.personagem;
+    final novas = <Municao>[];
+    for (final m in p.municoes) {
+      if (m.id != municaoId) {
+        novas.add(m);
+      } else {
+        final q = m.quantidade + delta;
+        if (q > 0) {
+          novas.add(m.copyWith(quantidade: q));
+        }
+      }
+    }
+    await atualizarPersonagem(p.copyWith(municoes: novas));
+  }
+
+  /// Equipa um lote específico de munição em uma arma de disparo (ex.: Flechas Certeiras no Arco Longo).
+  Future<void> equiparMunicaoNaArma(String armaKey, String municaoId) async {
+    final p = state.personagem;
+    final novoMapa = Map<String, String>.from(p.municaoEquipadaPorArma)
+      ..[armaKey] = municaoId;
+    final mun = p.municoes.where((m) => m.id == municaoId).firstOrNull;
+    await atualizarPersonagem(
+      p.copyWith(municaoEquipadaPorArma: novoMapa),
+      mensagemSucesso: mun != null
+          ? '${mun.nomeExibicao} equipada!'
+          : 'Munição equipada!',
+    );
+  }
+
+  /// Consome 1 unidade da munição equipada na arma de disparo (Seção 8.1).
+  /// Para armas corpo a corpo ou de arremesso, retorna `true` sem consumir munição.
+  Future<bool> consumirMunicaoArma(Arma arma, {int qtd = 1}) async {
+    final tipo = arma.tipoMunicaoAssociada;
+    if (tipo == null) return true;
+    final p = state.personagem;
+    final mun = p.municaoEquipadaPara(arma);
+    if (mun == null || mun.quantidade < qtd) {
+      emit(
+        state.copyWith(
+          mensagemErro:
+              'Sem ${tipo.nome} disponíveis para disparar ${arma.nome}!',
+          anularSucesso: true,
+        ),
+      );
+      return false;
+    }
+    final atualizado = p.consumirMunicaoParaArma(arma, qtd: qtd);
+    if (atualizado == null) return false;
+    await atualizarPersonagem(
+      atualizado,
+      mensagemSucesso:
+          '-${qtd}x ${mun.nomeExibicao} (restam ${mun.quantidade - qtd})',
+    );
+    return true;
+  }
+
   /// Cura Pontos de Vida (PV)
   Future<void> curarPV(int cura) async {
     if (cura <= 0) return;
@@ -839,12 +995,55 @@ class FichaCubit extends Cubit<FichaState> {
   }
 
   /// Fim de Dia (Descanso) na Ficha: remove efeitos de cena e de 1 Dia; MANTÉM apenas permanentes.
-  Future<void> encerrarDia() async {
+  Future<void> encerrarDia({bool dormirComArmaduraPesada = false}) async {
     final restantes = state.personagem.efeitosTemporarios
         .where((e) => e.duracao == DuracaoEfeito.permanente)
         .toList();
+    // Seção 2.2: dormir vestindo armadura pesada aplica a condição Fatigado durante o dia.
+    if (dormirComArmaduraPesada && state.personagem.usaArmaduraPesada) {
+      restantes.add(
+        const EfeitoTemporario(
+          id: 'cond_fatigado_armadura_pesada',
+          nome: 'Fatigado (Dormiu de Armadura Pesada)',
+          tipo: TipoEfeitoTemporario.condicao,
+          descricao:
+              'Dormiu vestindo armadura pesada: sofre condição Fatigado durante o dia (-2 em testes de FOR/DES/CON).',
+          modPericias: -2,
+          duracao: DuracaoEfeito.dia,
+        ),
+      );
+    }
     await atualizarPersonagem(
       state.personagem.copyWith(efeitosTemporarios: restantes),
+      mensagemSucesso:
+          dormirComArmaduraPesada && state.personagem.usaArmaduraPesada
+              ? 'Dia encerrado — condição Fatigado aplicada por dormir de armadura pesada.'
+              : null,
+    );
+  }
+
+  /// Seção 3.2: ao golpear com escudo, suspende o bônus de Defesa do escudo até o próximo turno.
+  Future<void> suspenderDefesaEscudoAteProximoTurno() async {
+    final esc = state.personagem.escudoEquipado;
+    if (esc == null) return;
+    final semAntigo = state.personagem.efeitosTemporarios
+        .where((e) => e.id != 'escudo_defesa_suspensa')
+        .toList();
+    semAntigo.add(
+      EfeitoTemporario(
+        id: 'escudo_defesa_suspensa',
+        nome: 'Escudo sem Defesa (Golpe com ${esc.nome})',
+        tipo: TipoEfeitoTemporario.debuff,
+        descricao:
+            'Bônus defensivo do escudo (+${esc.bonusDefesaEfetivo} Def) suspenso até o seu próximo turno.',
+        duracao: DuracaoEfeito.rodadas,
+        rodadasRestantes: 1,
+      ),
+    );
+    await atualizarPersonagem(
+      state.personagem.copyWith(efeitosTemporarios: semAntigo),
+      mensagemSucesso:
+          'Golpe com ${esc.nome}: bônus de Defesa do escudo suspenso até o próximo turno.',
     );
   }
 

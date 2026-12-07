@@ -7,8 +7,10 @@ import '../../entities/combate/tipo_dano.dart';
 import '../../entities/equipamento/arma.dart';
 import '../../entities/testes/configuracoes_mesa_t20.dart';
 import '../../entities/testes/modelos_teste_t20.dart';
+import '../ficha_services/calculo_ficha_service.dart';
 import '../habilidades_services/modificador_engine.dart';
 import '../testes_services/i_rng.dart';
+import 'motor_ataque_generico_service.dart';
 
 enum StatusCombate { emAndamento, vitoria, derrota }
 
@@ -608,9 +610,18 @@ class CombateEngine {
         : (ehCorpoACorpo ? atacante.modLuta : atacante.modPontaria) +
             diffAcuidadeAtaque;
 
-    // Modificadores no Teste de Ataque (R61, R72, R74)
-    int modAtaque =
-        bonusPericia + arma.bonusAtaqueMelhorias + bonusAtaqueExtra;
+    // Modificadores no Teste de Ataque (R61, R72, R74 + Proficiência -5 + Desbalanceada -2)
+    final int penNaoProf = (ataqueMonstro == null && atacante is CombatenteJogador)
+        ? CalculoFichaService.prepararPreviewAtaqueArma(
+            atacante.ficha,
+            arma,
+          ).penalidadeNaoProficiencia
+        : 0;
+    int modAtaque = bonusPericia +
+        arma.bonusAtaqueMelhorias +
+        arma.penalidadeDesbalanceada +
+        penNaoProf +
+        bonusAtaqueExtra;
 
     if (!ehCorpoACorpo && alvoEngajadoEmCorpoACorpo && !mirou) {
       modAtaque -= 5; // R61
@@ -661,8 +672,14 @@ class CombateEngine {
     final bool acertou = ehAcertoAutomatico ||
         (!ehErroAutomatico && totalAtaque >= defesaEfetiva);
 
-    // Acerto Crítico (R67): arma.margemAmeacaEfetiva; criaturas imunes recebem dano normal
-    final margem = arma.margemAmeacaEfetiva;
+    // Acerto Crítico (R67): arma + melhorias + poderes do personagem (Crítico Brutal, Ataque Preciso, etc.)
+    final critEfetivo = atacante is CombatenteJogador
+        ? MotorAtaqueGenericoService.calcularCriticoEfetivo(
+            atacante.ficha,
+            arma,
+          )
+        : null;
+    final margem = critEfetivo?.margemAmeaca ?? arma.margemAmeacaEfetiva;
     final bool ehCritico = acertou &&
         (d20 >= margem) &&
         !defensor.imuneACritico;
@@ -695,8 +712,9 @@ class CombateEngine {
     final int qtdDadosBase = dadosInfo.quantidade;
     final int facesDado = dadosInfo.faces;
 
-    final int multiplicador =
-        ehCritico ? arma.multiplicadorCriticoEfetivo : 1;
+    final int multCriticoEfetivo =
+        critEfetivo?.multiplicadorCritico ?? arma.multiplicadorCriticoEfetivo;
+    final int multiplicador = ehCritico ? multCriticoEfetivo : 1;
     final int qtdDadosFinais = qtdDadosBase * multiplicador;
 
     final rolagensDano = <int>[];
@@ -738,8 +756,9 @@ class CombateEngine {
     final descricaoExtras = extras.map((p) => ' + ${p.valor} de ${p.tipo.label}').join();
     final tipoRotulo = ataqueNaoLetal ? "Não Letal" : tipoDano.label;
 
+    final critFmt = critEfetivo?.formatado ?? arma.criticoFormatado;
     final String detalheDanoStr = ehCritico
-        ? "CRÍTICO (${arma.criticoFormatado})! Dados: $rolagensDano (Total: $somaDadosDano) + $bonusAtributo (FOR) + ${dadosInfo.bonusFixo + arma.bonusDanoMelhorias + bonusDanoExtra} = $danoFinal de $tipoRotulo"
+        ? "CRÍTICO ($critFmt)! Dados: $rolagensDano (Total: $somaDadosDano) + $bonusAtributo (FOR) + ${dadosInfo.bonusFixo + arma.bonusDanoMelhorias + bonusDanoExtra} = $danoFinal de $tipoRotulo"
         : "Dados: $rolagensDano (Total: $somaDadosDano) + $bonusAtributo (FOR) + ${dadosInfo.bonusFixo + arma.bonusDanoMelhorias + bonusDanoExtra} = $danoFinal de $tipoRotulo";
 
     final String resumoStr = ehCritico

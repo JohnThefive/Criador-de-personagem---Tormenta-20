@@ -7,6 +7,7 @@ import '../../../../domain/entities/combate/combatente.dart';
 import '../../../../domain/entities/combate/efeito_ativo_combate.dart';
 import '../../../../domain/entities/combate/grid_tatico.dart';
 import '../../../../domain/entities/combate/monstro.dart';
+import '../../../../domain/entities/combate/tipo_acao.dart';
 import '../../../../domain/entities/entidade_sessao_lan/sessao_lan_modelos.dart';
 import '../../../../domain/entities/habilidades/modelos_habilidade_duracao.dart';
 import '../../../../domain/entities/magia/magia.dart';
@@ -121,6 +122,8 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
 
   // Aba ativa na hotbar VTT (Magia/Área, Ataques ou Testes)
   _AbaHotbarVtt _abaAtiva = _AbaHotbarVtt.nenhuma;
+  // Armas de disparo aguardando recarga na LAN (ex.: Besta Leve, Besta Pesada, Pistola, Mosquete)
+  final Set<String> _armasDescarregadasLan = {};
   bool get _modoMagiaAtivo => _abaAtiva == _AbaHotbarVtt.magias;
   Magia? _magiaSelecionada;
   TipoArea? _tipoAreaEscolhida = TipoArea.esfera;
@@ -2231,6 +2234,41 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                               ),
                             ),
                             const SizedBox(width: 8),
+                            if (arma.exigeRecarga &&
+                                _armasDescarregadasLan.contains(arma.key))
+                              FilledButton.icon(
+                                key: Key('btn_vtt_recarregar_${arma.key}'),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFFD97706),
+                                  foregroundColor: Colors.white,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                icon: const Icon(Icons.refresh_rounded, size: 14),
+                                label: Text(
+                                  'Recarregar (${arma.acaoRecarga.label})',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                onPressed: () {
+                                  final precisaPadrao =
+                                      arma.acaoRecarga == TipoAcao.padrao;
+                                  final temAcaoRecarga = !emCombate ||
+                                      (ehMinhaVez &&
+                                          (precisaPadrao
+                                              ? snap.acoesPadraoRestantes > 0
+                                              : (snap.acoesMovimentoRestantes >
+                                                      0 ||
+                                                  snap.acoesPadraoRestantes >
+                                                      0)));
+                                  if (!temAcaoRecarga) return;
+                                  setState(() {
+                                    _armasDescarregadasLan.remove(arma.key);
+                                  });
+                                },
+                              )
+                            else
                             FilledButton.icon(
                               key: Key('btn_vtt_atacar_${arma.key}_$i'),
                               style: FilledButton.styleFrom(
@@ -2254,6 +2292,14 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                                       if (foraDeAlcanceArma) return;
                                       final fichaCubit = context.read<FichaCubit>();
                                       final sessaoCubit = context.read<SessaoJogadorCubit>();
+                                      final tipoMunArma = arma.tipoMunicaoAssociada;
+                                      if (tipoMunArma != null &&
+                                          fichaCubit.personagem.municoes
+                                              .any((m) => m.tipo == tipoMunArma)) {
+                                        final consumiuMun = await fichaCubit
+                                            .consumirMunicaoArma(arma);
+                                        if (!consumiuMun || !mounted) return;
+                                      }
                                       if (custoPmAtaque > 0) {
                                         final pagou = await fichaCubit.tentarAtivarComPM(
                                           custoPmAtaque,
@@ -2294,6 +2340,11 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                                         ehAtaqueAdicional: ehAtaqueAdicional,
                                         custoPm: custoPmAtaque,
                                       );
+                                      if (arma.exigeRecarga && mounted) {
+                                        setState(() {
+                                          _armasDescarregadasLan.add(arma.key);
+                                        });
+                                      }
                                       if (custoPmAtaque > 0) {
                                         await sessaoCubit.sincronizarPersonagemAtual(
                                           fichaCubit.state,

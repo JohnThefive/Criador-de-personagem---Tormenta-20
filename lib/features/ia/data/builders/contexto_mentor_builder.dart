@@ -20,7 +20,7 @@ class ContextoMentorBuilder {
     required Personagem personagem,
     required int indiceClasse,
     required String objetivo,
-    int maxCandidatos = limiteCandidatosPadrao,
+    int? maxCandidatos,
   }) {
     if (personagem.classes.isEmpty ||
         indiceClasse < 0 ||
@@ -59,11 +59,14 @@ class ContextoMentorBuilder {
         );
         if (!validacao.ehElegivel) continue;
 
+        final descLimpa = poder.descricao.replaceAll(RegExp(r'\s+'), ' ').trim();
         final candidato = CandidatoPoderLegal(
           key: poder.key,
           nome: poder.nome,
           categoria: categoria,
-          resumoCurto: _compactar(poder.descricao),
+          resumoCurto: _compactar(descLimpa),
+          descricaoCompleta: descLimpa,
+          preRequisitoTexto: poder.preRequisitoTexto.trim(),
         );
 
         var score = ehClasse ? 10 : 0;
@@ -84,8 +87,9 @@ class ContextoMentorBuilder {
       return cmp != 0 ? cmp : a.candidato.nome.compareTo(b.candidato.nome);
     });
 
-    final selecionados = elegiveis
-        .take(maxCandidatos)
+    final selecionados = (maxCandidatos != null
+            ? elegiveis.take(maxCandidatos)
+            : elegiveis)
         .map((e) => e.candidato)
         .toList(growable: false);
 
@@ -95,6 +99,17 @@ class ContextoMentorBuilder {
       for (final p in personagem.poderesGerais) p.nome,
       for (final p in personagem.poderesConcedidosAtivos) p.nome,
     }.toList()..sort();
+
+    final periciasTreinadas = <String>{
+      ...personagem.periciasTreinadas,
+      if (personagem.classes.isNotEmpty)
+        ...personagem.classes.first.classeDefinicao.periciasFixas,
+    }.map((s) => s.trim()).where((s) => s.isNotEmpty).toList()..sort();
+
+    final armasEquipadas = personagem.armas
+        .map((a) => a.nome.trim())
+        .where((s) => s.isNotEmpty)
+        .toList(growable: false);
 
     final atributos = <String, int>{
       for (final sigla in const ['FOR', 'DES', 'CON', 'INT', 'SAB', 'CAR'])
@@ -111,9 +126,15 @@ class ContextoMentorBuilder {
           : classeAtual.nivel,
       racaNome: personagem.raca?.nome ?? 'Desconhecida',
       caminhoNome: classeAtual.caminhoEscolhido?.nome,
+      origemNome: personagem.origem?.nome,
+      divindadeNome: personagem.divindade?.nome,
       atributos: atributos,
+      periciasTreinadas: periciasTreinadas,
       poderesPossuidos: poderesPossuidos,
       magiasPossuidas: List<String>.from(personagem.magiasConhecidas),
+      armasEquipadas: armasEquipadas,
+      armaduraEquipada: personagem.armaduraEquipada?.nome,
+      escudoEquipado: personagem.escudoEquipado?.nome,
       poderesPendentes: classeAtual.poderesPendentes,
       objetivo: objetivo,
       candidatosLegais: selecionados,

@@ -91,6 +91,8 @@ class CalculadoraTaticaT20 {
     required int defesaAlvo,
     bool temVantagem = false,
     bool temDesvantagem = false,
+    int? margemAmeacaOverride,
+    int? multiplicadorCriticoOverride,
   }) {
     // 1. Probabilidade de Acerto Simples no d20 (T20: 1 natural é erro auto, 20 natural é acerto auto)
     final valorAlvo = defesaAlvo - modAtaqueTotal;
@@ -114,11 +116,14 @@ class CalculadoraTaticaT20 {
       pAcertoFinal = pAcertoBase;
     }
 
-    // 2. Probabilidade de Crítico (d20 natural >= margemAmeaca, e deve acertar)
+    // 2. Probabilidade de Crítico (d20 natural >= margemEfetiva, e deve acertar)
+    final margemEfetiva = margemAmeacaOverride ?? arma.margemAmeacaEfetiva;
+    final multEfetivo =
+        multiplicadorCriticoOverride ?? arma.multiplicadorCriticoEfetivo;
     int facesCritico = 0;
     for (int d = 1; d <= 20; d++) {
       if (d == 1) continue;
-      if (d >= arma.margemAmeaca && (d == 20 || d >= valorAlvo)) {
+      if (d >= margemEfetiva && (d == 20 || d >= valorAlvo)) {
         facesCritico++;
       }
     }
@@ -133,13 +138,13 @@ class CalculadoraTaticaT20 {
     }
 
     // 3. Médias de Dano
-    final dados = extrairDadosArma(arma.dano);
+    final dados = extrairDadosArma(arma.danoEfetivo);
     final mediaDadosBase = dados.quantidade * ((dados.faces + 1) / 2.0);
     final danoMedioNormal = max(1.0, mediaDadosBase + modDanoTotal);
 
     // No T20, no crítico apenas os dados da arma multiplicam
     final mediaDadosCriticos =
-        (dados.quantidade * arma.multiplicadorCritico) *
+        (dados.quantidade * multEfetivo) *
         ((dados.faces + 1) / 2.0);
     final danoMedioCritico = max(1.0, mediaDadosCriticos + modDanoTotal);
 
@@ -154,8 +159,8 @@ class CalculadoraTaticaT20 {
       danoMedioNormal: danoMedioNormal,
       danoMedioCritico: danoMedioCritico,
       danoEsperado: danoEsperado,
-      margemAmeaca: arma.margemAmeaca,
-      multiplicadorCritico: arma.multiplicadorCritico,
+      margemAmeaca: margemEfetiva,
+      multiplicadorCritico: multEfetivo,
     );
   }
 

@@ -18,6 +18,7 @@ class _CapturandoGateway implements AgentGateway {
   Future<Map<String, dynamic>> gerarJson({
     required String instrucaoSistema,
     required String promptUsuario,
+    List<FerramentaAgente> ferramentas = const [],
     Duration timeout = const Duration(seconds: 25),
   }) async {
     instrucaoEnviada = instrucaoSistema;

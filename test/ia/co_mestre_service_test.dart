@@ -7,6 +7,7 @@ import 'package:t20_creator/features/ia/domain/services/co_mestre_service.dart';
 
 class _FakeGateway implements AgentGateway {
   final Map<String, dynamic> resposta;
+  List<FerramentaAgente> ultimasFerramentas = const [];
   int chamadas = 0;
 
   _FakeGateway(this.resposta);
@@ -15,9 +16,11 @@ class _FakeGateway implements AgentGateway {
   Future<Map<String, dynamic>> gerarJson({
     required String instrucaoSistema,
     required String promptUsuario,
+    List<FerramentaAgente> ferramentas = const [],
     Duration timeout = const Duration(seconds: 45),
   }) async {
     chamadas++;
+    ultimasFerramentas = ferramentas;
     return resposta;
   }
 }
@@ -188,6 +191,71 @@ void main() {
       expect(prop1.conteudo.itensChecklist.length, 1);
       expect(prop2, equals(prop1));
       expect(gw.chamadas, 1);
+    });
+
+    test('RF-IA3 expõe ferramentas buscar_ameacas, detalhar_ameaca e calcular_nd_encontro', () async {
+      final gw = _FakeGateway({
+        'ameacas': [
+          {'id': 'goblin_salteador', 'quantidade': 2, 'papel': 'flanqueadores'},
+        ],
+        'ambientacao': 'Emboscada na ponte.',
+      });
+
+      final service = CoMestreService(
+        gw,
+        detalharAmeaca: (id) async => {
+          'id': id,
+          'nome': 'Goblin Salteador',
+          'pv': 20,
+          'defesa': 15,
+          'ataques': [
+            {'nome': 'Adaga', 'bonusAtaque': 7, 'dano': '1d4+2'},
+          ],
+        },
+      );
+
+      await service.gerarEncontro(_ctxEncontro());
+
+      final porNome = {for (final f in gw.ultimasFerramentas) f.nome: f};
+      expect(
+        porNome.keys,
+        containsAll(['buscar_ameacas', 'detalhar_ameaca', 'calcular_nd_encontro']),
+      );
+
+      final busca = await porNome['buscar_ameacas']!.executar({
+        'ndMin': 0.5,
+        'ndMax': 2.0,
+        'papel': 'lacaio',
+        'tipo': 'Humanoide',
+      });
+      expect(busca['totalEncontradas'], 1);
+      expect((busca['ameacas'] as List).first['id'], 'goblin_salteador');
+
+      final detalhe = await porNome['detalhar_ameaca']!.executar({
+        'id': 'goblin_salteador',
+      });
+      expect(detalhe['pv'], 20);
+      expect(detalhe['defesa'], 15);
+
+      final erroDetalhe = await porNome['detalhar_ameaca']!.executar({
+        'id': 'dragao_inexistente',
+      });
+      expect(erroDetalhe['erro'], isNotNull);
+
+      final calcOk = await porNome['calcular_nd_encontro']!.executar({
+        'itens': [
+          {'id': 'goblin_salteador', 'quantidade': 2},
+        ],
+      });
+      expect(calcOk['ndEfetivo'], 3.0);
+      expect(calcOk['dentroDoOrcamento'], isTrue);
+
+      final calcAlto = await porNome['calcular_nd_encontro']!.executar({
+        'itens': [
+          {'id': 'goblin_salteador', 'quantidade': 8},
+        ],
+      });
+      expect(calcAlto['dentroDoOrcamento'], isFalse);
     });
   });
 }

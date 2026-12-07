@@ -863,7 +863,7 @@ class SecaoProgressaoPersonagem extends StatelessWidget {
                 onPressed: personagem.podeSubirDeNivel
                     ? () => mostrarModalProgressaoEMulticlasse(context, cubit)
                     : null,
-                child: const Text('Multiclasse'),
+                child: const Text('Subir Nível'),
               ),
               TextButton(
                 onPressed: onGerenciarPoderes,

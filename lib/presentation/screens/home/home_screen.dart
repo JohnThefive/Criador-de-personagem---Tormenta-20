@@ -33,7 +33,10 @@ class HomeScreen extends StatelessWidget {
   void _navegarCriarPersonagem(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => CharacterCreatorScreen()),
+      MaterialPageRoute(
+        builder: (context) =>
+            const CharacterCreatorScreen(iniciarComSabio: true),
+      ),
     ).then((_) {
       if (context.mounted) {
         context.read<HomeCubit>().carregarPersonagensReais();

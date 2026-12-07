@@ -15,6 +15,7 @@ import '../data_services/call_armaduras.dart';
 import '../../entities/personagem/classe_do_personagem.dart';
 import '../../entities/personagem/poder.dart';
 import '../../entities/equipamento/arma.dart';
+import '../../entities/equipamento/municao.dart';
 import '../../entities/equipamento/protecao.dart';
 import '../../entities/equipamento/item_vestido.dart';
 import '../../entities/personagem/efeito_temporario.dart';
@@ -255,6 +256,8 @@ class PersonagemStorageService implements IPersonagemRepository {
           .toList(),
       'armasKeys': p.armas.map((a) => a.key).toList(),
       'armasJson': p.armas.map((a) => a.toJson()).toList(),
+      'municoesJson': p.municoes.map((m) => m.toJson()).toList(),
+      'municaoEquipadaPorArma': p.municaoEquipadaPorArma,
       'armaduraKey': p.armaduraEquipada?.key,
       'armaduraJson': p.armaduraEquipada?.toJson(),
       'escudoKey': p.escudoEquipado?.key,
@@ -625,6 +628,13 @@ class PersonagemStorageService implements IPersonagemRepository {
       ),
       itensVestidosExtras: itensVestidosList,
       armas: armasList,
+      municoes: (map['municoesJson'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(Municao.fromJson)
+          .toList(),
+      municaoEquipadaPorArma:
+          (map['municaoEquipadaPorArma'] as Map<String, dynamic>? ?? const {})
+              .map((k, v) => MapEntry(k, v.toString())),
       armaduraEquipada: armadura,
       escudoEquipado: escudo,
       tibaresCobre: (map['tibaresCobre'] as num?)?.toInt() ?? 0,

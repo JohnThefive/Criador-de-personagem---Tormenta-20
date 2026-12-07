@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../domain/entities/personagem/personagem.dart';
 import '../../../domain/entities/personagem/poder.dart';
 import '../../../domain/repositories/i_personagem_repository.dart';
+import '../../../domain/services/powers_service/classificador_automacao_poder.dart';
 import '../../../features/ia/application/cubits/agente_cubit.dart';
 import '../../../features/ia/data/builders/contexto_mentor_builder.dart';
 import '../../../features/ia/data/firebase_agent_gateway.dart';
@@ -15,8 +16,10 @@ import '../../../features/ia/domain/services/mentor_build_service.dart';
 import '../../../features/ia/presentation/widgets/botao_agente.dart';
 import '../../../features/ia/presentation/widgets/consentimento_ia_dialog.dart';
 import '../../../features/ia/presentation/widgets/proposta_mentor_sheet.dart';
+import '../../../features/ia/presentation/widgets/reporte_ia_dialog.dart';
 import '../../controllers/ficha_controller/evolucao_cubit.dart';
 import '../../widgets/app_safe_scaffold.dart';
+import '../../widgets/selo_automacao_poder.dart';
 import '../ficha/widgets/modal_escolha_companheiro.dart';
 
 class SelecaoPoderesScreen extends StatelessWidget {
@@ -666,7 +669,17 @@ class _SelecaoPoderesView extends StatelessWidget {
       },
       onAplicarEscolha: (escolha) =>
           _aplicarEscolhaSabio(context, cubit, agenteCubit, escolha),
-      onReportar: () {},
+      onReportar: () {
+        final estado = agenteCubit.state;
+        final resumo = estado is AgenteComProposta<SugestaoBuildLevelUp>
+            ? estado.proposta.conteudo.escolhas.map((e) => e.nome).join(', ')
+            : '';
+        exibirDialogoReporteIa(
+          context,
+          agente: 'Pedir ao Sábio (Poderes)',
+          resumoProposta: resumo,
+        );
+      },
     );
   }
 
@@ -985,6 +998,11 @@ class _CardPoderEvolucao extends StatelessWidget {
                 const SizedBox(width: 8),
                 _buildBadgeStatus(),
               ],
+            ),
+            const SizedBox(height: 6),
+            SeloAutomacaoPoder(
+              status: ClassificadorAutomacaoPoder.classificar(poder),
+              temaEscuro: true,
             ),
             const SizedBox(height: 8),
 

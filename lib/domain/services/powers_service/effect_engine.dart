@@ -379,6 +379,11 @@ class EffectEngine {
       hooks.any((h) => (h['hook'] ?? '').toString() != 'manual_only');
 
   /// Resolve hooks do poder a partir da própria instância, do catálogo SQLite ou fallback Dart.
+  static ({HookTier tier, List<Map<String, dynamic>> hooks}) resolverHooks(
+    Poder poder,
+  ) => _resolverHooks(poder);
+
+  /// Resolve hooks do poder a partir da própria instância, do catálogo SQLite ou fallback Dart.
   static ({HookTier tier, List<Map<String, dynamic>> hooks}) _resolverHooks(
     Poder poder,
   ) {

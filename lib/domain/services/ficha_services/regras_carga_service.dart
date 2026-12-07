@@ -1,5 +1,6 @@
 import '../../entities/personagem/personagem.dart';
 import '../../entities/equipamento/arma.dart';
+import '../../entities/equipamento/municao.dart';
 import '../../entities/equipamento/protecao.dart';
 import '../../entities/equipamento/item_vestido.dart';
 import '../../entities/habilidades_complexas/engenhoca.dart';
@@ -71,6 +72,7 @@ class RegrasCargaService {
     Protecao? escudo,
     List<Engenhoca> engenhocas = const [],
     List<ItemVestido> itensVestidosExtras = const [],
+    List<Municao> municoes = const [],
   }) {
     // Espaço ocupado pelas armas (considerando Mitral)
     int espacosArmas = armas.fold(0, (soma, a) => soma + a.espacosEfetivos);
@@ -98,11 +100,18 @@ class RegrasCargaService {
     );
     final int espacosEngenhocas = somaEngenhocas.ceil();
 
+    // Espaço ocupado pelos pacotes de munição (20 un. = 1 espaço)
+    final int espacosMunicoes = municoes.fold(
+      0,
+      (soma, m) => soma + m.espacosOcupados,
+    );
+
     return espacosArmas +
         espacosProtecoes +
         espacosVestidosExtras +
         espacosItens +
-        espacosEngenhocas;
+        espacosEngenhocas +
+        espacosMunicoes;
   }
 
   static final _regexEspacoExplicito = RegExp(r'\((\d+)\s*esp');

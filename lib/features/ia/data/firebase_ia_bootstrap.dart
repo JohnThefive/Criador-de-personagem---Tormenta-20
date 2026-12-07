@@ -26,14 +26,20 @@ class FirebaseIaBootstrap {
           options: DefaultFirebaseOptions.currentPlatform,
         );
       }
+      // Ativa App Check apenas quando explicitamente habilitado (ex.: build Play Store
+      // com --dart-define=ENABLE_APP_CHECK=true ou token de debug do projeto atual).
+      // Evita falha 403 de Play Integrity em APKs beta distribuídos fora da Play Store.
+      const enableAppCheck = bool.fromEnvironment('ENABLE_APP_CHECK');
       const debugToken = String.fromEnvironment('APP_CHECK_DEBUG_TOKEN');
-      await FirebaseAppCheck.instance.activate(
-        providerAndroid: (kDebugMode || debugToken.isNotEmpty)
-            ? AndroidDebugProvider(
-                debugToken: debugToken.isNotEmpty ? debugToken : null,
-              )
-            : const AndroidPlayIntegrityProvider(),
-      );
+      if (enableAppCheck || debugToken.isNotEmpty) {
+        await FirebaseAppCheck.instance.activate(
+          providerAndroid: (kDebugMode || debugToken.isNotEmpty)
+              ? AndroidDebugProvider(
+                  debugToken: debugToken.isNotEmpty ? debugToken : null,
+                )
+              : const AndroidPlayIntegrityProvider(),
+        );
+      }
       _inicializado = true;
       // Auth anônima roda em segundo plano para não atrasar abertura offline.
       unawaited(garantirAuthAnonima());

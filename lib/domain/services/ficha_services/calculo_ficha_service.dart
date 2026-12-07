@@ -1,11 +1,13 @@
 import 'dart:math';
 
 import '../../entities/equipamento/arma.dart';
+import '../../entities/equipamento/municao.dart';
 import '../../entities/magia/magia.dart';
 import '../../entities/personagem/pericias.dart';
 import '../../entities/personagem/personagem.dart';
 import '../../entities/personagem/poder.dart';
 import '../../entities/personagem/proficiencias.dart';
+import '../combate_services/motor_ataque_generico_service.dart';
 import '../data_services/call_pericias.dart';
 import 'motor_modificadores_service.dart';
 import 'motor_multiclasse_service.dart';
@@ -418,13 +420,13 @@ class CalculoFichaService {
     final bonusOutros = p.obterOutrosBonusPericia(pericia.key);
     final bonusEfeitos = p.bonusEfeitosPericias;
 
-    final sofrePenalidade = p.periciaSofrePenalidade(pericia);
-    final penalidade = penalidadeArmaduraCustom ?? p.penalidadeArmaduraTotal;
-    final penalidadeAplicada = sofrePenalidade ? penalidade : 0;
+    final penalidadeAplicada = penalidadeArmaduraCustom != null
+        ? (p.periciaSofrePenalidade(pericia) ? penalidadeArmaduraCustom : 0)
+        : p.penalidadeArmaduraParaPericia(pericia);
 
     final total = p.getValorPericia(
       pericia.key,
-      penalidadeArmaduraCustom: penalidade,
+      penalidadeArmaduraCustom: penalidadeArmaduraCustom,
     );
     final bloqueada = pericia.somenteTreinada && !ehTreinada;
 
@@ -816,7 +818,8 @@ class CalculoFichaService {
       ),
     };
 
-    final penNaoProf = temProf ? 0 : -2;
+    // Seção 2 (T20 JdA): ausência de proficiência aplica penalidade de -5 no ataque.
+    final penNaoProf = temProf ? 0 : -5;
     final usaAcuidade =
         MotorModificadoresService.possuiPoder(p, 'acuidade_com_arma') &&
         (arma.empunhadura == EmpunhaduraArma.leve ||
@@ -829,10 +832,15 @@ class CalculoFichaService {
         ? (p.getValorFinal('DES') - p.getValorFinal('FOR'))
         : 0;
 
+    final municaoEquipada = p.municaoEquipadaPara(arma);
+    final efeitosMun = Municao.combinarEfeitosComArma(arma, municaoEquipada);
+
     final bonusAtaque =
         compAtaque.total +
         penNaoProf +
         arma.bonusAtaqueMelhorias +
+        efeitosMun.bonusAtaqueExtraDaMunicao +
+        arma.penalidadeDesbalanceada +
         diffAcuidadeAtaque;
 
     int bonusDanoAtrib = 0;
@@ -841,11 +849,22 @@ class CalculoFichaService {
           ? max(p.getValorFinal('FOR'), p.getValorFinal('DES'))
           : p.getValorFinal('FOR');
     }
-    final bonusDanoTotal = bonusDanoAtrib + arma.bonusDanoMelhorias;
+    final bonusDanoTotal = bonusDanoAtrib +
+        arma.bonusDanoMelhorias +
+        efeitosMun.bonusDanoExtraDaMunicao;
     final sufixoDano = bonusDanoTotal == 0
         ? ''
         : (bonusDanoTotal > 0 ? '+$bonusDanoTotal' : '$bonusDanoTotal');
+    final sufixoElemMun = efeitosMun.danosElementaisExtrasDaMunicao.isEmpty
+        ? ''
+        : ' + ${efeitosMun.danosElementaisExtrasDaMunicao.join(' + ')}';
 
+    final crit = MotorAtaqueGenericoService.calcularCriticoEfetivo(
+      p,
+      arma,
+      bonusMargemExtra: efeitosMun.bonusMargemExtraDaMunicao,
+      bonusMultiplicadorExtra: efeitosMun.bonusMultExtraDaMunicao,
+    );
     return PreviewAtaqueArma(
       arma: arma,
       composicaoPericiaAtaque: compAtaque,
@@ -854,10 +873,10 @@ class CalculoFichaService {
       bonusAtaqueFinal: bonusAtaque,
       bonusDanoAtributo: bonusDanoTotal,
       formulaDanoCompleta:
-          '${arma.danoEfetivo}$sufixoDano (${arma.tipoDano.label})',
-      margemAmeaca: arma.margemAmeacaEfetiva,
-      multiplicadorCritico: arma.multiplicadorCriticoEfetivo,
-      criticoFormatado: arma.criticoFormatado,
+          '${arma.danoEfetivo}$sufixoElemMun$sufixoDano (${arma.tipoDano.label})',
+      margemAmeaca: crit.margemAmeaca,
+      multiplicadorCritico: crit.multiplicadorCritico,
+      criticoFormatado: crit.formatado,
     );
   }
 

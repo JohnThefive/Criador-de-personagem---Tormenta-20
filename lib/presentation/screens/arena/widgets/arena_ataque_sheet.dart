@@ -11,6 +11,7 @@ import '../../../../domain/services/combate_services/calcular_stats_combatente.d
 import '../../../../domain/services/combate_services/calculadora_tatica_t20.dart';
 import '../../../../domain/services/combate_services/dice_roll_service.dart';
 import '../../../../domain/services/combate_services/motor_ataque_generico_service.dart';
+import '../../../../domain/services/ficha_services/calculo_ficha_service.dart';
 import '../../../controllers/combate_controller/combate_cubit.dart';
 import '../../../widgets/app_safe_scaffold.dart';
 import 'd20_dice.dart';
@@ -93,6 +94,7 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
   List<OpcaoModificadorAtaque> _opcoesPoderes = const [];
   final Set<String> _poderesAtivadosIds = {};
   bool _modoAtaqueAdicional = false;
+  bool _usarDuasMaosAdaptavel = false;
 
   // Estado da Rolagem de Ataque
   bool _rolandoAtaque = false;
@@ -173,6 +175,30 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
   int get _bonusPoderesDano =>
       _poderesSelecionados.fold(0, (acc, o) => acc + o.bonusDano);
 
+  CriticoEfetivoArma get _criticoEfetivo {
+    final bonusMargemChips =
+        _poderesSelecionados.fold(0, (acc, o) => acc + o.bonusMargemAmeaca);
+    final bonusMultChips = _poderesSelecionados.fold(
+      0,
+      (acc, o) => acc + o.bonusMultiplicadorCritico,
+    );
+    if (widget.heroi is CombatenteJogador) {
+      return MotorAtaqueGenericoService.calcularCriticoEfetivo(
+        (widget.heroi as CombatenteJogador).ficha,
+        widget.arma,
+        mirou: widget.cubit.state.mirouNesteTurno,
+        bonusMargemExtra: bonusMargemChips,
+        bonusMultiplicadorExtra: bonusMultChips,
+      );
+    }
+    return CriticoEfetivoArma(
+      margemAmeaca:
+          (widget.arma.margemAmeacaEfetiva - bonusMargemChips).clamp(1, 20),
+      multiplicadorCritico:
+          widget.arma.multiplicadorCriticoEfetivo + bonusMultChips,
+    );
+  }
+
   bool get _ehAtaqueAdicionalEfetivo =>
       _modoAtaqueAdicional ||
       _poderesSelecionados.any((o) => o.ataqueAdicional);
@@ -186,12 +212,29 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
     return partes.isEmpty ? null : partes.join(' + ');
   }
 
+  bool get _podeUsarAdaptavel =>
+      widget.arma.ehAdaptavel &&
+      (widget.heroi is! CombatenteJogador ||
+          (widget.heroi as CombatenteJogador).ficha.escudoEquipado == null);
+
+  String get _danoArmaEfetivo =>
+      widget.arma.danoComPassos(_usarDuasMaosAdaptavel ? 1 : 0);
+
+  int get _penalidadeNaoProficiencia => widget.heroi is CombatenteJogador
+      ? CalculoFichaService.prepararPreviewAtaqueArma(
+          (widget.heroi as CombatenteJogador).ficha,
+          widget.arma,
+        ).penalidadeNaoProficiencia
+      : 0;
+
   int get _modBaseAtaque =>
       (widget.arma.ehCorpoACorpo
           ? _statsAtacante.modLuta
           : _statsAtacante.modPontaria) +
       _substituicaoAtributo.deltaAtaque +
-      widget.arma.bonusAtaqueMelhorias;
+      widget.arma.bonusAtaqueMelhorias +
+      widget.arma.penalidadeDesbalanceada +
+      _penalidadeNaoProficiencia;
 
   int get _bonusForcaDano =>
       (widget.arma.somaForcaAoDano && !widget.heroi.temForcaNula)
@@ -236,14 +279,27 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
     );
   }
 
+  bool get _alvoAdjacenteBloqueadoAlongada {
+    final dist = _distanciaAlvoMetros;
+    final minAlcance = widget.arma.alcanceMinimoMetros;
+    return minAlcance > 0 && dist != null && dist < minAlcance - 0.001;
+  }
+
   bool get _alvoDentroDoAlcance {
     final dist = _distanciaAlvoMetros;
     if (dist == null) return true;
+    if (_alvoAdjacenteBloqueadoAlongada) return false;
     return dist <= widget.arma.alcanceMetros + 0.001;
   }
 
+  bool get _armaDescarregada =>
+      widget.arma.exigeRecarga &&
+      widget.cubit.state.armasDescarregadas
+          .contains('${widget.heroi.id}:${widget.arma.key}');
+
   bool get _podeRolarAtaque =>
       _alvoDentroDoAlcance &&
+      !_armaDescarregada &&
       (_temAcaoPadrao || _ehAtaqueAdicionalEfetivo) &&
       _temPmSuficiente;
 
@@ -277,7 +333,7 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
 
     final d20 = _resultadoAtaque!.d20;
     final total = _resultadoAtaque!.total;
-    final margemAmeaca = widget.arma.margemAmeacaEfetiva;
+    final margemAmeaca = _criticoEfetivo.margemAmeaca;
     final defesaAlvo = _defesaAlvoEfetiva;
 
     final ehVinteNat = _resultadoAtaque!.ehVinteNatural;
@@ -306,11 +362,11 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
   void _executarRolagemDano() {
     HapticFeedback.mediumImpact();
     final res = _diceService.rolarDano(
-      expressaoDano: widget.arma.danoEfetivo,
+      expressaoDano: _danoArmaEfetivo,
       bonusExtra: _modificadorTotalDano,
       dadoExtra: _dadoExtraEfetivo,
       ehCritico: _ehCritico,
-      multiplicadorCritico: widget.arma.multiplicadorCriticoEfetivo,
+      multiplicadorCritico: _criticoEfetivo.multiplicadorCritico,
     );
 
     setState(() {
@@ -351,6 +407,36 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
     navigator.pop();
   }
 
+  Widget _buildBadgePropriedadeArma(
+    IconData icone,
+    String rotulo,
+    Color cor,
+  ) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: cor.withValues(alpha: 0.2),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: cor.withValues(alpha: 0.75)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icone, size: 13, color: Colors.white),
+          const SizedBox(width: 4),
+          Text(
+            rotulo,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -384,7 +470,7 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
                         ),
                       ),
                       Text(
-                        'Dano: ${widget.arma.danoEfetivo} (${widget.arma.criticoFormatado}) • Base: 1d20+$_modBaseAtaque',
+                        'Dano: $_danoArmaEfetivo (${_criticoEfetivo.formatado}) • Base: 1d20+$_modBaseAtaque',
                         style: textTheme.bodySmall?.copyWith(color: Colors.white70),
                       ),
                     ],
@@ -398,6 +484,137 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
               ],
             ),
             const Divider(color: Colors.white24, height: 16),
+            if (_penalidadeNaoProficiencia != 0 ||
+                widget.arma.ehDesbalanceada ||
+                widget.arma.ehAlongada ||
+                _podeUsarAdaptavel ||
+                widget.arma.ehDupla ||
+                widget.arma.ehVersatil ||
+                widget.arma.ehAgil ||
+                widget.arma.ehNaturalOuDesarmada ||
+                widget.arma.ehDanoNaoLetalPadrao) ...[
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  if (_penalidadeNaoProficiencia != 0)
+                    _buildBadgePropriedadeArma(
+                      Icons.warning_amber_rounded,
+                      'Sem Proficiência ($_penalidadeNaoProficiencia Atq)',
+                      const Color(0xFFDC2626),
+                    ),
+                  if (widget.arma.ehDesbalanceada)
+                    _buildBadgePropriedadeArma(
+                      Icons.balance_rounded,
+                      'Desbalanceada (-2 Atq)',
+                      const Color(0xFFD97706),
+                    ),
+                  if (widget.arma.ehAlongada)
+                    _buildBadgePropriedadeArma(
+                      Icons.straighten_rounded,
+                      _alvoAdjacenteBloqueadoAlongada
+                          ? 'Alongada: Alvo adjacente (1,5m) bloqueado!'
+                          : 'Alongada (3m • não adjacente)',
+                      _alvoAdjacenteBloqueadoAlongada
+                          ? const Color(0xFFDC2626)
+                          : const Color(0xFF0284C7),
+                    ),
+                  if (_podeUsarAdaptavel)
+                    FilterChip(
+                      key: const Key('chip_adaptavel_duas_maos'),
+                      selected: _usarDuasMaosAdaptavel,
+                      onSelected: _ataqueConcluido
+                          ? null
+                          : (v) => setState(() => _usarDuasMaosAdaptavel = v),
+                      selectedColor: const Color(0xFF0D9488),
+                      backgroundColor: Colors.white10,
+                      checkmarkColor: Colors.white,
+                      labelStyle: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      label: Text(
+                        '2 Mãos (Adaptável: ${widget.arma.danoEfetivo} → ${widget.arma.danoComPassos(1)})',
+                      ),
+                    ),
+                  if (widget.arma.ehDupla)
+                    _buildBadgePropriedadeArma(
+                      Icons.compare_arrows_rounded,
+                      'Dupla',
+                      const Color(0xFF6366F1),
+                    ),
+                  if (widget.arma.ehVersatil)
+                    _buildBadgePropriedadeArma(
+                      Icons.handyman_outlined,
+                      'Versátil (+2 Manobras)',
+                      const Color(0xFF059669),
+                    ),
+                  if (widget.arma.ehAgil)
+                    _buildBadgePropriedadeArma(
+                      Icons.bolt_rounded,
+                      'Ágil',
+                      const Color(0xFF7C3AED),
+                    ),
+                  if (widget.arma.ehNaturalOuDesarmada)
+                    _buildBadgePropriedadeArma(
+                      Icons.pets_rounded,
+                      'Natural / Corpo (não empunhada)',
+                      const Color(0xFF0369A1),
+                    ),
+                  if (widget.arma.ehDanoNaoLetalPadrao)
+                    _buildBadgePropriedadeArma(
+                      Icons.pan_tool_alt_outlined,
+                      'Dano Não Letal',
+                      const Color(0xFF475569),
+                    ),
+                  if (widget.arma.tipoMunicaoAssociada != null &&
+                      widget.heroi is CombatenteJogador) ...[
+                    Builder(
+                      builder: (_) {
+                        final mun = (widget.heroi as CombatenteJogador)
+                            .ficha
+                            .municaoEquipadaPara(widget.arma);
+                        return _buildBadgePropriedadeArma(
+                          Icons.gps_fixed_rounded,
+                          mun != null
+                              ? '${mun.nomeExibicao}: ${mun.quantidade}'
+                              : 'Sem ${widget.arma.tipoMunicaoAssociada!.nome}',
+                          mun != null
+                              ? const Color(0xFF0F766E)
+                              : const Color(0xFFDC2626),
+                        );
+                      },
+                    ),
+                  ],
+                  if (_armaDescarregada)
+                    ActionChip(
+                      key: const Key('btn_recarregar_arma_arena'),
+                      backgroundColor: const Color(0xFFD97706),
+                      avatar: const Icon(
+                        Icons.refresh_rounded,
+                        size: 15,
+                        color: Colors.white,
+                      ),
+                      label: Text(
+                        'Recarregar (${widget.arma.acaoRecarga.label})',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      onPressed: () {
+                        if (widget.cubit.recarregarArma(widget.arma)) {
+                          setState(() {});
+                        }
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+            ],
 
             // 2. Seletor de Alvo
             Row(
@@ -886,7 +1103,7 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
               if (_acertou) ...[
                 const Divider(color: Colors.white24, height: 20),
                 Text(
-                  '💥 Rolagem de Dano (${widget.arma.danoEfetivo}${_ehCritico ? " [CRÍTICO x${widget.arma.multiplicadorCriticoEfetivo}]" : ""}):',
+                  '💥 Rolagem de Dano ($_danoArmaEfetivo${_ehCritico ? " [CRÍTICO x${_criticoEfetivo.multiplicadorCritico}]" : ""}):',
                   style: textTheme.labelLarge?.copyWith(
                     color: Colors.white,
                     fontWeight: FontWeight.bold,
@@ -1114,7 +1331,7 @@ class _ArenaAtaqueSheetState extends State<ArenaAtaqueSheet> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Margem Crítica: ${widget.arma.margemAmeacaEfetiva}-20 (x${widget.arma.multiplicadorCriticoEfetivo})${_alvo.imuneACritico ? " • Imune a crítico" : ""} • ${(avaliacao.probabilidadeCritico * 100).toStringAsFixed(0)}% de chance de crítico',
+            'Margem Crítica: ${_criticoEfetivo.margemAmeaca}-20 (x${_criticoEfetivo.multiplicadorCritico})${_alvo.imuneACritico ? " • Imune a crítico" : ""} • ${(avaliacao.probabilidadeCritico * 100).toStringAsFixed(0)}% de chance de crítico',
             style: const TextStyle(color: Colors.white38, fontSize: 10),
           ),
         ],

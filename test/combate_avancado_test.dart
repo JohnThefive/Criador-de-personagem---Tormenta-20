@@ -543,6 +543,7 @@ void main() {
             'heroi': const Posicao2D(1, 1),
             'inimigo': const Posicao2D(5, 5),
           },
+          iniciativas: const {'heroi': 20, 'inimigo': 5},
         );
 
         cubit.executarAtaque(defensor: inimigo, arma: espada);

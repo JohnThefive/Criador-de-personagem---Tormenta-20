@@ -239,11 +239,13 @@ Future<void> mostrarModalDescanso(
 ) async {
   final niv = p.nivelPersonagem > 0 ? p.nivelPersonagem : 1;
   final recRuim = (niv / 2).floor().clamp(1, 99);
+  bool dormiuDeArmaduraPesada = p.usaArmaduraPesada;
 
-  void aplicar(BuildContext ctx, int rec, String rotulo) {
-    cubit.curarPV(rec);
-    cubit.recuperarPM(rec);
-    Navigator.pop(ctx);
+  Future<void> aplicar(BuildContext ctx, int rec, String rotulo) async {
+    await cubit.encerrarDia(dormirComArmaduraPesada: dormiuDeArmaduraPesada);
+    await cubit.curarPV(rec);
+    await cubit.recuperarPM(rec);
+    if (ctx.mounted) Navigator.pop(ctx);
   }
 
   Widget opcao(
@@ -298,7 +300,8 @@ Future<void> mostrarModalDescanso(
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
-    builder: (ctx) => AppBottomSheetContainer(
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setModalState) => AppBottomSheetContainer(
       scrollable: true,
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -333,7 +336,38 @@ Future<void> mostrarModalDescanso(
               color: FichaTokens.textSecondary(ctx),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
+          if (p.usaArmaduraPesada) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFB45309).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: const Color(0xFFB45309).withValues(alpha: 0.5),
+                ),
+              ),
+              child: SwitchListTile(
+                key: const Key('switch_dormiu_armadura_pesada'),
+                dense: true,
+                title: Text(
+                  'Dormiu vestindo ${p.armaduraEquipada!.nome}?',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                subtitle: const Text(
+                  'Seção 2.2: aplica condição Fatigado durante o dia.',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+                value: dormiuDeArmaduraPesada,
+                onChanged: (v) =>
+                    setModalState(() => dormiuDeArmaduraPesada = v),
+              ),
+            ),
+          ],
+          const SizedBox(height: 4),
           opcao(
             ctx,
             icone: Icons.terrain_rounded,
@@ -368,15 +402,21 @@ Future<void> mostrarModalDescanso(
           ),
           const SizedBox(height: 6),
           FilledButton.tonalIcon(
-            onPressed: () {
-              cubit.atualizarPersonagem(p.restaurarRecursos());
-              Navigator.pop(ctx);
+            onPressed: () async {
+              await cubit.encerrarDia(
+                dormirComArmaduraPesada: dormiuDeArmaduraPesada,
+              );
+              await cubit.atualizarPersonagem(
+                cubit.personagem.restaurarRecursos(),
+              );
+              if (ctx.mounted) Navigator.pop(ctx);
             },
             icon: const Icon(Icons.refresh_rounded, size: 18),
             label: const Text('Restaurar 100% PV e PM'),
           ),
         ],
       ),
+    ),
     ),
   );
 }
@@ -704,7 +744,7 @@ class CardEvolucaoNivel extends StatelessWidget {
                   ),
                 ),
                 onPressed: podeSubir
-                    ? () => confirmarESubirDeNivel(context, cubit, p)
+                    ? () => mostrarModalProgressaoEMulticlasse(context, cubit)
                     : null,
                 icon: const Icon(Icons.upgrade_rounded, size: 22),
                 label: const Text(
@@ -746,19 +786,6 @@ class CardEvolucaoNivel extends StatelessWidget {
                   onPressed: () => mostrarModalDescanso(context, cubit, p),
                   icon: const Icon(Icons.hotel_outlined, size: 18),
                   label: const Text('Descansar'),
-                ),
-                FilledButton.tonalIcon(
-                  key: const Key('btn_multiclasse_evolucao'),
-                  onPressed: podeSubir
-                      ? () => mostrarModalProgressaoEMulticlasse(context, cubit)
-                      : null,
-                  icon: Icon(
-                    podeSubir
-                        ? Icons.call_split_rounded
-                        : Icons.lock_outline_rounded,
-                    size: 18,
-                  ),
-                  label: const Text('Multiclasse'),
                 ),
                 ActionChip(
                   label: Text(

@@ -16,6 +16,7 @@ import '../../../../features/ia/presentation/widgets/botao_agente.dart';
 import '../../../../features/ia/presentation/widgets/consentimento_ia_dialog.dart';
 import '../../../../features/ia/presentation/widgets/proposta_encontro_sheet.dart';
 import '../../../../features/ia/presentation/widgets/proposta_nota_sheet.dart';
+import '../../../../features/ia/presentation/widgets/reporte_ia_dialog.dart';
 import '../../../controllers/mestre_controller/mestre_cubit.dart';
 import '../../../controllers/mestre_controller/mestre_state.dart';
 import '../../../widgets/app_safe_scaffold.dart';
@@ -121,7 +122,10 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
     }
 
     final gw = widget.agentGateway ?? FirebaseAgentGateway(preferencias: repo);
-    final service = CoMestreService(gw);
+    final service = CoMestreService(
+      gw,
+      detalharAmeaca: ContextoCoMestreBuilder.detalharAmeacaPorId,
+    );
     TipoRascunhoNarrativo? ultimoTipo;
     String ultimoTema = '';
 
@@ -174,10 +178,14 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
         }
       },
       onReportar: () {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(
-            content: Text('Obrigado! Seu reporte sobre o rascunho foi registrado.'),
-          ),
+        final estado = _agenteNota.state;
+        final resumo = estado is AgenteComProposta<RascunhoNarrativoMestre>
+            ? '${estado.proposta.conteudo.tipo.rotulo}: ${estado.proposta.conteudo.titulo}'
+            : '';
+        exibirDialogoReporteIa(
+          context,
+          agente: 'Co-Mestre • Notas Privadas',
+          resumoProposta: resumo,
         );
       },
     );
@@ -205,7 +213,10 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
     );
     final mapaSessaoInicial = widget.cubit.state.mapaConectadoSessao;
     final gw = widget.agentGateway ?? FirebaseAgentGateway(preferencias: repo);
-    final service = CoMestreService(gw);
+    final service = CoMestreService(
+      gw,
+      detalharAmeaca: ContextoCoMestreBuilder.detalharAmeacaPorId,
+    );
     PedidoEncontroParams? ultimoPedido;
 
     await PropostaEncontroSheet.exibir(
@@ -290,10 +301,16 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
         }
       },
       onReportar: () {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(
-            content: Text('Obrigado! Seu reporte sobre o encontro foi registrado.'),
-          ),
+        final estado = _agenteEncontro.state;
+        final resumo = estado is AgenteComProposta<SugestaoEncontroCoMestre>
+            ? estado.proposta.conteudo.itens
+                  .map((i) => '${i.quantidade}x ${i.nome}')
+                  .join(', ')
+            : '';
+        exibirDialogoReporteIa(
+          context,
+          agente: 'Co-Mestre • Encontros',
+          resumoProposta: resumo,
         );
       },
     );
@@ -411,26 +428,29 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
         unselectedLabelColor: MestreCores.escuroOnSurfaceVariant,
         indicatorColor: MestreCores.escuroOuro,
         tabAlignment: TabAlignment.start,
-        tabs: const [
-          Tab(icon: Icon(Icons.emergency_outlined, size: 16), text: 'Condições'),
-          Tab(
+        tabs: [
+          const Tab(icon: Icon(Icons.emergency_outlined, size: 16), text: 'Condições'),
+          const Tab(
             icon: Icon(Icons.warning_amber_outlined, size: 16),
             text: 'Perigos',
           ),
           Tab(
-            icon: Icon(Icons.auto_awesome_outlined, size: 16),
+            icon: IconeAgente(
+              estilo: EstiloAgenteUi.de(TipoAgente.coMestre),
+              tamanho: 17,
+            ),
             text: 'Encontros',
           ),
-          Tab(
+          const Tab(
             icon: Icon(Icons.groups_2_outlined, size: 16),
             text: 'Personagens',
           ),
-          Tab(icon: Icon(Icons.badge_outlined, size: 16), text: 'Nomes'),
-          Tab(
+          const Tab(icon: Icon(Icons.badge_outlined, size: 16), text: 'Nomes'),
+          const Tab(
             icon: Icon(Icons.gavel_outlined, size: 16),
             text: 'Regras de Combate',
           ),
-          Tab(
+          const Tab(
             icon: Icon(Icons.note_alt_outlined, size: 16),
             text: 'Notas da Sessão',
           ),
@@ -929,10 +949,10 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
                   children: [
                     Row(
                       children: [
-                        Icon(
-                          Icons.auto_awesome,
-                          size: 18,
-                          color: MestreCores.escuroOuro,
+                        IconeAgente(
+                          estilo: EstiloAgenteUi.de(TipoAgente.coMestre),
+                          tamanho: 19,
+                          cor: MestreCores.escuroOuro,
                         ),
                         const SizedBox(width: 8),
                         const Expanded(
@@ -1440,8 +1460,9 @@ class _TelaEscudoNotasState extends State<TelaEscudoNotas>
                     BotaoAgente(
                       key: const Key('btn_co_mestre_nota'),
                       agente: TipoAgente.coMestre,
-                      rotulo: 'Co-Mestre',
-                      compacto: true,
+                      rotulo: 'Co-Mestre • Rascunho Narrativo',
+                      somenteIcone: true,
+                      iconeOverride: Icons.menu_book_rounded,
                       onPressed: _abrirCoMestreNota,
                     ),
                     const SizedBox(width: 4),

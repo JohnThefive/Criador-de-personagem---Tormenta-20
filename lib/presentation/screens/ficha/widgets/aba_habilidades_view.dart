@@ -8,12 +8,14 @@ import '../../../../domain/entities/habilidades_complexas/montaria_sagrada.dart'
 import '../../../../domain/services/data_services/call_formas_selvagens.dart';
 import '../../../../domain/services/data_services/call_companheiros.dart';
 import '../../../../domain/services/data_services/call_montaria_sagrada.dart';
+import '../../../../domain/services/powers_service/classificador_automacao_poder.dart';
 import 'modal_escolha_companheiro.dart';
 import '../../../controllers/ficha_controller/ficha_cubit.dart';
 import '../../../controllers/ficha_controller/ficha_state.dart';
 import '../../../../helpers/deuses_jpeg.dart';
 import '../../../widgets/app_safe_scaffold.dart';
 import '../../../widgets/rpg_icon.dart';
+import '../../../widgets/selo_automacao_poder.dart';
 import '../../wizard_personagem/selecao_poderes_screen.dart';
 import 'secoes_habilidades_progressao.dart';
 
@@ -35,6 +37,88 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
 
   int _secaoSelecionada =
       0; // 0: Poderes | 1: Inatas | 2: Resumo | 3: Progresso
+  StatusAutomacaoPoder? _filtroAutomacao;
+
+  bool _passaFiltroAutomacao(StatusAutomacaoPoder status) =>
+      _filtroAutomacao == null || _filtroAutomacao == status;
+
+  Widget _buildBarraFiltroAutomacao(List<StatusAutomacaoPoder> todosStatus) {
+    if (todosStatus.isEmpty) return const SizedBox.shrink();
+    final qtdAuto = todosStatus
+        .where((s) => s == StatusAutomacaoPoder.automatico)
+        .length;
+    final qtdAtiv = todosStatus
+        .where((s) => s == StatusAutomacaoPoder.ativavel)
+        .length;
+    final qtdManual = todosStatus
+        .where((s) => s == StatusAutomacaoPoder.manual)
+        .length;
+
+    Widget chipFiltro({
+      required Key key,
+      required String rotulo,
+      required bool ativo,
+      required VoidCallback onTap,
+    }) {
+      return ChoiceChip(
+        key: key,
+        label: Text(
+          rotulo,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: ativo ? FontWeight.w700 : FontWeight.w600,
+          ),
+        ),
+        selected: ativo,
+        visualDensity: VisualDensity.compact,
+        onSelected: (_) => onTap(),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            chipFiltro(
+              key: const Key('filtro_automacao_todos'),
+              rotulo: 'Todos (${todosStatus.length})',
+              ativo: _filtroAutomacao == null,
+              onTap: () => setState(() => _filtroAutomacao = null),
+            ),
+            const SizedBox(width: 6),
+            chipFiltro(
+              key: const Key('filtro_automacao_automatico'),
+              rotulo: 'Auto na ficha ($qtdAuto)',
+              ativo: _filtroAutomacao == StatusAutomacaoPoder.automatico,
+              onTap: () => setState(
+                () => _filtroAutomacao = StatusAutomacaoPoder.automatico,
+              ),
+            ),
+            const SizedBox(width: 6),
+            chipFiltro(
+              key: const Key('filtro_automacao_ativavel'),
+              rotulo: 'Ativar na ficha ($qtdAtiv)',
+              ativo: _filtroAutomacao == StatusAutomacaoPoder.ativavel,
+              onTap: () => setState(
+                () => _filtroAutomacao = StatusAutomacaoPoder.ativavel,
+              ),
+            ),
+            const SizedBox(width: 6),
+            chipFiltro(
+              key: const Key('filtro_automacao_manual'),
+              rotulo: 'Ajuste manual ($qtdManual)',
+              ativo: _filtroAutomacao == StatusAutomacaoPoder.manual,
+              onTap: () => setState(
+                () => _filtroAutomacao = StatusAutomacaoPoder.manual,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Future<void> _abrirSelecaoPoderes(
     BuildContext context,
@@ -1094,6 +1178,15 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      _buildBarraFiltroAutomacao([
+                        for (final cl in p.classes)
+                          for (final pod in cl.poderesEscolhidos)
+                            ClassificadorAutomacaoPoder.classificar(pod),
+                        for (final pg in p.poderesGerais)
+                          ClassificadorAutomacaoPoder.classificar(pg),
+                        for (final pc in p.poderesConcedidos)
+                          ClassificadorAutomacaoPoder.classificar(pc),
+                      ]),
                       // Poderes de Classe por classe
                       for (int idxCl = 0; idxCl < p.classes.length; idxCl++)
                         Builder(
@@ -1230,22 +1323,31 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
                                             color: Colors.grey.shade700,
                                           ),
                                         )
-                                      else
-                                        ...poderesEscolhidos.map(
-                                          (poder) => _CardHabilidadeItem(
-                                            titulo: poder.nome,
-                                            descricao: poder.descricao,
-                                            consomePM: _ehAtivaPorPM(
-                                              poder.descricao,
+                                      else ...[
+                                        for (final poder in poderesEscolhidos)
+                                          if (_passaFiltroAutomacao(
+                                            ClassificadorAutomacaoPoder
+                                                .classificar(poder),
+                                          ))
+                                            _CardHabilidadeItem(
+                                              titulo: poder.nome,
+                                              descricao: poder.descricao,
+                                              consomePM: _ehAtivaPorPM(
+                                                poder.descricao,
+                                              ),
+                                              badgeTextoPassiva:
+                                                  poder.ehPoderTormenta
+                                                  ? 'Tormenta • Passiva'
+                                                  : 'Passiva',
+                                              statusAutomacao:
+                                                  ClassificadorAutomacaoPoder
+                                                      .classificar(poder),
+                                              corTitulo: const Color(
+                                                0xFFB71C1C,
+                                              ),
+                                              cubit: cubit,
                                             ),
-                                            badgeTextoPassiva:
-                                                poder.ehPoderTormenta
-                                                ? 'Tormenta • Passiva'
-                                                : 'Passiva',
-                                            corTitulo: const Color(0xFFB71C1C),
-                                            cubit: cubit,
-                                          ),
-                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
@@ -1267,16 +1369,20 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
                             ),
                           ),
                         ),
-                        ...p.poderesGerais.map(
-                          (pg) => _CardHabilidadeItem(
-                            titulo: pg.nome,
-                            descricao: pg.descricao,
-                            consomePM: _ehAtivaPorPM(pg.descricao),
-                            badgeTextoPassiva: 'Passiva',
-                            corTitulo: const Color(0xFF1D4ED8),
-                            cubit: cubit,
-                          ),
-                        ),
+                        for (final pg in p.poderesGerais)
+                          if (_passaFiltroAutomacao(
+                            ClassificadorAutomacaoPoder.classificar(pg),
+                          ))
+                            _CardHabilidadeItem(
+                              titulo: pg.nome,
+                              descricao: pg.descricao,
+                              consomePM: _ehAtivaPorPM(pg.descricao),
+                              badgeTextoPassiva: 'Passiva',
+                              statusAutomacao:
+                                  ClassificadorAutomacaoPoder.classificar(pg),
+                              corTitulo: const Color(0xFF1D4ED8),
+                              cubit: cubit,
+                            ),
                       ],
 
                       // Poderes Concedidos (Devoção)
@@ -1305,22 +1411,26 @@ class _AbaHabilidadesViewState extends State<AbaHabilidadesView> {
                             ],
                           ),
                         ),
-                        ...p.poderesConcedidos.map(
-                          (pc) => _CardHabilidadeItem(
-                            titulo: pc.nome,
-                            descricao: pc.descricao,
-                            consomePM:
-                                !p.punicaoDivinaAtiva &&
-                                _ehAtivaPorPM(pc.descricao),
-                            badgeTextoPassiva: p.punicaoDivinaAtiva
-                                ? 'Bloqueado (Punição)'
-                                : 'Passiva • Concedido',
-                            corTitulo: p.punicaoDivinaAtiva
-                                ? Colors.grey
-                                : const Color(0xFFB45309),
-                            cubit: cubit,
-                          ),
-                        ),
+                        for (final pc in p.poderesConcedidos)
+                          if (_passaFiltroAutomacao(
+                            ClassificadorAutomacaoPoder.classificar(pc),
+                          ))
+                            _CardHabilidadeItem(
+                              titulo: pc.nome,
+                              descricao: pc.descricao,
+                              consomePM:
+                                  !p.punicaoDivinaAtiva &&
+                                  _ehAtivaPorPM(pc.descricao),
+                              badgeTextoPassiva: p.punicaoDivinaAtiva
+                                  ? 'Bloqueado (Punição)'
+                                  : 'Passiva • Concedido',
+                              statusAutomacao:
+                                  ClassificadorAutomacaoPoder.classificar(pc),
+                              corTitulo: p.punicaoDivinaAtiva
+                                  ? Colors.grey
+                                  : const Color(0xFFB45309),
+                              cubit: cubit,
+                            ),
                       ],
                     ],
                   ),
@@ -1664,6 +1774,7 @@ class _CardHabilidadeItem extends StatelessWidget {
   final String descricao;
   final bool consomePM;
   final String badgeTextoPassiva;
+  final StatusAutomacaoPoder? statusAutomacao;
   final Color? corTitulo;
   final FichaCubit cubit;
 
@@ -1673,6 +1784,7 @@ class _CardHabilidadeItem extends StatelessWidget {
     required this.consomePM,
     required this.cubit,
     this.badgeTextoPassiva = 'Passiva',
+    this.statusAutomacao,
     this.corTitulo,
   });
 
@@ -1717,7 +1829,7 @@ class _CardHabilidadeItem extends StatelessWidget {
                           ),
                         ),
                         child: Text(
-                          consomePM ? 'Ativa' : badgeTextoPassiva,
+                          consomePM ? 'Gasta PM' : badgeTextoPassiva,
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
@@ -1729,6 +1841,10 @@ class _CardHabilidadeItem extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (statusAutomacao != null) ...[
+                    const SizedBox(height: 5),
+                    SeloAutomacaoPoder(status: statusAutomacao!),
+                  ],
                   const SizedBox(height: 4),
                   Text(descricao, style: const TextStyle(fontSize: 13)),
                 ],

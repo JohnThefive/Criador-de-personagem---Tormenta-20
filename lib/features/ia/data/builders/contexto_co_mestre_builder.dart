@@ -81,7 +81,8 @@ class ContextoCoMestreBuilder {
     );
   }
 
-  /// RF-IA3: pré-filtra ameaças do [BancoDeAmeacas] compatíveis com o orçamento de ND.
+  /// RF-IA3: disponibiliza o pool de ameaças do [BancoDeAmeacas] para busca via
+  /// *function calling* (sem corte fixo de 35 quando [maxCandidatos] é omitido).
   static ContextoEncontroCoMestre deEncontro(
     MestreState state, {
     DificuldadeEncontro dificuldade = DificuldadeEncontro.medio,
@@ -89,7 +90,7 @@ class ContextoCoMestreBuilder {
     String tema = '',
     int? qtdJogadoresOverride,
     double? nivelMedioOverride,
-    int maxCandidatos = limiteCandidatosPadrao,
+    int? maxCandidatos,
   }) {
     _exigirVisaoMestre(state);
 
@@ -139,8 +140,9 @@ class ContextoCoMestreBuilder {
       return cmp != 0 ? cmp : a.resumo.nome.compareTo(b.resumo.nome);
     });
 
-    final candidatos = pontuados
-        .take(maxCandidatos)
+    final candidatos = (maxCandidatos != null
+            ? pontuados.take(maxCandidatos)
+            : pontuados)
         .map(
           (e) => CandidatoAmeacaBestiario(
             id: e.resumo.id,
@@ -165,6 +167,67 @@ class ContextoCoMestreBuilder {
       tema: tema,
       candidatosBestiario: candidatos,
     );
+  }
+
+  /// Carrega a ficha completa da ameaça no SQLite/cache e devolve um resumo
+  /// estruturado (PV, Defesa, ataques, habilidades e tesouro) para `detalhar_ameaca`.
+  static Future<Map<String, Object?>?> detalharAmeacaPorId(String id) async {
+    final m = await BancoDeAmeacas.getByIdAsync(id);
+    if (m == null) return null;
+
+    String compactar(String s, int max) {
+      final limpo = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+      return limpo.length <= max ? limpo : '${limpo.substring(0, max - 1)}…';
+    }
+
+    return {
+      'id': m.id,
+      'nome': m.nome,
+      'nd': m.nd,
+      'papel': m.papel.label,
+      'tipo': m.tipoCriatura,
+      'tamanho': m.tamanho,
+      if (m.regiao.trim().isNotEmpty) 'regiao': m.regiao,
+      'pv': m.pvMax,
+      if (m.pmMax > 0) 'pm': m.pmMax,
+      'defesa': m.defesa,
+      'deslocamentoMetros': m.deslocamentoMetros,
+      'iniciativa': m.iniciativa,
+      'resistencias': {
+        'fortitude': m.fortitude,
+        'reflexos': m.reflexos,
+        'vontade': m.vontade,
+      },
+      if (m.rd.isNotEmpty) 'rd': m.rd,
+      if (m.imunidadesDano.isNotEmpty) 'imunidadesDano': m.imunidadesDano,
+      if (m.vulnerabilidadesDano.isNotEmpty)
+        'vulnerabilidadesDano': m.vulnerabilidadesDano,
+      'ataques': m.ataques
+          .take(5)
+          .map(
+            (a) => {
+              'nome': a.nome,
+              'bonusAtaque': a.bonusAtaque,
+              'dano': a.dano,
+              'alcance': a.alcance,
+              if (a.descricaoEfeito != null && a.descricaoEfeito!.trim().isNotEmpty)
+                'efeito': compactar(a.descricaoEfeito!, 120),
+            },
+          )
+          .toList(growable: false),
+      'habilidades': m.habilidades
+          .take(6)
+          .map(
+            (h) => {
+              'nome': h.nome,
+              'acao': h.acao,
+              if (h.custoPm > 0) 'custoPm': h.custoPm,
+              'descricao': compactar(h.descricao, 180),
+            },
+          )
+          .toList(growable: false),
+      if (m.tesouro.trim().isNotEmpty) 'tesouro': compactar(m.tesouro, 120),
+    };
   }
 
   /// RF-IA4: monta contexto para rascunhos privados (`SomenteMestre`).

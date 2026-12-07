@@ -236,8 +236,17 @@ class AbaGeralView extends StatelessWidget {
     }
   }
 
-  void _rolarAtaqueArma(BuildContext context, Personagem p, Arma arma) {
-    mostrarDialogoAtaqueArma(context, personagem: p, arma: arma);
+  Future<void> _rolarAtaqueArma(
+    BuildContext context,
+    Personagem p,
+    Arma arma,
+  ) async {
+    final cubit = context.read<FichaCubit>();
+    if (arma.tipoMunicaoAssociada != null) {
+      final consumiu = await cubit.consumirMunicaoArma(arma);
+      if (!consumiu || !context.mounted) return;
+    }
+    mostrarDialogoAtaqueArma(context, personagem: cubit.personagem, arma: arma);
   }
 
   @override
@@ -631,44 +640,100 @@ class AbaGeralView extends StatelessWidget {
                 ),
               )
             else ...[
-              ...p.armasEfetivas.take(3).map(
-                (arma) => Card(
+              ...p.armasEfetivas.take(3).map((arma) {
+                final tipoMun = arma.tipoMunicaoAssociada;
+                final munEquipada = p.municaoEquipadaPara(arma);
+                final lotesCompativeis = tipoMun == null
+                    ? const []
+                    : p.municoes
+                        .where((m) => m.tipo == tipoMun && m.quantidade > 0)
+                        .toList();
+                final semMunicao = tipoMun != null && munEquipada == null;
+                final prev = CalculoFichaService.prepararPreviewAtaqueArma(
+                  p,
+                  arma,
+                );
+                return Card(
                   margin: const EdgeInsets.only(bottom: 6),
                   color: FichaTokens.card(context),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(color: FichaTokens.border(context)),
-                  ),
-                  child: ListTile(
-                    dense: true,
-                    minVerticalPadding: 8,
-                    leading: Icon(
-                      Icons.colorize_rounded,
-                      color: FichaTokens.brandPrimary(context),
-                    ),
-                    title: Text(
-                      arma.nome,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 14,
-                        color: FichaTokens.textPrimary(context),
-                      ),
-                    ),
-                    subtitle: Text(
-                      'Dano ${arma.dano} (${arma.criticoFormatado}) • ${arma.tipoDano.label}',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: FichaTokens.textSecondary(context),
-                      ),
-                    ),
-                    trailing: FilledButton.tonalIcon(
-                      onPressed: () => _rolarAtaqueArma(context, p, arma),
-                      icon: const Icon(Icons.casino_outlined, size: 16),
-                      label: const Text('Atacar'),
+                    side: BorderSide(
+                      color: semMunicao
+                          ? Colors.redAccent.withValues(alpha: 0.6)
+                          : FichaTokens.border(context),
                     ),
                   ),
-                ),
-              ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ListTile(
+                        dense: true,
+                        minVerticalPadding: 8,
+                        leading: Icon(
+                          tipoMun != null
+                              ? Icons.gps_fixed_rounded
+                              : Icons.colorize_rounded,
+                          color: semMunicao
+                              ? Colors.redAccent
+                              : FichaTokens.brandPrimary(context),
+                        ),
+                        title: Text(
+                          arma.nome,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                            color: FichaTokens.textPrimary(context),
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${prev.formulaDanoCompleta} (${prev.criticoFormatado})'
+                          '${tipoMun != null ? (munEquipada != null ? " • ${munEquipada.nomeExibicao}: ${munEquipada.quantidade}" : " • Sem ${tipoMun.nome}!") : ""}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: semMunicao
+                                ? Colors.redAccent
+                                : FichaTokens.textSecondary(context),
+                          ),
+                        ),
+                        trailing: FilledButton.tonalIcon(
+                          key: Key('btn_ataque_rapido_${arma.key}'),
+                          onPressed: semMunicao
+                              ? null
+                              : () => _rolarAtaqueArma(context, p, arma),
+                          icon: const Icon(Icons.casino_outlined, size: 16),
+                          label: Text(semMunicao ? 'Sem mun.' : 'Atacar'),
+                        ),
+                      ),
+                      if (lotesCompativeis.length > 1)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: lotesCompativeis.map((m) {
+                                final selecionada = munEquipada?.id == m.id;
+                                return ChoiceChip(
+                                  key: Key('chip_mun_${arma.key}_${m.id}'),
+                                  label: Text(
+                                    '${m.nomeExibicao} (${m.quantidade})',
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  selected: selecionada,
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: (_) =>
+                                      cubit.equiparMunicaoNaArma(arma.key, m.id),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              }),
               ...magiasRapidas.map((magia) {
                 final custo = CalculoFichaService.custoBaseMagiaPorCirculo(
                   magia.circulo,

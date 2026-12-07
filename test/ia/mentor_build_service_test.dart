@@ -8,6 +8,7 @@ import 'package:t20_creator/features/ia/domain/services/mentor_build_service.dar
 class _FakeGateway implements AgentGateway {
   final Map<String, dynamic> resposta;
   String? ultimoPrompt;
+  List<FerramentaAgente> ultimasFerramentas = const [];
   int chamadas = 0;
 
   _FakeGateway(this.resposta);
@@ -16,10 +17,12 @@ class _FakeGateway implements AgentGateway {
   Future<Map<String, dynamic>> gerarJson({
     required String instrucaoSistema,
     required String promptUsuario,
+    List<FerramentaAgente> ferramentas = const [],
     Duration timeout = const Duration(seconds: 45),
   }) async {
     chamadas++;
     ultimoPrompt = promptUsuario;
+    ultimasFerramentas = ferramentas;
     return resposta;
   }
 }
@@ -174,6 +177,66 @@ void main() {
       agora = agora.add(const Duration(minutes: 6)); // TTL expirado -> miss
       await service.sugerirPoderes(_ctx());
       expect(gw.chamadas, 3);
+    });
+
+    test('expõe ferramentas obter_estado_personagem, buscar_poderes_elegiveis e detalhar_poder', () async {
+      const escriba = CandidatoPoderLegal(
+        key: 'ESCRIBA_ARCANO',
+        nome: 'Escriba Arcano',
+        categoria: 'Arcanista',
+        resumoCurto: 'Você pode aprender magias copiando pergaminhos.',
+        descricaoCompleta:
+            'Você pode aprender magias copiando os textos de pergaminhos e grimórios de outros magos. Aprender uma magia dessa forma exige um dia de trabalho e T\$ 250 por PM que a magia custa.',
+        preRequisitoTexto: 'Mago, treinado em Ofício (escriba)',
+      );
+      final ctx = ContextoMentorLevelUp(
+        personagemId: 'p_mago',
+        classeId: 'ARCANISTA',
+        classeNome: 'Arcanista',
+        nivelClasse: 2,
+        nivelTotal: 2,
+        racaNome: 'Elfo',
+        caminhoNome: 'Mago',
+        atributos: const {'FOR': 0, 'DES': 2, 'CON': 1, 'INT': 5, 'SAB': 1, 'CAR': 0},
+        periciasTreinadas: const ['Misticismo', 'Ofício (Escriba)', 'Vontade'],
+        poderesPossuidos: const [],
+        magiasPossuidas: const ['Seta Infalível de Talude'],
+        poderesPendentes: 1,
+        objetivo: 'Aprender mais magias',
+        candidatosLegais: const [..._candidatos, escriba],
+      );
+
+      final gw = _FakeGateway({
+        'escolhas': [
+          {'id': 'ESCRIBA_ARCANO', 'motivo': 'Aproveita Ofício (Escriba) para expandir grimório.'},
+        ],
+      });
+      final prop = await MentorBuildService(gw).sugerirPoderes(ctx);
+
+      expect(prop.conteudo.escolhas.first.poderKey, 'ESCRIBA_ARCANO');
+      final porNome = {for (final f in gw.ultimasFerramentas) f.nome: f};
+      expect(
+        porNome.keys,
+        containsAll(['obter_estado_personagem', 'buscar_poderes_elegiveis', 'detalhar_poder']),
+      );
+
+      final estado = await porNome['obter_estado_personagem']!.executar(const {});
+      expect(estado['periciasTreinadas'], contains('Ofício (Escriba)'));
+      expect(estado['caminho'], 'Mago');
+
+      final busca = await porNome['buscar_poderes_elegiveis']!.executar({
+        'categoria': 'Arcanista',
+        'termo': 'escriba',
+      });
+      expect(busca['totalEncontrados'], 1);
+      expect((busca['poderes'] as List).first['id'], 'ESCRIBA_ARCANO');
+
+      final detalhe = await porNome['detalhar_poder']!.executar({'key': 'escriba_arcano'});
+      expect(detalhe['descricaoCompleta'], contains('T\$ 250 por PM'));
+      expect(detalhe['preRequisito'], contains('Ofício (escriba)'));
+
+      final invalido = await porNome['detalhar_poder']!.executar({'key': 'NAO_ELEGIVEL'});
+      expect(invalido['erro'], isNotNull);
     });
   });
 }

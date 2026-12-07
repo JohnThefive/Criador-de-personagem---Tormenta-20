@@ -1,3 +1,7 @@
+import '../../services/combate_services/passos_dano_service.dart';
+import '../combate/tipo_acao.dart';
+import 'municao.dart';
+
 enum ProficienciaArma {
   simples,
   marcial,
@@ -268,11 +272,17 @@ class Arma {
   }
 
   /// Passo de dano aumentado por Adamante e dados extras elementais de encantos.
-  String get danoEfetivo {
-    String base = dano;
-    if (melhorias.contains('MATERIAL_ADAMANTE')) {
-      base = _aumentarPassoDano(base);
-    }
+  String get danoEfetivo => danoComPassos(0);
+
+  /// Calcula o dano efetivo aplicando [passosExtras] (ex.: +1 de Adaptável em 2 mãos,
+  /// tamanho da criatura, etc.) sobre o dado base via tabela oficial [PassosDanoService],
+  /// preservando o campo estático [dano] vindo do SQLite.
+  String danoComPassos(int passosExtras) {
+    final int passosTotal =
+        passosExtras + (melhorias.contains('MATERIAL_ADAMANTE') ? 1 : 0);
+    final String base = passosTotal != 0
+        ? PassosDanoService.aplicarPassos(dano, passosTotal)
+        : dano;
     final List<String> extras = [];
     if (encantos.contains('FLAMEJANTE')) extras.add('1d6 fogo');
     if (encantos.contains('CONGELANTE')) extras.add('1d6 frio');
@@ -282,22 +292,6 @@ class Arma {
     if (encantos.contains('PROFANA')) extras.add('1d6 trevas');
     if (extras.isEmpty) return base;
     return '$base + ${extras.join(' + ')}';
-  }
-
-  static String _aumentarPassoDano(String d) {
-    const passos = {
-      '1d4': '1d6',
-      '1d6': '1d8',
-      '1d8': '1d10',
-      '1d10': '1d12',
-      '2d4': '2d6',
-      '1d12': '3d6',
-      '2d6': '2d8',
-      '2d8': '2d10',
-      '2d10': '3d8',
-      '3d6': '4d6',
-    };
-    return passos[d.trim().toLowerCase()] ?? d;
   }
 
   int get espacosEfetivos {
@@ -368,13 +362,95 @@ class Arma {
   /// Perícia padrão para testes de ataque
   String get periciaAtaque => ehCorpoACorpo ? 'LUTA' : 'PONTARIA';
 
-  // Flags especiais de armas em Tormenta 20
-  bool get ehAdaptavel => propriedades.contains('adaptavel');
-  bool get ehAgil => propriedades.contains('agil');
-  bool get ehAlongada => propriedades.contains('alongada');
-  bool get ehDesbalanceada => propriedades.contains('desbalanceada');
-  bool get ehDupla => propriedades.contains('dupla');
-  bool get ehVersatil => propriedades.contains('versatil');
+  static String _normProp(String s) => s
+      .trim()
+      .toLowerCase()
+      .replaceAll('á', 'a')
+      .replaceAll('à', 'a')
+      .replaceAll('â', 'a')
+      .replaceAll('ã', 'a')
+      .replaceAll('é', 'e')
+      .replaceAll('í', 'i')
+      .replaceAll('ó', 'o')
+      .replaceAll('ú', 'u')
+      .replaceAll('ç', 'c');
+
+  bool _temProp(String chave) => propriedades.any((p) => _normProp(p) == chave);
+
+  // Flags especiais de armas em Tormenta 20 (Seção 6)
+  bool get ehAdaptavel => _temProp('adaptavel');
+  bool get ehAgil => _temProp('agil');
+  bool get ehAlongada => _temProp('alongada');
+  bool get ehDesbalanceada => _temProp('desbalanceada');
+  bool get ehDupla => _temProp('dupla');
+  bool get ehVersatil => _temProp('versatil');
+
+  /// Indica arma natural (Chifres, Mordida, Cauda, etc.) ou ataque desarmado.
+  /// Não é afetada por efeitos de objetos/armas empunhadas (não pode ser quebrada/desarmada).
+  bool get ehNaturalOuDesarmada =>
+      key.startsWith('natural_') || _temProp('natural') || _temProp('desarmado');
+
+  /// Indica que a arma causa dano não letal por padrão (ex.: Ataque Desarmado 1d3 sem Briga/Estilo Desarmado).
+  bool get ehDanoNaoLetalPadrao => _temProp('nao_letal');
+
+  /// Penalidade automática de -2 nos testes de ataque para armas Desbalanceadas (Seção 6.4).
+  int get penalidadeDesbalanceada => ehDesbalanceada ? -2 : 0;
+
+  /// Bônus em manobras de combate concedido por armas Versáteis (Seção 6.6).
+  int get bonusManobraVersatil => ehVersatil ? 2 : 0;
+
+  /// Alcance mínimo em metros: armas Alongadas não podem atacar alvos adjacentes (1,5m) (Seção 6.3).
+  double get alcanceMinimoMetros => (ehCorpoACorpo && ehAlongada) ? 3.0 : 0.0;
+
+  /// Munição associada a armas de disparo (Seção 8). Retorna `null` para corpo a corpo e arremesso.
+  TipoMunicao? get tipoMunicaoAssociada {
+    if (proposito != PropositoArma.disparo) return null;
+    final k = _normProp(key);
+    final n = _normProp(nome);
+    if (proficiencia == ProficienciaArma.fogo ||
+        k.contains('pistola') ||
+        k.contains('mosquete') ||
+        n.contains('pistola') ||
+        n.contains('mosquete')) {
+      return TipoMunicao.balas;
+    }
+    if (k.contains('besta') || n.contains('besta')) {
+      return TipoMunicao.virotes;
+    }
+    if (k.contains('funda') || n.contains('funda')) {
+      return TipoMunicao.pedras;
+    }
+    return TipoMunicao.flechas;
+  }
+
+  /// Custo de ação para recarregar a arma (Seção 8.3 — lido das propriedades do SQLite ou regra T20).
+  TipoAcao get acaoRecarga {
+    if (proposito != PropositoArma.disparo) return TipoAcao.livre;
+    for (final p in propriedades) {
+      final norm = _normProp(p);
+      if (norm.contains('recarregar:acao_padrao') ||
+          norm.contains('recarregar:padrao')) {
+        return TipoAcao.padrao;
+      }
+      if (norm.contains('recarregar:acao_movimento') ||
+          norm.contains('recarregar:movimento')) {
+        return TipoAcao.movimento;
+      }
+    }
+    final k = _normProp(key);
+    if (proficiencia == ProficienciaArma.fogo ||
+        k.contains('besta_pesada') ||
+        k.contains('pistola') ||
+        k.contains('mosquete')) {
+      return TipoAcao.padrao;
+    }
+    if (k.contains('besta_leve') || k.contains('funda')) {
+      return TipoAcao.movimento;
+    }
+    return TipoAcao.livre;
+  }
+
+  bool get exigeRecarga => acaoRecarga != TipoAcao.livre;
 
   factory Arma.fromJson(Map<String, dynamic> json) {
     return Arma(
