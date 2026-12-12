@@ -89,6 +89,25 @@ class MovimentoEngine {
 
           if (!mapa.areaDentroDosLimites(vizinho, spanAtivo)) continue;
 
+          final bool ehDiag = (dx.abs() == 1 && dy.abs() == 1);
+
+          // Regra T20: não é permitido cortar quina na diagonal atravessando
+          // ou tangenciando células de obstáculo intransponível.
+          if (ehDiag) {
+            final passoX = Posicao2D(atual.posicao.x + dx, atual.posicao.y);
+            final passoY = Posicao2D(atual.posicao.x, atual.posicao.y + dy);
+            final quinaBloqueada =
+                !mapa.areaDentroDosLimites(passoX, spanAtivo) ||
+                !mapa.areaDentroDosLimites(passoY, spanAtivo) ||
+                passoX
+                    .celulasOcupadas(spanAtivo)
+                    .any((c) => mapa.obterTerreno(c) == TipoTerreno.obstaculo) ||
+                passoY
+                    .celulasOcupadas(spanAtivo)
+                    .any((c) => mapa.obterTerreno(c) == TipoTerreno.obstaculo);
+            if (quinaBloqueada) continue;
+          }
+
           bool podeEntrar = true;
           bool temTerrenoDificil = false;
           bool ocupanteContaComoTerrenoDificil = false;
@@ -120,7 +139,6 @@ class MovimentoEngine {
 
           if (!podeEntrar) continue;
 
-          final bool ehDiag = (dx.abs() == 1 && dy.abs() == 1);
           final bool ehTerrenoDificil =
               temTerrenoDificil || ocupanteContaComoTerrenoDificil;
 

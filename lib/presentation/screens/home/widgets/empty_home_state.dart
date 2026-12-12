@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'home_action_card.dart';
 
 /// Exibido na HomeScreen quando ainda não existem personagens salvos.
@@ -29,25 +30,27 @@ class EmptyHomeState extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              // Ícone ilustrativo
+              // Símbolo da marca Sábio de Arton
               Container(
                 width: 96,
                 height: 96,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: colorScheme.primary.withValues(alpha: 0.12),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(
-                  Icons.shield_outlined,
-                  size: 48,
-                  color: colorScheme.primary,
+                child: SvgPicture.asset(
+                  'assets/branding/sabio-symbol-dark.svg',
+                  width: 56,
+                  height: 56,
+                  semanticsLabel: 'Sábio de Arton',
                 ),
               ),
               const SizedBox(height: 24),
 
-              // Título com texto corrigido
+              // Título de boas-vindas
               Text(
-                'Bem-vindo ao criador de heróis!',
+                'Bem-vindo ao Sábio de Arton!',
                 style: textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.bold,
                   color: colorScheme.onSurface,
@@ -58,7 +61,7 @@ class EmptyHomeState extends StatelessWidget {
 
               // Subtítulo legível usando TextTheme
               Text(
-                'Crie personagens complexos e suba de nível com eles.',
+                'Crie personagens, planeje sessões e pergunte ao Sábio suas dúvidas.',
                 style: textTheme.bodyLarge?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),

@@ -119,10 +119,86 @@ class ResultadoBuscaRegra {
   });
 }
 
+class _EntradaIndexada {
+  final String id;
+  final String titulo;
+  final CategoriaBuscaRegra categoria;
+  final String subtituloFonte;
+  final String descricao;
+  final String textoNormalizado;
+  final Poder? poder;
+  final String? idClasseDona;
+  final String? idDivindade;
+  final String? nomeDivindade;
+  final Magia? magia;
+  final String? motivoInformativo;
+
+  const _EntradaIndexada({
+    required this.id,
+    required this.titulo,
+    required this.categoria,
+    required this.subtituloFonte,
+    required this.descricao,
+    required this.textoNormalizado,
+    this.poder,
+    this.idClasseDona,
+    this.idDivindade,
+    this.nomeDivindade,
+    this.magia,
+    this.motivoInformativo,
+  });
+}
+
 /// Buscador unificado sobre os catálogos já carregados em memória (poderes, magias,
 /// armas, proteções, itens gerais, melhorias e encantos), com validação opcional
 /// das regras de Tormenta 20 frente ao [Personagem] atual.
 class BuscadorRegrasService {
+  static String? _assinaturaCache;
+  static List<_EntradaIndexada> _indicePoderes = const [];
+  static List<_EntradaIndexada> _indiceMagias = const [];
+  static List<_EntradaIndexada> _indiceItens = const [];
+
+  /// Limpa o índice normalizado em memória (útil em testes ou recarga de catálogos).
+  static void invalidarCache() {
+    _assinaturaCache = null;
+    _indicePoderes = const [];
+    _indiceMagias = const [];
+    _indiceItens = const [];
+  }
+
+  static String _calcularAssinaturaCatalogos() {
+    final gerais = BancoDePoderesGerais.todos;
+    final porClasse = BancoDePoderes.todosPorClasse;
+    int totalPorClasse = 0;
+    String primeiroClasse = '';
+    for (final entry in porClasse.entries) {
+      totalPorClasse += entry.value.length;
+      if (primeiroClasse.isEmpty && entry.value.isNotEmpty) {
+        primeiroClasse = '${entry.key}:${entry.value.first.key}';
+      }
+    }
+    final divs = BancoDeDivindades.todas;
+    final magias = BancoDeMagias.todas;
+    final armas = BancoDeArmas.todas;
+    final armaduras = BancoDeArmaduras.todas;
+
+    return '${gerais.length}|${gerais.isEmpty ? '' : gerais.first.key}|'
+        '${porClasse.length}:$totalPorClasse:$primeiroClasse|'
+        '${divs.length}|${divs.isEmpty ? '' : divs.first.id}|'
+        '${magias.length}|${magias.isEmpty ? '' : magias.first.id}|'
+        '${armas.length}|${armaduras.length}';
+  }
+
+  static void _garantirIndiceAtualizado() {
+    final assinatura = _calcularAssinaturaCatalogos();
+    if (_assinaturaCache == assinatura) return;
+
+    _indicePoderes = _construirIndicePoderes();
+    _indiceMagias = _construirIndiceMagias();
+    _indiceItens = _construirIndiceItens();
+    _assinaturaCache = assinatura;
+  }
+
   static String normalizar(String texto) {
     const mapaAcentos = {
       'á': 'a',
@@ -158,8 +234,7 @@ class BuscadorRegrasService {
     return sb.toString();
   }
 
-  /// Executa busca linear em memória pelos catálogos carregados.
-  // ponytail: varredura linear sobre ~600 entradas (<2ms); indexar apenas se catálogo crescer 10x.
+  /// Executa busca sobre o índice pré-normalizado em memória.
   static List<ResultadoBuscaRegra> buscar({
     String query = '',
     CategoriaBuscaRegra categoria = CategoriaBuscaRegra.todos,
@@ -167,6 +242,8 @@ class BuscadorRegrasService {
     Personagem? personagem,
     bool apenasElegiveis = false,
   }) {
+    _garantirIndiceAtualizado();
+
     final tokens = normalizar(query)
         .split(RegExp(r'\s+'))
         .where((t) => t.isNotEmpty)
@@ -174,50 +251,99 @@ class BuscadorRegrasService {
 
     final resultados = <ResultadoBuscaRegra>[];
 
-    bool combina(String textoBruto) {
-      final norm = normalizar(textoBruto);
-      if (efeito != null && !efeito.corresponde(norm)) return false;
+    bool combina(String textoNorm) {
+      if (efeito != null && !efeito.corresponde(textoNorm)) return false;
       for (final tok in tokens) {
-        if (!norm.contains(tok)) return false;
+        if (!textoNorm.contains(tok)) return false;
       }
       return true;
     }
 
     if (categoria == CategoriaBuscaRegra.todos ||
         categoria == CategoriaBuscaRegra.poderes) {
-      _coletarPoderes(resultados, combina, personagem);
+      for (final e in _indicePoderes) {
+        if (!combina(e.textoNormalizado)) continue;
+        final aval = e.idDivindade != null
+            ? _avaliarPoderDivindade(
+                personagem,
+                e.poder!,
+                idDivindade: e.idDivindade!,
+                nomeDivindade: e.nomeDivindade!,
+              )
+            : _avaliarPoder(personagem, e.poder!, idClasseDona: e.idClasseDona);
+
+        if (apenasElegiveis && !_ehElegivelOuDisponivel(aval.status)) continue;
+
+        resultados.add(
+          ResultadoBuscaRegra(
+            id: e.id,
+            titulo: e.titulo,
+            categoria: e.categoria,
+            subtituloFonte: e.subtituloFonte,
+            descricao: e.descricao,
+            statusRegra: aval.status,
+            motivoRegra: aval.motivo,
+            poder: e.poder,
+          ),
+        );
+      }
     }
 
     if (categoria == CategoriaBuscaRegra.todos ||
         categoria == CategoriaBuscaRegra.magias) {
-      _coletarMagias(resultados, combina, personagem);
+      for (final e in _indiceMagias) {
+        if (!combina(e.textoNormalizado)) continue;
+        final aval = _avaliarMagia(personagem, e.magia!);
+
+        if (apenasElegiveis && !_ehElegivelOuDisponivel(aval.status)) continue;
+
+        resultados.add(
+          ResultadoBuscaRegra(
+            id: e.id,
+            titulo: e.titulo,
+            categoria: e.categoria,
+            subtituloFonte: e.subtituloFonte,
+            descricao: e.descricao,
+            statusRegra: aval.status,
+            motivoRegra: aval.motivo,
+            magia: e.magia,
+          ),
+        );
+      }
     }
 
     if (categoria == CategoriaBuscaRegra.todos ||
         categoria == CategoriaBuscaRegra.itens) {
-      _coletarItensEMelhorias(resultados, combina);
+      for (final e in _indiceItens) {
+        if (!combina(e.textoNormalizado)) continue;
+        resultados.add(
+          ResultadoBuscaRegra(
+            id: e.id,
+            titulo: e.titulo,
+            categoria: e.categoria,
+            subtituloFonte: e.subtituloFonte,
+            descricao: e.descricao,
+            statusRegra: StatusRegraItem.informativo,
+            motivoRegra: e.motivoInformativo,
+          ),
+        );
+      }
     }
 
-    final filtrados = apenasElegiveis
-        ? resultados
-              .where(
-                (r) =>
-                    r.statusRegra == StatusRegraItem.elegivel ||
-                    r.statusRegra == StatusRegraItem.jaPossui ||
-                    r.statusRegra == StatusRegraItem.informativo,
-              )
-              .toList()
-        : resultados;
-
-    filtrados.sort((a, b) {
+    resultados.sort((a, b) {
       final ordA = _prioridadeStatus(a.statusRegra);
       final ordB = _prioridadeStatus(b.statusRegra);
       if (ordA != ordB) return ordA.compareTo(ordB);
       return a.titulo.compareTo(b.titulo);
     });
 
-    return filtrados;
+    return resultados;
   }
+
+  static bool _ehElegivelOuDisponivel(StatusRegraItem s) =>
+      s == StatusRegraItem.elegivel ||
+      s == StatusRegraItem.jaPossui ||
+      s == StatusRegraItem.informativo;
 
   static int _prioridadeStatus(StatusRegraItem s) => switch (s) {
     StatusRegraItem.elegivel => 0,
@@ -226,11 +352,8 @@ class BuscadorRegrasService {
     StatusRegraItem.restrito => 3,
   };
 
-  static void _coletarPoderes(
-    List<ResultadoBuscaRegra> out,
-    bool Function(String) combina,
-    Personagem? personagem,
-  ) {
+  static List<_EntradaIndexada> _construirIndicePoderes() {
+    final out = <_EntradaIndexada>[];
     final vistos = <String>{};
 
     // 1. Poderes Gerais (Combate, Destino, Magia, Tormenta)
@@ -239,11 +362,8 @@ class BuscadorRegrasService {
       if (!vistos.add(chave)) continue;
       final fonte = _rotuloCategoriaPoderGeral(p.categoria);
       final textoBusca = '${p.nome} $fonte ${p.descricao} ${p.preRequisitoTexto}';
-      if (!combina(textoBusca)) continue;
-
-      final aval = _avaliarPoder(personagem, p, idClasseDona: null);
       out.add(
-        ResultadoBuscaRegra(
+        _EntradaIndexada(
           id: chave,
           titulo: p.nome,
           categoria: CategoriaBuscaRegra.poderes,
@@ -251,8 +371,7 @@ class BuscadorRegrasService {
           descricao: p.preRequisitoTexto.isNotEmpty
               ? '${p.descricao}\nPré-requisito: ${p.preRequisitoTexto}'
               : p.descricao,
-          statusRegra: aval.status,
-          motivoRegra: aval.motivo,
+          textoNormalizado: normalizar(textoBusca),
           poder: p,
         ),
       );
@@ -267,11 +386,8 @@ class BuscadorRegrasService {
         final fonte = 'Poder de $nomeClasse';
         final textoBusca =
             '${p.nome} $fonte ${p.descricao} ${p.preRequisitoTexto}';
-        if (!combina(textoBusca)) continue;
-
-        final aval = _avaliarPoder(personagem, p, idClasseDona: idClasse);
         out.add(
-          ResultadoBuscaRegra(
+          _EntradaIndexada(
             id: chave,
             titulo: p.nome,
             categoria: CategoriaBuscaRegra.poderes,
@@ -279,9 +395,9 @@ class BuscadorRegrasService {
             descricao: p.preRequisitoTexto.isNotEmpty
                 ? '${p.descricao}\nPré-requisito: ${p.preRequisitoTexto}'
                 : p.descricao,
-            statusRegra: aval.status,
-            motivoRegra: aval.motivo,
+            textoNormalizado: normalizar(textoBusca),
             poder: p,
+            idClasseDona: idClasse,
           ),
         );
       }
@@ -294,41 +410,52 @@ class BuscadorRegrasService {
         if (!vistos.add(chave)) continue;
         final fonte = 'Poder Concedido • ${div.nome}';
         final textoBusca = '${p.nome} $fonte ${p.descricao}';
-        if (!combina(textoBusca)) continue;
-
-        final StatusRegraItem status;
-        final String? motivo;
-        if (personagem == null) {
-          status = StatusRegraItem.informativo;
-          motivo = 'Devoção: ${div.nome}';
-        } else if (personagem.chavesPoderesAtivos.contains(
-          p.key.trim().toLowerCase(),
-        )) {
-          status = StatusRegraItem.jaPossui;
-          motivo = 'Já possui';
-        } else if (personagem.divindade?.id.toLowerCase() ==
-            div.id.toLowerCase()) {
-          status = StatusRegraItem.elegivel;
-          motivo = 'Devoto de ${div.nome}';
-        } else {
-          status = StatusRegraItem.restrito;
-          motivo = 'Requer devoção a ${div.nome}';
-        }
-
         out.add(
-          ResultadoBuscaRegra(
+          _EntradaIndexada(
             id: chave,
             titulo: p.nome,
             categoria: CategoriaBuscaRegra.poderes,
             subtituloFonte: fonte,
             descricao: p.descricao,
-            statusRegra: status,
-            motivoRegra: motivo,
+            textoNormalizado: normalizar(textoBusca),
             poder: p,
+            idDivindade: div.id,
+            nomeDivindade: div.nome,
           ),
         );
       }
     }
+
+    return out;
+  }
+
+  static ({StatusRegraItem status, String? motivo}) _avaliarPoderDivindade(
+    Personagem? personagem,
+    Poder poder, {
+    required String idDivindade,
+    required String nomeDivindade,
+  }) {
+    if (personagem == null) {
+      return (
+        status: StatusRegraItem.informativo,
+        motivo: 'Devoção: $nomeDivindade',
+      );
+    }
+    if (personagem.chavesPoderesAtivos.contains(
+      poder.key.trim().toLowerCase(),
+    )) {
+      return (status: StatusRegraItem.jaPossui, motivo: 'Já possui');
+    }
+    if (personagem.divindade?.id.toLowerCase() == idDivindade.toLowerCase()) {
+      return (
+        status: StatusRegraItem.elegivel,
+        motivo: 'Devoto de $nomeDivindade',
+      );
+    }
+    return (
+      status: StatusRegraItem.restrito,
+      motivo: 'Requer devoção a $nomeDivindade',
+    );
   }
 
   static ({StatusRegraItem status, String? motivo}) _avaliarPoder(
@@ -395,40 +522,16 @@ class BuscadorRegrasService {
     );
   }
 
-  static void _coletarMagias(
-    List<ResultadoBuscaRegra> out,
-    bool Function(String) combina,
-    Personagem? personagem,
-  ) {
+  static List<_EntradaIndexada> _construirIndiceMagias() {
+    final out = <_EntradaIndexada>[];
     for (final m in BancoDeMagias.todas) {
       final aprimTexto = m.aprimoramentos
           .map((a) => '+${a.custoAdicionalPM} PM: ${a.descricao}')
           .join(' | ');
       final fonte = 'Magia ${m.circulo}º Círculo • ${m.tipo} (${m.escola})';
       final textoBusca = '${m.nome} $fonte ${m.descricao} $aprimTexto';
-      if (!combina(textoBusca)) continue;
-
-      final StatusRegraItem status;
-      final String? motivo;
-      if (personagem == null) {
-        status = StatusRegraItem.informativo;
-        motivo = '${m.circulo}º Círculo';
-      } else if (personagem.magiasConhecidas.contains(m.id)) {
-        status = StatusRegraItem.jaPossui;
-        motivo = 'Já conhece';
-      } else if (AprendizadoMagiaService.podeAprenderMagiaNoPersonagem(
-        personagem,
-        m,
-      )) {
-        status = StatusRegraItem.elegivel;
-        motivo = 'Elegível (${m.circulo}º Círculo)';
-      } else {
-        status = StatusRegraItem.restrito;
-        motivo = 'Requer ${m.circulo}º Círculo ${m.tipo}';
-      }
-
       out.add(
-        ResultadoBuscaRegra(
+        _EntradaIndexada(
           id: 'magia_${m.id}',
           titulo: m.nome,
           categoria: CategoriaBuscaRegra.magias,
@@ -436,80 +539,104 @@ class BuscadorRegrasService {
           descricao: aprimTexto.isNotEmpty
               ? '${m.descricao}\nAprimoramentos: $aprimTexto'
               : m.descricao,
-          statusRegra: status,
-          motivoRegra: motivo,
+          textoNormalizado: normalizar(textoBusca),
           magia: m,
         ),
       );
     }
+    return out;
   }
 
-  static void _coletarItensEMelhorias(
-    List<ResultadoBuscaRegra> out,
-    bool Function(String) combina,
+  static ({StatusRegraItem status, String? motivo}) _avaliarMagia(
+    Personagem? personagem,
+    Magia m,
   ) {
+    if (personagem == null) {
+      return (
+        status: StatusRegraItem.informativo,
+        motivo: '${m.circulo}º Círculo',
+      );
+    }
+    if (personagem.magiasConhecidas.contains(m.id)) {
+      return (status: StatusRegraItem.jaPossui, motivo: 'Já conhece');
+    }
+    if (AprendizadoMagiaService.podeAprenderMagiaNoPersonagem(personagem, m)) {
+      return (
+        status: StatusRegraItem.elegivel,
+        motivo: 'Elegível (${m.circulo}º Círculo)',
+      );
+    }
+    return (
+      status: StatusRegraItem.restrito,
+      motivo: 'Requer ${m.circulo}º Círculo ${m.tipo}',
+    );
+  }
+
+  static List<_EntradaIndexada> _construirIndiceItens() {
+    final out = <_EntradaIndexada>[];
+
     // 1. Melhorias e Encantos de Armas
     CatalogoItensGeraisEMelhorias.melhoriasArma.forEach((k, desc) {
-      if (!combina('melhoria arma $k $desc')) return;
       final titulo = desc.split('(').first.trim();
       out.add(
-        ResultadoBuscaRegra(
+        _EntradaIndexada(
           id: 'melhoria_arma_$k',
           titulo: titulo,
           categoria: CategoriaBuscaRegra.itens,
           subtituloFonte: 'Melhoria de Arma (Item Superior)',
           descricao: desc,
-          statusRegra: StatusRegraItem.informativo,
-          motivoRegra: 'Item Superior',
+          textoNormalizado: normalizar('melhoria arma $k $desc'),
+          motivoInformativo: 'Item Superior',
         ),
       );
     });
 
     CatalogoItensGeraisEMelhorias.encantosArma.forEach((k, desc) {
-      if (!combina('encanto arma magico $k $desc')) return;
       final titulo = desc.split('(').first.trim();
       out.add(
-        ResultadoBuscaRegra(
+        _EntradaIndexada(
           id: 'encanto_arma_$k',
           titulo: titulo,
           categoria: CategoriaBuscaRegra.itens,
           subtituloFonte: 'Encanto de Arma (Item Mágico)',
           descricao: desc,
-          statusRegra: StatusRegraItem.informativo,
-          motivoRegra: 'Item Mágico',
+          textoNormalizado: normalizar('encanto arma magico $k $desc'),
+          motivoInformativo: 'Item Mágico',
         ),
       );
     });
 
     // 2. Melhorias e Encantos de Proteções
     CatalogoItensGeraisEMelhorias.melhoriasProtecao.forEach((k, desc) {
-      if (!combina('melhoria armadura escudo protecao $k $desc')) return;
       final titulo = desc.split('(').first.trim();
       out.add(
-        ResultadoBuscaRegra(
+        _EntradaIndexada(
           id: 'melhoria_prot_$k',
           titulo: titulo,
           categoria: CategoriaBuscaRegra.itens,
           subtituloFonte: 'Melhoria de Proteção (Item Superior)',
           descricao: desc,
-          statusRegra: StatusRegraItem.informativo,
-          motivoRegra: 'Item Superior',
+          textoNormalizado: normalizar(
+            'melhoria armadura escudo protecao $k $desc',
+          ),
+          motivoInformativo: 'Item Superior',
         ),
       );
     });
 
     CatalogoItensGeraisEMelhorias.encantosProtecao.forEach((k, desc) {
-      if (!combina('encanto armadura escudo protecao magico $k $desc')) return;
       final titulo = desc.split('(').first.trim();
       out.add(
-        ResultadoBuscaRegra(
+        _EntradaIndexada(
           id: 'encanto_prot_$k',
           titulo: titulo,
           categoria: CategoriaBuscaRegra.itens,
           subtituloFonte: 'Encanto de Proteção (Item Mágico)',
           descricao: desc,
-          statusRegra: StatusRegraItem.informativo,
-          motivoRegra: 'Item Mágico',
+          textoNormalizado: normalizar(
+            'encanto armadura escudo protecao magico $k $desc',
+          ),
+          motivoInformativo: 'Item Mágico',
         ),
       );
     });
@@ -517,16 +644,15 @@ class BuscadorRegrasService {
     // 3. Itens Gerais / Vestuário / Esotéricos
     for (final item in CatalogoItensGeraisEMelhorias.itensGerais) {
       final fonte = 'Item Geral • ${item.categoria.label}';
-      if (!combina('${item.nome} $fonte ${item.descricao}')) continue;
       out.add(
-        ResultadoBuscaRegra(
+        _EntradaIndexada(
           id: 'item_${item.key}',
           titulo: item.nome,
           categoria: CategoriaBuscaRegra.itens,
           subtituloFonte: fonte,
           descricao: '${item.descricao} (${item.precoTibar} T\$)',
-          statusRegra: StatusRegraItem.informativo,
-          motivoRegra: item.categoria.label,
+          textoNormalizado: normalizar('${item.nome} $fonte ${item.descricao}'),
+          motivoInformativo: item.categoria.label,
         ),
       );
     }
@@ -539,16 +665,15 @@ class BuscadorRegrasService {
       final desc =
           'Dano ${arma.dano} • Crítico $criticoTexto • ${arma.proficiencia.label} • ${arma.tipoDano.label}'
           '${arma.propriedades.isNotEmpty ? ' • ${arma.propriedades.join(', ')}' : ''}';
-      if (!combina('${arma.nome} arma $desc')) continue;
       out.add(
-        ResultadoBuscaRegra(
+        _EntradaIndexada(
           id: 'arma_${arma.key}',
           titulo: arma.nome,
           categoria: CategoriaBuscaRegra.itens,
           subtituloFonte: 'Arma ${arma.proficiencia.label}',
           descricao: desc,
-          statusRegra: StatusRegraItem.informativo,
-          motivoRegra: 'Crítico $criticoTexto',
+          textoNormalizado: normalizar('${arma.nome} arma $desc'),
+          motivoInformativo: 'Crítico $criticoTexto',
         ),
       );
     }
@@ -557,19 +682,22 @@ class BuscadorRegrasService {
     for (final prot in BancoDeArmaduras.todas) {
       final desc =
           'Defesa +${prot.bonusDefesa} • Penalidade ${prot.penalidadeArmadura} • ${prot.tipo.label}';
-      if (!combina('${prot.nome} armadura escudo protecao $desc')) continue;
       out.add(
-        ResultadoBuscaRegra(
+        _EntradaIndexada(
           id: 'prot_${prot.key}',
           titulo: prot.nome,
           categoria: CategoriaBuscaRegra.itens,
           subtituloFonte: prot.tipo.label,
           descricao: desc,
-          statusRegra: StatusRegraItem.informativo,
-          motivoRegra: '+${prot.bonusDefesa} Defesa',
+          textoNormalizado: normalizar(
+            '${prot.nome} armadura escudo protecao $desc',
+          ),
+          motivoInformativo: '+${prot.bonusDefesa} Defesa',
         ),
       );
     }
+
+    return out;
   }
 
   static String _rotuloCategoriaPoderGeral(String? cat) {

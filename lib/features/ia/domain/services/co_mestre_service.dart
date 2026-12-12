@@ -12,12 +12,24 @@ typedef DetalharAmeacaFn =
 
 /// Cálculo determinístico de Nível de Desafio (ND) segundo Tormenta20 JdA.
 ///
-/// Regra oficial "Várias Criaturas": dobrar a quantidade soma +2 ao ND.
-/// Para grupos mistos, combina em escala de poder equivalente `2^(ND / 2)`.
+/// Regra oficial "Vários Inimigos":
+/// - Para ND < 1: soma linear (ex.: 4x ND 1/4 = ND 1; 2x ND 1/2 = ND 1).
+/// - Para ND >= 1: dobrar a quantidade soma +2 ao ND.
+/// Para grupos mistos, converte cada criatura para poder equivalente contínuo
+/// em ND = 1 (`P(1) = sqrt(2)`): `nd * sqrt(2)` se ND < 1, ou `2^(ND / 2)` se ND >= 1.
 class CalculadoraNdT20 {
   CalculadoraNdT20._();
 
   static const double toleranciaPadrao = 1.5;
+
+  /// Poder equivalente de 1 criatura na escala em que ND = 1 vale `sqrt(2)`.
+  static double poderEquivalente(double ndNumerico) {
+    final nd = ndNumerico.clamp(0.25, 20.0);
+    if (nd < 1.0) {
+      return nd * math.sqrt2;
+    }
+    return math.pow(2.0, nd / 2.0).toDouble();
+  }
 
   static double calcularNdAlvo({
     required int qtdJogadores,
@@ -34,10 +46,12 @@ class CalculadoraNdT20 {
     double somaPoder = 0.0;
     for (final item in itens) {
       if (item.quantidade <= 0) continue;
-      final nd = item.ndNumerico.clamp(0.25, 20.0);
-      somaPoder += item.quantidade * math.pow(2.0, nd / 2.0);
+      somaPoder += item.quantidade * poderEquivalente(item.ndNumerico);
     }
     if (somaPoder <= 0) return 0.0;
+    if (somaPoder < math.sqrt2) {
+      return somaPoder / math.sqrt2;
+    }
     return 2.0 * (math.log(somaPoder) / math.ln2);
   }
 
@@ -62,8 +76,7 @@ class CalculadoraNdT20 {
       double maiorContrib = -1;
       for (var i = 0; i < lista.length; i++) {
         final item = lista[i];
-        final contrib =
-            item.quantidade * math.pow(2.0, item.ndNumerico / 2.0).toDouble();
+        final contrib = item.quantidade * poderEquivalente(item.ndNumerico);
         if (contrib > maiorContrib) {
           maiorContrib = contrib;
           idxMaior = i;

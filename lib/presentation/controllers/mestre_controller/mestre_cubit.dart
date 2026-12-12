@@ -11,6 +11,7 @@ import '../../../domain/entities/mestre/catalogo_mestre_padrao.dart';
 import '../../../domain/entities/mestre/modelos_mestre.dart';
 import '../../../domain/entities/entidade_sessao_lan/sessao_lan_modelos.dart';
 import '../../../domain/services/combate_services/arena_stats_collector.dart';
+import '../../../domain/services/combate_services/calculadora_tatica_t20.dart';
 import '../../../domain/services/combate_services/dice_roll_service.dart';
 import '../../../domain/services/combate_services/movimento_engine.dart';
 import '../../../domain/services/data_services/call_ameacas.dart';
@@ -1967,14 +1968,26 @@ class MestreCubit extends Cubit<MestreState> {
     };
 
     final deslocamentoEfetivo = _deslocamentoEfetivoToken(token);
+    final gridMapa = mapa.comoGridMapa;
     final resultado = MovimentoEngine.calcularAlcancaveis(
-      mapa: mapa.comoGridMapa,
+      mapa: gridMapa,
       inicio: token.posicao,
       deslocamentoMaximoMetros: deslocamentoEfetivo,
       posicoesCombatentes: posicoes,
       combatentesPorId: combatentes,
       combatenteAtivoId: token.id,
     );
+    final combatenteAtivo = combatentes[token.id];
+    final avaliacoesTaticas = combatenteAtivo != null
+        ? CalculadoraTaticaT20.avaliarPosicoesGrid(
+            posHeroi: token.posicao,
+            alcancaveis: resultado.destinosValidos,
+            heroi: combatenteAtivo,
+            todosCombatentes: combatentes.values.toList(),
+            posicoes: posicoes,
+            mapaGrid: gridMapa,
+          )
+        : const <Posicao2D, AvaliacaoPosicaoGrid>{};
 
     emit(
       state.copyWith(
@@ -1982,6 +1995,7 @@ class MestreCubit extends Cubit<MestreState> {
         tokenSelecionadoParaMoverId: token.id,
         celulasAlcancaveisToken: resultado.destinosValidos,
         custosMovimentoToken: resultado.custosMetros,
+        avaliacoesTaticasToken: avaliacoesTaticas,
       ),
     );
   }

@@ -31,10 +31,10 @@ class AvaliacaoPosicaoGrid {
   });
 
   VantagemTaticaPosicao get vantagemPrincipal {
-    if (temCobertura) return VantagemTaticaPosicao.cobertura;
     if (temFlanco) return VantagemTaticaPosicao.flanco;
-    if (ehPosicaoSegura) return VantagemTaticaPosicao.seguraKiting;
+    if (temCobertura) return VantagemTaticaPosicao.cobertura;
     if (ehAdjacenteInimigo) return VantagemTaticaPosicao.alcanceCorpoACorpo;
+    if (ehPosicaoSegura) return VantagemTaticaPosicao.seguraKiting;
     return VantagemTaticaPosicao.nenhuma;
   }
 }
@@ -176,26 +176,36 @@ class CalculadoraTaticaT20 {
     final resultado = <Posicao2D, AvaliacaoPosicaoGrid>{};
 
     final inimigosVivos = todosCombatentes
-        .where((c) => c.time == TimeCombatente.inimigo && c.pvAtual > 0)
+        .where((c) => c.time != heroi.time && c.pvAtual > 0)
         .toList();
 
     final aliadosVivos = todosCombatentes
-        .where((c) => c.time == TimeCombatente.heroi && c.id != heroi.id && c.pvAtual > 0)
+        .where((c) => c.time == heroi.time && c.id != heroi.id && c.pvAtual > 0)
         .toList();
 
     for (final pos in alcancaveis) {
       bool temCobertura = false;
       bool temFlanco = false;
-      bool ehPosicaoSegura = false;
       bool ehAdjacenteInimigo = false;
+      bool seguraContraTodos = inimigosVivos.isNotEmpty;
+      bool avaliouAlgumInimigo = false;
       final rotulos = <String>[];
 
       for (final inimigo in inimigosVivos) {
         final posInimigo = posicoes[inimigo.id];
         if (posInimigo == null) continue;
+        avaliouAlgumInimigo = true;
 
-        final distInimigo = pos.distanciaMetros(posInimigo);
-        final adjacente = pos.ehAdjacente(posInimigo);
+        final distInimigo = pos.distanciaMetrosAreas(
+          posInimigo,
+          tamanhoEsta: heroi.tamanhoQuadrados,
+          tamanhoOutra: inimigo.tamanhoQuadrados,
+        );
+        final adjacente = pos.ehAdjacenteArea(
+          posInimigo,
+          tamanhoEsta: heroi.tamanhoQuadrados,
+          tamanhoOutra: inimigo.tamanhoQuadrados,
+        );
 
         if (adjacente) {
           ehAdjacenteInimigo = true;
@@ -203,10 +213,20 @@ class CalculadoraTaticaT20 {
           // Flanco (R75): dois aliados ameaçam o mesmo inimigo em lados opostos
           for (final aliado in aliadosVivos) {
             final posAliado = posicoes[aliado.id];
-            if (posAliado != null && posAliado.ehAdjacente(posInimigo)) {
-              final emLadosOpostos = (pos.x + posAliado.x == 2 * posInimigo.x) &&
-                  (pos.y + posAliado.y == 2 * posInimigo.y);
-              if (emLadosOpostos) {
+            if (posAliado != null &&
+                posAliado.ehAdjacenteArea(
+                  posInimigo,
+                  tamanhoEsta: aliado.tamanhoQuadrados,
+                  tamanhoOutra: inimigo.tamanhoQuadrados,
+                )) {
+              if (_estaoFlanqueandoArea(
+                atacante: pos,
+                aliado: posAliado,
+                defensor: posInimigo,
+                tamanhoAtacante: heroi.tamanhoQuadrados,
+                tamanhoAliado: aliado.tamanhoQuadrados,
+                tamanhoDefensor: inimigo.tamanhoQuadrados,
+              )) {
                 temFlanco = true;
                 break;
               }
@@ -216,31 +236,30 @@ class CalculadoraTaticaT20 {
 
         // Cobertura: verifica se há obstáculo adjacente à célula candidato
         // que esteja situado na direção do inimigo (mais próximo do inimigo que a célula)
-        for (int dx = -1; dx <= 1; dx++) {
-          for (int dy = -1; dy <= 1; dy++) {
-            if (dx == 0 && dy == 0) continue;
-            final vizinho = Posicao2D(pos.x + dx, pos.y + dy);
-            if (mapaGrid.obterTerreno(vizinho) == TipoTerreno.obstaculo) {
-              final distVizinhoInimigo = vizinho.distanciaMetros(posInimigo);
-              if (distVizinhoInimigo < distInimigo) {
-                temCobertura = true;
-                break;
-              }
-            }
-          }
-          if (temCobertura) break;
+        if (temCoberturaLeve(
+          defensor: pos,
+          atacante: posInimigo,
+          mapaGrid: mapaGrid,
+        )) {
+          temCobertura = true;
         }
 
-        // Posição Segura (Kiting): fora do deslocamento de 1 turno do inimigo
-        if (distInimigo > inimigo.deslocamentoMetros && !adjacente) {
-          ehPosicaoSegura = true;
+        // Posição Segura (Kiting): precisa estar fora do alcance corpo a corpo
+        // e do deslocamento de 1 turno de TODOS os inimigos vivos
+        if (adjacente || distInimigo <= inimigo.deslocamentoMetros) {
+          seguraContraTodos = false;
         }
       }
 
-      if (temCobertura) rotulos.add('Cobertura (+5 Defesa)');
+      final ehPosicaoSegura =
+          avaliouAlgumInimigo && seguraContraTodos && !ehAdjacenteInimigo;
+
       if (temFlanco) rotulos.add('Flanco (+2 Ataque)');
-      if (ehPosicaoSegura && !ehAdjacenteInimigo) rotulos.add('Distância Segura');
-      if (ehAdjacenteInimigo && !temFlanco) rotulos.add('Alcance Corpo a Corpo');
+      if (temCobertura) rotulos.add('Cobertura (+5 Defesa)');
+      if (ehAdjacenteInimigo && !temFlanco) {
+        rotulos.add('Alcance Corpo a Corpo');
+      }
+      if (ehPosicaoSegura) rotulos.add('Distância Segura');
 
       resultado[pos] = AvaliacaoPosicaoGrid(
         posicao: pos,
@@ -253,6 +272,59 @@ class CalculadoraTaticaT20 {
     }
 
     return resultado;
+  }
+
+  /// R74: Verifica se o defensor recebe Cobertura Leve (+5 Defesa) por obstáculo
+  /// adjacente posicionado na direção do atacante.
+  static bool temCoberturaLeve({
+    required Posicao2D defensor,
+    required Posicao2D atacante,
+    required GridMapa mapaGrid,
+  }) {
+    final distAtacante = defensor.distanciaMetros(atacante);
+    for (int dx = -1; dx <= 1; dx++) {
+      for (int dy = -1; dy <= 1; dy++) {
+        if (dx == 0 && dy == 0) continue;
+        final vizinho = Posicao2D(defensor.x + dx, defensor.y + dy);
+        if (mapaGrid.obterTerreno(vizinho) == TipoTerreno.obstaculo &&
+            vizinho.distanciaMetros(atacante) < distAtacante) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  static bool _estaoFlanqueandoArea({
+    required Posicao2D atacante,
+    required Posicao2D aliado,
+    required Posicao2D defensor,
+    int tamanhoAtacante = 1,
+    int tamanhoAliado = 1,
+    int tamanhoDefensor = 1,
+  }) {
+    if (tamanhoAtacante <= 1 && tamanhoAliado <= 1 && tamanhoDefensor <= 1) {
+      return estaoFlanqueando(
+        atacante: atacante,
+        aliado: aliado,
+        defensor: defensor,
+      );
+    }
+    final minX = defensor.x;
+    final maxX = defensor.x + (tamanhoDefensor < 1 ? 1 : tamanhoDefensor) - 1;
+    final minY = defensor.y;
+    final maxY = defensor.y + (tamanhoDefensor < 1 ? 1 : tamanhoDefensor) - 1;
+
+    final aMaxX = atacante.x + (tamanhoAtacante < 1 ? 1 : tamanhoAtacante) - 1;
+    final aMaxY = atacante.y + (tamanhoAtacante < 1 ? 1 : tamanhoAtacante) - 1;
+    final bMaxX = aliado.x + (tamanhoAliado < 1 ? 1 : tamanhoAliado) - 1;
+    final bMaxY = aliado.y + (tamanhoAliado < 1 ? 1 : tamanhoAliado) - 1;
+
+    final opostosX =
+        (aMaxX < minX && aliado.x > maxX) || (bMaxX < minX && atacante.x > maxX);
+    final opostosY =
+        (aMaxY < minY && aliado.y > maxY) || (bMaxY < minY && atacante.y > maxY);
+    return opostosX || opostosY;
   }
 
   /// R75: Verifica se atacante e aliado estão flanqueando o defensor em lados opostos.

@@ -210,6 +210,8 @@ class FirebaseAgentGateway implements AgentGateway {
         // Evita incompatibilidade da Gemini API ao combinar responseMimeType JSON com tools.
         responseMimeType: ferramentas.isEmpty ? 'application/json' : null,
         maxOutputTokens: 1024,
+        // Mantida explicitamente em 1.0 conforme recomendação oficial do Google para modelos Gemini com thinking.
+        temperature: 1.0,
         thinkingConfig: ThinkingConfig.withThinkingLevel(ThinkingLevel.low),
       ),
     );

@@ -650,10 +650,8 @@ class CombateEngine {
     if (defensor.estaCaido) {
       defesaEfetiva += ehCorpoACorpo ? -5 : 5; // R74
     }
-    if (defensor.estaCego) {
-      defesaEfetiva -= 5; // R74
-    }
-    if (defensor.estaDesprevenido) {
+    // Em T20, Cego já inclui Desprevenido (-5 Defesa, não acumula para -10)
+    if (defensor.estaCego || defensor.estaDesprevenido) {
       defesaEfetiva -= 5; // R74
     }
     if (coberturaLeve) {

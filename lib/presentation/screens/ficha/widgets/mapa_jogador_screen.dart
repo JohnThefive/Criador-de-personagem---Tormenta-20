@@ -151,9 +151,14 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
   String? _cacheTokenSelecionadoId;
   String? _cacheMeuCharId;
   double? _cacheMeuDeslocamento;
-  ({Set<Posicao2D> destinos, Map<Posicao2D, double> custos}) _cacheAlcance = (
+  ({
+    Set<Posicao2D> destinos,
+    Map<Posicao2D, double> custos,
+    Map<Posicao2D, AvaliacaoPosicaoGrid> avaliacoes,
+  }) _cacheAlcance = (
     destinos: const {},
     custos: const {},
+    avaliacoes: const {},
   );
 
   @override
@@ -171,7 +176,11 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
     PresetFundoMapa.imagemCustomizada => const Color(0xFF1E293B),
   };
 
-  ({Set<Posicao2D> destinos, Map<Posicao2D, double> custos})
+  ({
+    Set<Posicao2D> destinos,
+    Map<Posicao2D, double> custos,
+    Map<Posicao2D, AvaliacaoPosicaoGrid> avaliacoes,
+  })
   _obterAlcanceMemoizado(
     SnapshotMesa snap,
     String meuCharId,
@@ -193,18 +202,22 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
     return calculado;
   }
 
-  ({Set<Posicao2D> destinos, Map<Posicao2D, double> custos}) _calcularAlcance(
+  ({
+    Set<Posicao2D> destinos,
+    Map<Posicao2D, double> custos,
+    Map<Posicao2D, AvaliacaoPosicaoGrid> avaliacoes,
+  }) _calcularAlcance(
     SnapshotMesa snap,
     String meuCharId,
     double meuDeslocamentoFicha,
   ) {
     final selId = _tokenSelecionadoId;
     if (selId == null) {
-      return (destinos: const {}, custos: const {});
+      return (destinos: const {}, custos: const {}, avaliacoes: const {});
     }
     final tok = snap.tokensVisiveis.where((t) => t.id == selId).firstOrNull;
     if (tok == null) {
-      return (destinos: const {}, custos: const {});
+      return (destinos: const {}, custos: const {}, avaliacoes: const {});
     }
 
     final deslocamento = tok.id == meuCharId
@@ -239,12 +252,13 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
         ),
     };
 
+    final gridMapa = GridMapa(
+      largura: snap.largura,
+      altura: snap.altura,
+      terrenos: snap.terrenos,
+    );
     final resultado = MovimentoEngine.calcularAlcancaveis(
-      mapa: GridMapa(
-        largura: snap.largura,
-        altura: snap.altura,
-        terrenos: snap.terrenos,
-      ),
+      mapa: gridMapa,
       inicio: tok.posicao,
       deslocamentoMaximoMetros: deslocamento,
       posicoesCombatentes: posicoes,
@@ -252,9 +266,28 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
       combatenteAtivoId: tok.id,
     );
 
+    // Avalia apenas tokens revelados (não vaza inimigos sob Fog of War)
+    final combatentesVisiveis = <Combatente>[
+      for (final t in snap.tokensVisiveis)
+        if (t.ehHeroi || snap.celulasReveladas.contains(t.posicao))
+          if (combatentes[t.id] != null) combatentes[t.id]!,
+    ];
+    final combatenteAtivo = combatentes[tok.id];
+    final avaliacoes = combatenteAtivo != null
+        ? CalculadoraTaticaT20.avaliarPosicoesGrid(
+            posHeroi: tok.posicao,
+            alcancaveis: resultado.destinosValidos,
+            heroi: combatenteAtivo,
+            todosCombatentes: combatentesVisiveis,
+            posicoes: posicoes,
+            mapaGrid: gridMapa,
+          )
+        : const <Posicao2D, AvaliacaoPosicaoGrid>{};
+
     return (
       destinos: resultado.destinosValidos,
       custos: resultado.custosMetros,
+      avaliacoes: avaliacoes,
     );
   }
 
@@ -907,6 +940,7 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                             meuCharId,
                             movendoProprio ? alcance.destinos : const {},
                             movendoProprio ? alcance.custos : const {},
+                            movendoProprio ? alcance.avaliacoes : const {},
                             previewMagia.celulasArea,
                             previewMagia.centroVertice,
                           ),
@@ -3103,6 +3137,7 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
     String meuCharId,
     Set<Posicao2D> alcancaveis,
     Map<Posicao2D, double> custos,
+    Map<Posicao2D, AvaliacaoPosicaoGrid> avaliacoesTaticas,
     Set<Posicao2D> celulasAreaLocal,
     VerticeGrid? centroVerticeLocal,
   ) {
@@ -3145,6 +3180,7 @@ class _MapaMesaJogadorWidgetState extends State<MapaMesaJogadorWidget> {
                           snapshot: snap,
                           celulasAlcancaveis: alcancaveis,
                           custosMovimento: custos,
+                          avaliacoesTaticas: avaliacoesTaticas,
                           celulasAreaLocal: celulasAreaLocal,
                           centroVerticeLocal: centroVerticeLocal,
                           compacto: widget.compacto,
@@ -3292,6 +3328,7 @@ class MapaJogadorGridPainter extends CustomPainter {
   final SnapshotMesa snapshot;
   final Set<Posicao2D> celulasAlcancaveis;
   final Map<Posicao2D, double> custosMovimento;
+  final Map<Posicao2D, AvaliacaoPosicaoGrid> avaliacoesTaticas;
   final Set<Posicao2D> celulasAreaLocal;
   final VerticeGrid? centroVerticeLocal;
   final bool compacto;
@@ -3313,10 +3350,62 @@ class MapaJogadorGridPainter extends CustomPainter {
   static final Paint _alcanceFill = Paint()
     ..color = const Color(0xFF38BDF8).withValues(alpha: 0.35)
     ..style = PaintingStyle.fill;
+  static final Paint _alcanceFlancoFill = Paint()
+    ..color = const Color(0xFFD97706).withValues(alpha: 0.38)
+    ..style = PaintingStyle.fill;
+  static final Paint _alcanceCoberturaFill = Paint()
+    ..color = const Color(0xFF0284C7).withValues(alpha: 0.36)
+    ..style = PaintingStyle.fill;
+  static final Paint _alcanceAdjacenteFill = Paint()
+    ..color = const Color(0xFFB91C1C).withValues(alpha: 0.34)
+    ..style = PaintingStyle.fill;
+  static final Paint _alcanceSeguraFill = Paint()
+    ..color = const Color(0xFF059669).withValues(alpha: 0.35)
+    ..style = PaintingStyle.fill;
   static final Paint _alcanceBorder = Paint()
     ..color = Colors.cyanAccent
     ..strokeWidth = 1.4
     ..style = PaintingStyle.stroke;
+  static final Paint _alcanceFlancoBorder = Paint()
+    ..color = const Color(0xFFFBBF24)
+    ..strokeWidth = 1.6
+    ..style = PaintingStyle.stroke;
+  static final Paint _alcanceCoberturaBorder = Paint()
+    ..color = const Color(0xFF38BDF8)
+    ..strokeWidth = 1.5
+    ..style = PaintingStyle.stroke;
+  static final Paint _alcanceAdjacenteBorder = Paint()
+    ..color = const Color(0xFFF87171)
+    ..strokeWidth = 1.5
+    ..style = PaintingStyle.stroke;
+  static final Paint _alcanceSeguraBorder = Paint()
+    ..color = const Color(0xFF34D399)
+    ..strokeWidth = 1.5
+    ..style = PaintingStyle.stroke;
+
+  Paint _fillTaticoPara(Posicao2D pos) {
+    final av = avaliacoesTaticas[pos];
+    if (av == null) return _alcanceFill;
+    return switch (av.vantagemPrincipal) {
+      VantagemTaticaPosicao.flanco => _alcanceFlancoFill,
+      VantagemTaticaPosicao.cobertura => _alcanceCoberturaFill,
+      VantagemTaticaPosicao.alcanceCorpoACorpo => _alcanceAdjacenteFill,
+      VantagemTaticaPosicao.seguraKiting => _alcanceSeguraFill,
+      VantagemTaticaPosicao.nenhuma => _alcanceFill,
+    };
+  }
+
+  Paint _borderTaticoPara(Posicao2D pos) {
+    final av = avaliacoesTaticas[pos];
+    if (av == null) return _alcanceBorder;
+    return switch (av.vantagemPrincipal) {
+      VantagemTaticaPosicao.flanco => _alcanceFlancoBorder,
+      VantagemTaticaPosicao.cobertura => _alcanceCoberturaBorder,
+      VantagemTaticaPosicao.alcanceCorpoACorpo => _alcanceAdjacenteBorder,
+      VantagemTaticaPosicao.seguraKiting => _alcanceSeguraBorder,
+      VantagemTaticaPosicao.nenhuma => _alcanceBorder,
+    };
+  }
   static final Paint _areaSincFill = Paint()
     ..color = const Color(0xFFF59E0B).withValues(alpha: 0.40)
     ..style = PaintingStyle.fill;
@@ -3366,6 +3455,7 @@ class MapaJogadorGridPainter extends CustomPainter {
     required this.snapshot,
     required this.celulasAlcancaveis,
     required this.custosMovimento,
+    this.avaliacoesTaticas = const {},
     this.celulasAreaLocal = const {},
     this.centroVerticeLocal,
     required this.compacto,
@@ -3475,7 +3565,7 @@ class MapaJogadorGridPainter extends CustomPainter {
         }
         canvas.drawRect(
           Rect.fromLTWH(pos.x * cellW, pos.y * cellH, cellW, cellH),
-          _alcanceFill,
+          _fillTaticoPara(pos),
         );
       }
     }
@@ -3545,7 +3635,7 @@ class MapaJogadorGridPainter extends CustomPainter {
           continue;
         }
         final rect = Rect.fromLTWH(pos.x * cellW, pos.y * cellH, cellW, cellH);
-        canvas.drawRect(rect, _alcanceBorder);
+        canvas.drawRect(rect, _borderTaticoPara(pos));
 
         final custo = custosMovimento[pos];
         if (custo != null) {
@@ -3620,6 +3710,8 @@ class MapaJogadorGridPainter extends CustomPainter {
         (!identical(oldDelegate.celulasAlcancaveis, celulasAlcancaveis) &&
             !setEquals(oldDelegate.celulasAlcancaveis, celulasAlcancaveis)) ||
         (!identical(oldDelegate.custosMovimento, custosMovimento) &&
-            !mapEquals(oldDelegate.custosMovimento, custosMovimento));
+            !mapEquals(oldDelegate.custosMovimento, custosMovimento)) ||
+        (!identical(oldDelegate.avaliacoesTaticas, avaliacoesTaticas) &&
+            !mapEquals(oldDelegate.avaliacoesTaticas, avaliacoesTaticas));
   }
 }

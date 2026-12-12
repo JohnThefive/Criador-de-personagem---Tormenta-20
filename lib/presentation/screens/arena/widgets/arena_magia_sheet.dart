@@ -2535,49 +2535,66 @@ class _ArenaMagiaSheetState extends State<ArenaMagiaSheet> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Toggle Dano vs Cura (PV) + Preview da fórmula
-          Row(
-            children: [
-              ChoiceChip(
-                key: const Key('chip_modo_dano_magia'),
-                label: const Text('💥 Dano', style: TextStyle(fontSize: 12)),
-                selected: !_ehCura,
-                selectedColor: const Color(0xFFB91C1C),
-                backgroundColor: const Color(0xFF0F172A),
-                labelStyle: const TextStyle(color: Colors.white),
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) => setState(() => _ehCura = false),
-              ),
-              const SizedBox(width: 8),
-              ChoiceChip(
-                key: const Key('chip_modo_cura_magia'),
-                label: const Text('💚 Cura (PV)', style: TextStyle(fontSize: 12)),
-                selected: _ehCura,
-                selectedColor: const Color(0xFF047857),
-                backgroundColor: const Color(0xFF0F172A),
-                labelStyle: const TextStyle(color: Colors.white),
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) => setState(() => _ehCura = true),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0F172A),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: const Color(0xFF6366F1).withValues(alpha: 0.5),
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      key: const Key('chip_modo_dano_magia'),
+                      label: const Text('💥 Dano', style: TextStyle(fontSize: 12)),
+                      selected: !_ehCura,
+                      selectedColor: const Color(0xFFB91C1C),
+                      backgroundColor: const Color(0xFF0F172A),
+                      labelStyle: const TextStyle(color: Colors.white),
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => setState(() => _ehCura = false),
+                    ),
+                    ChoiceChip(
+                      key: const Key('chip_modo_cura_magia'),
+                      label: const Text(
+                        '💚 Cura (PV)',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      selected: _ehCura,
+                      selectedColor: const Color(0xFF047857),
+                      backgroundColor: const Color(0xFF0F172A),
+                      labelStyle: const TextStyle(color: Colors.white),
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => setState(() => _ehCura = true),
+                    ),
+                  ],
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0F172A),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: const Color(0xFF6366F1).withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Text(
+                    '🎲 $_expressaoDadosFormatada',
+                    style: const TextStyle(
+                      color: Color(0xFF93C5FD),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
-                child: Text(
-                  '🎲 $_expressaoDadosFormatada',
-                  style: const TextStyle(
-                    color: Color(0xFF93C5FD),
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 10),
 
@@ -2656,33 +2673,51 @@ class _ArenaMagiaSheetState extends State<ArenaMagiaSheet> {
     required VoidCallback? onInc,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: const Color(0xFF0F172A),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: Colors.white12),
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
-            style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5),
           ),
-          const Spacer(),
-          _miniIconBtn(key: decKey, icon: Icons.remove_circle_outline, onTap: onDec),
-          SizedBox(
-            width: 30,
-            child: Text(
-              valorTexto,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
+          const SizedBox(height: 4),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _miniIconBtn(
+                key: decKey,
+                icon: Icons.remove_circle_outline,
+                onTap: onDec,
               ),
-            ),
+              Flexible(
+                child: Text(
+                  valorTexto,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              _miniIconBtn(
+                key: incKey,
+                icon: Icons.add_circle_outline,
+                onTap: onInc,
+              ),
+            ],
           ),
-          _miniIconBtn(key: incKey, icon: Icons.add_circle_outline, onTap: onInc),
         ],
       ),
     );
@@ -2846,8 +2881,8 @@ class _ArenaMagiaSheetState extends State<ArenaMagiaSheet> {
                   ),
                   label: Text(
                     _ehCura
-                        ? 'Curar ($_expressaoDadosFormatada • $_pmEscolhido PM)'
-                        : 'Dano Total ($_expressaoDadosFormatada • $_pmEscolhido PM)',
+                        ? 'Curar ($_pmEscolhido PM)'
+                        : 'Lançar Magia ($_pmEscolhido PM)',
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),

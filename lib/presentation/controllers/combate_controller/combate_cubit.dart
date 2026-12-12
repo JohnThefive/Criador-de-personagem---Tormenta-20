@@ -11,6 +11,7 @@ import '../../../domain/entities/combate/tipo_dano.dart';
 import '../../../domain/services/powers_service/effect_engine.dart';
 import '../../../domain/entities/habilidades/modelos_habilidade_duracao.dart';
 import '../../../domain/services/combate_services/calcular_stats_combatente.dart';
+import '../../../domain/services/combate_services/calculadora_tatica_t20.dart';
 import '../../../domain/services/combate_services/combate_engine.dart';
 import '../../../domain/services/combate_services/motor_reacao_service.dart';
 import '../../../domain/services/combate_services/gerenciador_duracao_combate.dart';
@@ -590,6 +591,10 @@ class CombateCubit extends Cubit<CombateState> {
     required Combatente defensor,
     required Arma arma,
     bool alvoEngajadoEmCorpoACorpo = false,
+    bool? coberturaLeve,
+    bool coberturaTotal = false,
+    bool camuflagemLeve = false,
+    bool? camuflagemTotal,
     int bonusAtaqueExtra = 0,
     int bonusDanoExtra = 0,
     bool ehAtaqueAdicional = false,
@@ -752,6 +757,17 @@ class CombateCubit extends Cubit<CombateState> {
         (atacante is! CombatenteMonstro && arma.somaForcaAoDano)
             ? (statsAtacante.modForca - atacante.modForca)
             : 0;
+    final bool coberturaLeveEfetiva =
+        coberturaLeve ??
+        (posAtacante != null &&
+            posDefensor != null &&
+            CalculadoraTaticaT20.temCoberturaLeve(
+              defensor: posDefensor,
+              atacante: posAtacante,
+              mapaGrid: state.mapaGrid,
+            ));
+    final bool camuflagemTotalEfetiva =
+        camuflagemTotal ?? defensor.estaInvisivel;
     final resultado = _engine.executarAtaque(
       atacante: atacante,
       defensor: defensor,
@@ -759,6 +775,10 @@ class CombateCubit extends Cubit<CombateState> {
       alvoEngajadoEmCorpoACorpo: alvoEngajadoEmCorpoACorpo,
       mirou: state.mirouNesteTurno,
       ataqueNaoLetal: state.ataqueNaoLetalAtivo,
+      coberturaLeve: coberturaLeveEfetiva,
+      coberturaTotal: coberturaTotal,
+      camuflagemLeve: camuflagemLeve,
+      camuflagemTotal: camuflagemTotalEfetiva,
       bonusAtaqueExtra:
           bonusAtaqueExtra +
           hooks.ataque +

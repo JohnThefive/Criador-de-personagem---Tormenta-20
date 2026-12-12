@@ -103,6 +103,47 @@ void main() {
       );
     });
 
+    test('aplica regra linear para criaturas com ND < 1 (T20 JdA)', () {
+      const goblin = ItemEncontroSugerido(
+        ameacaId: 'goblin',
+        nome: 'Goblin',
+        ndTexto: '1/4',
+        ndNumerico: 0.25,
+        quantidade: 4,
+      );
+      const bandido = ItemEncontroSugerido(
+        ameacaId: 'bandido',
+        nome: 'Bandido',
+        ndTexto: '1/2',
+        ndNumerico: 0.5,
+        quantidade: 2,
+      );
+      const orc1 = ItemEncontroSugerido(
+        ameacaId: 'orc',
+        nome: 'Orc',
+        ndTexto: '1',
+        ndNumerico: 1.0,
+        quantidade: 1,
+      );
+
+      // 2x ND 1/4 = ND 0,5; 4x ND 1/4 = ND 1,0; 2x ND 1/2 = ND 1,0
+      expect(
+        CalculadoraNdT20.calcularNdEfetivo([goblin.copyWith(quantidade: 2)]),
+        closeTo(0.5, 0.001),
+      );
+      expect(CalculadoraNdT20.calcularNdEfetivo([goblin]), closeTo(1.0, 0.001));
+      expect(CalculadoraNdT20.calcularNdEfetivo([bandido]), closeTo(1.0, 0.001));
+      // 8x ND 1/4 = dobro de ND 1 = ND 3; 1x ND 1 + 2x ND 1/2 = ND 3
+      expect(
+        CalculadoraNdT20.calcularNdEfetivo([goblin.copyWith(quantidade: 8)]),
+        closeTo(3.0, 0.001),
+      );
+      expect(
+        CalculadoraNdT20.calcularNdEfetivo([orc1, bandido]),
+        closeTo(3.0, 0.001),
+      );
+    });
+
     test('ajusta ND alvo por tamanho do grupo e dificuldade', () {
       expect(
         CalculadoraNdT20.calcularNdAlvo(

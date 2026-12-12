@@ -7,6 +7,7 @@ import '../../../../domain/entities/combate/grid_tatico.dart';
 import '../../../../domain/entities/entidade_sessao_lan/sessao_lan_modelos.dart';
 import '../../../../domain/entities/habilidades/modelos_habilidade_duracao.dart';
 import '../../../../domain/entities/mestre/modelos_mestre.dart';
+import '../../../../domain/services/combate_services/calculadora_tatica_t20.dart';
 import '../../../controllers/mestre_controller/mestre_cubit.dart';
 import '../../../controllers/mestre_controller/mestre_state.dart';
 import '../../../widgets/token_avatar_widget.dart';
@@ -263,6 +264,7 @@ class _MestreBattlemapWidgetState extends State<MestreBattlemapWidget> {
             emPreviewJogador: s.estaEmPreviewJogador,
             celulasAlcancaveis: s.celulasAlcancaveisToken,
             custosMovimento: s.custosMovimentoToken,
+            avaliacoesTaticas: s.avaliacoesTaticasToken,
             pontoOrigemMedicao: s.pontoOrigemMedicao,
             pontoDestinoMedicao: s.pontoDestinoMedicao,
             pingsAtivos: s.pingsAtivos,
@@ -322,6 +324,7 @@ class _MestreBattlemapWidgetState extends State<MestreBattlemapWidget> {
                   emPreviewJogador: slice.emPreviewJogador,
                   celulasAlcancaveis: slice.celulasAlcancaveis,
                   custosMovimento: slice.custosMovimento,
+                  avaliacoesTaticas: slice.avaliacoesTaticas,
                   pontoOrigemMedicao: slice.pontoOrigemMedicao,
                   pontoDestinoMedicao: slice.pontoDestinoMedicao,
                   pingsAtivos: slice.pingsAtivos,
@@ -759,6 +762,7 @@ class _GridLayerSlice {
   final bool emPreviewJogador;
   final Set<Posicao2D> celulasAlcancaveis;
   final Map<Posicao2D, double> custosMovimento;
+  final Map<Posicao2D, AvaliacaoPosicaoGrid> avaliacoesTaticas;
   final Posicao2D? pontoOrigemMedicao;
   final Posicao2D? pontoDestinoMedicao;
   final List<Posicao2D> pingsAtivos;
@@ -771,6 +775,7 @@ class _GridLayerSlice {
     required this.emPreviewJogador,
     required this.celulasAlcancaveis,
     required this.custosMovimento,
+    required this.avaliacoesTaticas,
     required this.pontoOrigemMedicao,
     required this.pontoDestinoMedicao,
     required this.pingsAtivos,
@@ -793,6 +798,7 @@ class _GridLayerSlice {
         other.emPreviewJogador == emPreviewJogador &&
         identical(other.celulasAlcancaveis, celulasAlcancaveis) &&
         identical(other.custosMovimento, custosMovimento) &&
+        identical(other.avaliacoesTaticas, avaliacoesTaticas) &&
         other.pontoOrigemMedicao == pontoOrigemMedicao &&
         other.pontoDestinoMedicao == pontoDestinoMedicao &&
         listEquals(other.pingsAtivos, pingsAtivos) &&
@@ -813,6 +819,7 @@ class _GridLayerSlice {
         emPreviewJogador,
         identityHashCode(celulasAlcancaveis),
         identityHashCode(custosMovimento),
+        identityHashCode(avaliacoesTaticas),
         pontoOrigemMedicao,
         pontoDestinoMedicao,
         Object.hashAll(pingsAtivos),
@@ -863,6 +870,7 @@ class _BattlemapGridPainter extends CustomPainter {
   final bool emPreviewJogador;
   final Set<Posicao2D> celulasAlcancaveis;
   final Map<Posicao2D, double> custosMovimento;
+  final Map<Posicao2D, AvaliacaoPosicaoGrid> avaliacoesTaticas;
   final Posicao2D? pontoOrigemMedicao;
   final Posicao2D? pontoDestinoMedicao;
   final List<Posicao2D> pingsAtivos;
@@ -874,6 +882,7 @@ class _BattlemapGridPainter extends CustomPainter {
     required this.emPreviewJogador,
     required this.celulasAlcancaveis,
     required this.custosMovimento,
+    required this.avaliacoesTaticas,
     required this.pontoOrigemMedicao,
     required this.pontoDestinoMedicao,
     required this.pingsAtivos,
@@ -931,6 +940,18 @@ class _BattlemapGridPainter extends CustomPainter {
   static final Paint _alcanceFill = Paint()
     ..color = const Color(0xFF38BDF8).withValues(alpha: 0.35)
     ..style = PaintingStyle.fill;
+  static final Paint _alcanceFlancoFill = Paint()
+    ..color = const Color(0xFFD97706).withValues(alpha: 0.38)
+    ..style = PaintingStyle.fill;
+  static final Paint _alcanceCoberturaFill = Paint()
+    ..color = const Color(0xFF0284C7).withValues(alpha: 0.36)
+    ..style = PaintingStyle.fill;
+  static final Paint _alcanceAdjacenteFill = Paint()
+    ..color = const Color(0xFFB91C1C).withValues(alpha: 0.34)
+    ..style = PaintingStyle.fill;
+  static final Paint _alcanceSeguraFill = Paint()
+    ..color = const Color(0xFF059669).withValues(alpha: 0.35)
+    ..style = PaintingStyle.fill;
   static final Paint _areaMestreFill = Paint()
     ..color = const Color(0xFFF59E0B).withValues(alpha: 0.44)
     ..style = PaintingStyle.fill;
@@ -976,6 +997,46 @@ class _BattlemapGridPainter extends CustomPainter {
     ..color = Colors.cyanAccent
     ..strokeWidth = 1.5
     ..style = PaintingStyle.stroke;
+  static final Paint _alcanceFlancoBorder = Paint()
+    ..color = const Color(0xFFFBBF24)
+    ..strokeWidth = 1.6
+    ..style = PaintingStyle.stroke;
+  static final Paint _alcanceCoberturaBorder = Paint()
+    ..color = const Color(0xFF38BDF8)
+    ..strokeWidth = 1.5
+    ..style = PaintingStyle.stroke;
+  static final Paint _alcanceAdjacenteBorder = Paint()
+    ..color = const Color(0xFFF87171)
+    ..strokeWidth = 1.5
+    ..style = PaintingStyle.stroke;
+  static final Paint _alcanceSeguraBorder = Paint()
+    ..color = const Color(0xFF34D399)
+    ..strokeWidth = 1.5
+    ..style = PaintingStyle.stroke;
+
+  Paint _fillTaticoPara(Posicao2D pos) {
+    final av = avaliacoesTaticas[pos];
+    if (av == null) return _alcanceFill;
+    return switch (av.vantagemPrincipal) {
+      VantagemTaticaPosicao.flanco => _alcanceFlancoFill,
+      VantagemTaticaPosicao.cobertura => _alcanceCoberturaFill,
+      VantagemTaticaPosicao.alcanceCorpoACorpo => _alcanceAdjacenteFill,
+      VantagemTaticaPosicao.seguraKiting => _alcanceSeguraFill,
+      VantagemTaticaPosicao.nenhuma => _alcanceFill,
+    };
+  }
+
+  Paint _borderTaticoPara(Posicao2D pos) {
+    final av = avaliacoesTaticas[pos];
+    if (av == null) return _alcanceBorder;
+    return switch (av.vantagemPrincipal) {
+      VantagemTaticaPosicao.flanco => _alcanceFlancoBorder,
+      VantagemTaticaPosicao.cobertura => _alcanceCoberturaBorder,
+      VantagemTaticaPosicao.alcanceCorpoACorpo => _alcanceAdjacenteBorder,
+      VantagemTaticaPosicao.seguraKiting => _alcanceSeguraBorder,
+      VantagemTaticaPosicao.nenhuma => _alcanceBorder,
+    };
+  }
   static final Paint _pillBgPaint = Paint()
     ..color = Colors.black87
     ..style = PaintingStyle.fill;
@@ -1112,7 +1173,7 @@ class _BattlemapGridPainter extends CustomPainter {
       if (emPreviewJogador && !mapaReal.celulasReveladas.contains(pos)) continue;
 
       final rect = Rect.fromLTWH(pos.x * cellW, pos.y * cellH, cellW, cellH);
-      canvas.drawRect(rect, _alcanceFill);
+      canvas.drawRect(rect, _fillTaticoPara(pos));
     }
   }
 
@@ -1233,7 +1294,7 @@ class _BattlemapGridPainter extends CustomPainter {
       if (emPreviewJogador && !mapaReal.celulasReveladas.contains(pos)) continue;
 
       final rect = Rect.fromLTWH(pos.x * cellW, pos.y * cellH, cellW, cellH);
-      canvas.drawRect(rect, _alcanceBorder);
+      canvas.drawRect(rect, _borderTaticoPara(pos));
 
       final custo = custosMovimento[pos];
       if (custo != null) {
@@ -1339,6 +1400,8 @@ class _BattlemapGridPainter extends CustomPainter {
             !setEquals(oldDelegate.celulasAlcancaveis, celulasAlcancaveis)) ||
         (!identical(oldDelegate.custosMovimento, custosMovimento) &&
             !mapEquals(oldDelegate.custosMovimento, custosMovimento)) ||
+        (!identical(oldDelegate.avaliacoesTaticas, avaliacoesTaticas) &&
+            !mapEquals(oldDelegate.avaliacoesTaticas, avaliacoesTaticas)) ||
         oldDelegate.pontoOrigemMedicao != pontoOrigemMedicao ||
         oldDelegate.pontoDestinoMedicao != pontoDestinoMedicao ||
         (!identical(oldDelegate.pingsAtivos, pingsAtivos) &&

@@ -200,5 +200,126 @@ void main() {
       expect(avaliacoes[const Posicao2D(0, 3)]!.ehPosicaoSegura, isTrue);
       expect(avaliacoes[const Posicao2D(6, 3)]!.ehPosicaoSegura, isFalse);
     });
+
+    test(
+      'Com múltiplos inimigos (Boneco 0m + Goblin 9m), células adjacentes ao segundo inimigo são Vermelhas (nunca Zona Segura)',
+      () {
+        const boneco = Combatente(
+          id: 'boneco',
+          nome: 'Boneco de Madeira',
+          time: TimeCombatente.inimigo,
+          pvMax: 50,
+          pvAtual: 50,
+          pmMax: 0,
+          pmAtual: 0,
+          defesa: 10,
+          deslocamentoMetros: 0.0,
+          modIniciativa: 0,
+          modLuta: 0,
+          modPontaria: 0,
+          modPercepcao: 0,
+          modForca: 0,
+          modDestreza: 0,
+          modConstituicao: 0,
+        );
+        const goblin = Combatente(
+          id: 'goblin',
+          nome: 'Goblin Saqueador',
+          time: TimeCombatente.inimigo,
+          pvMax: 12,
+          pvAtual: 12,
+          pmMax: 0,
+          pmAtual: 0,
+          defesa: 14,
+          deslocamentoMetros: 9.0,
+          modIniciativa: 2,
+          modLuta: 3,
+          modPontaria: 3,
+          modPercepcao: 1,
+          modForca: 0,
+          modDestreza: 2,
+          modConstituicao: 0,
+        );
+
+        final avaliacoes = CalculadoraTaticaT20.avaliarPosicoesGrid(
+          posHeroi: const Posicao2D(6, 5),
+          alcancaveis: {
+            const Posicao2D(5, 5), // adjacente ao Goblin (5, 4)
+            const Posicao2D(6, 4), // adjacente ao Goblin (5, 4)
+            const Posicao2D(6, 2), // adjacente ao Boneco (7, 2)
+          },
+          heroi: heroi,
+          todosCombatentes: [heroi, boneco, goblin],
+          posicoes: {
+            'heroi_1': const Posicao2D(6, 5),
+            'boneco': const Posicao2D(7, 2),
+            'goblin': const Posicao2D(5, 4),
+          },
+          mapaGrid: const GridMapa(largura: 10, altura: 10),
+        );
+
+        for (final pos in [
+          const Posicao2D(5, 5),
+          const Posicao2D(6, 4),
+          const Posicao2D(6, 2),
+        ]) {
+          final av = avaliacoes[pos]!;
+          expect(av.ehAdjacenteInimigo, isTrue, reason: 'pos $pos');
+          expect(av.ehPosicaoSegura, isFalse, reason: 'pos $pos');
+          expect(
+            av.vantagemPrincipal,
+            VantagemTaticaPosicao.alcanceCorpoACorpo,
+            reason: 'pos $pos',
+          );
+        }
+      },
+    );
+
+    test(
+      'Flanco (Âmbar) aparece quando há aliado no lado oposto e tem prioridade sobre Cobertura',
+      () {
+        const aliado = Combatente(
+          id: 'aliado_1',
+          nome: 'Paladino',
+          time: TimeCombatente.heroi,
+          pvMax: 30,
+          pvAtual: 30,
+          pmMax: 10,
+          pmAtual: 10,
+          defesa: 18,
+          deslocamentoMetros: 9.0,
+          modIniciativa: 1,
+          modLuta: 6,
+          modPontaria: 0,
+          modPercepcao: 2,
+          modForca: 3,
+          modDestreza: 0,
+          modConstituicao: 2,
+        );
+        // Obstáculo em (4, 3) daria cobertura em (4, 4), mas (4, 4) flanqueia o Orc em (5, 4) com aliado em (6, 4)
+        final mapaComObstaculo = GridMapa(
+          largura: 10,
+          altura: 10,
+          terrenos: {const Posicao2D(4, 3): TipoTerreno.obstaculo},
+        );
+
+        final avaliacoes = CalculadoraTaticaT20.avaliarPosicoesGrid(
+          posHeroi: const Posicao2D(2, 4),
+          alcancaveis: {const Posicao2D(4, 4)},
+          heroi: heroi,
+          todosCombatentes: [heroi, aliado, orc],
+          posicoes: {
+            'heroi_1': const Posicao2D(2, 4),
+            'aliado_1': const Posicao2D(6, 4),
+            'orc_1': const Posicao2D(5, 4),
+          },
+          mapaGrid: mapaComObstaculo,
+        );
+
+        final av = avaliacoes[const Posicao2D(4, 4)]!;
+        expect(av.temFlanco, isTrue);
+        expect(av.vantagemPrincipal, VantagemTaticaPosicao.flanco);
+      },
+    );
   });
 }

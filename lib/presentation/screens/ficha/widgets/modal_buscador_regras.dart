@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../../domain/entities/personagem/personagem.dart';
 import '../../../../domain/services/ficha_services/buscador_regras_service.dart';
@@ -24,19 +25,60 @@ class ModalBuscadorRegras extends StatefulWidget {
 }
 
 class _ModalBuscadorRegrasState extends State<ModalBuscadorRegras> {
+  static const Duration _debounceDuration = Duration(milliseconds: 250);
+
   String _busca = '';
   CategoriaBuscaRegra _categoria = CategoriaBuscaRegra.todos;
   FiltroEfeitoRegra? _efeito;
   bool _apenasElegiveis = false;
+  List<ResultadoBuscaRegra> _resultados = const [];
+  final Set<String> _expandidos = <String>{};
+  Timer? _debounce;
 
   @override
   void initState() {
     super.initState();
     _efeito = widget.efeitoInicial;
+    _recalcularResultados();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
   }
 
   Personagem? get _personagemAtual =>
       widget.cubit?.personagem ?? widget.personagem;
+
+  void _recalcularResultados() {
+    _resultados = BuscadorRegrasService.buscar(
+      query: _busca,
+      categoria: _categoria,
+      efeito: _efeito,
+      personagem: _personagemAtual,
+      apenasElegiveis: _apenasElegiveis,
+    );
+  }
+
+  void _onBuscaChanged(String valor) {
+    _debounce?.cancel();
+    _debounce = Timer(_debounceDuration, () {
+      if (!mounted) return;
+      setState(() {
+        _busca = valor;
+        _recalcularResultados();
+      });
+    });
+  }
+
+  void _alternarExpandido(String id) {
+    setState(() {
+      if (!_expandidos.remove(id)) {
+        _expandidos.add(id);
+      }
+    });
+  }
 
   Future<void> _adicionarItemAFicha(ResultadoBuscaRegra item) async {
     final cubit = widget.cubit;
@@ -49,13 +91,13 @@ class _ModalBuscadorRegrasState extends State<ModalBuscadorRegras> {
       );
       if (!mounted) return;
       if (ok) {
-        setState(() {});
+        setState(_recalcularResultados);
       }
     } else if (item.poder != null) {
       final ok = await cubit.adicionarPoderExtra(item.poder!);
       if (!mounted) return;
       if (ok) {
-        setState(() {});
+        setState(_recalcularResultados);
       }
     }
   }
@@ -63,13 +105,7 @@ class _ModalBuscadorRegrasState extends State<ModalBuscadorRegras> {
   @override
   Widget build(BuildContext context) {
     final p = _personagemAtual;
-    final resultados = BuscadorRegrasService.buscar(
-      query: _busca,
-      categoria: _categoria,
-      efeito: _efeito,
-      personagem: p,
-      apenasElegiveis: _apenasElegiveis,
-    );
+    final resultados = _resultados;
 
     return DraggableScrollableSheet(
       initialChildSize: 0.88,
@@ -107,7 +143,7 @@ class _ModalBuscadorRegrasState extends State<ModalBuscadorRegras> {
             const SizedBox(height: 8),
             TextField(
               key: const Key('campo_busca_regras'),
-              onChanged: (v) => setState(() => _busca = v),
+              onChanged: _onBuscaChanged,
               decoration: const InputDecoration(
                 hintText: 'Ex.: multiplicador de crítico, deslocamento, +2...',
                 prefixIcon: Icon(Icons.search),
@@ -128,7 +164,10 @@ class _ModalBuscadorRegrasState extends State<ModalBuscadorRegras> {
                         visualDensity: VisualDensity.compact,
                         selected: _categoria == cat,
                         label: Text(cat.label, style: const TextStyle(fontSize: 11.5)),
-                        onSelected: (_) => setState(() => _categoria = cat),
+                        onSelected: (_) => setState(() {
+                          _categoria = cat;
+                          _recalcularResultados();
+                        }),
                       ),
                     ),
                   ),
@@ -140,7 +179,10 @@ class _ModalBuscadorRegrasState extends State<ModalBuscadorRegras> {
                         'Elegíveis',
                         style: TextStyle(fontSize: 11.5),
                       ),
-                      onSelected: (v) => setState(() => _apenasElegiveis = v),
+                      onSelected: (v) => setState(() {
+                        _apenasElegiveis = v;
+                        _recalcularResultados();
+                      }),
                     ),
                 ],
               ),
@@ -169,8 +211,10 @@ class _ModalBuscadorRegrasState extends State<ModalBuscadorRegras> {
                               : const Color(0xFF334155),
                         ),
                       ),
-                      onSelected: (v) =>
-                          setState(() => _efeito = v ? ef : null),
+                      onSelected: (v) => setState(() {
+                        _efeito = v ? ef : null;
+                        _recalcularResultados();
+                      }),
                     ),
                   );
                 }).toList(),
@@ -209,87 +253,113 @@ class _ModalBuscadorRegrasState extends State<ModalBuscadorRegras> {
                             widget.cubit != null &&
                             item.statusRegra != StatusRegraItem.jaPossui &&
                             (item.poder != null || item.magia != null);
+                        final expandido = _expandidos.contains(item.id);
+                        final podeExpandir =
+                            item.descricao.length > 130 ||
+                            item.descricao.contains('\n');
 
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          item.titulo,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 14,
+                        return InkWell(
+                          onTap: podeExpandir
+                              ? () => _alternarExpandido(item.id)
+                              : null,
+                          borderRadius: BorderRadius.circular(8),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            item.titulo,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 14,
+                                            ),
                                           ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          item.subtituloFonte,
-                                          style: const TextStyle(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: Color(0xFF64748B),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            item.subtituloFonte,
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: Color(0xFF64748B),
+                                            ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    _buildBadgeRegra(item),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  item.descricao,
+                                  maxLines: expandido ? null : 3,
+                                  overflow: expandido
+                                      ? TextOverflow.visible
+                                      : TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: Color(0xFF334155),
+                                    height: 1.35,
+                                  ),
+                                ),
+                                if (podeExpandir) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    expandido ? 'Recolher' : 'Ver mais',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFFD32F2F),
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  _buildBadgeRegra(item),
                                 ],
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                item.descricao,
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  color: Color(0xFF334155),
-                                  height: 1.35,
-                                ),
-                              ),
-                              if (podeAdicionar) ...[
-                                const SizedBox(height: 6),
-                                Align(
-                                  alignment: Alignment.centerRight,
-                                  child: TextButton.icon(
-                                    style: TextButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      foregroundColor:
-                                          item.statusRegra ==
-                                              StatusRegraItem.restrito
-                                          ? const Color(0xFFB45309)
-                                          : const Color(0xFF15803D),
-                                    ),
-                                    onPressed: () => _adicionarItemAFicha(item),
-                                    icon: Icon(
-                                      item.statusRegra ==
-                                              StatusRegraItem.restrito
-                                          ? Icons.lock_open_rounded
-                                          : Icons.add_circle_outline_rounded,
-                                      size: 16,
-                                    ),
-                                    label: Text(
-                                      item.statusRegra ==
-                                              StatusRegraItem.restrito
-                                          ? 'Adicionar (Livre)'
-                                          : 'Adicionar à Ficha',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
+                                if (podeAdicionar) ...[
+                                  const SizedBox(height: 6),
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: TextButton.icon(
+                                      style: TextButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        foregroundColor:
+                                            item.statusRegra ==
+                                                StatusRegraItem.restrito
+                                            ? const Color(0xFFB45309)
+                                            : const Color(0xFF15803D),
+                                      ),
+                                      onPressed: () =>
+                                          _adicionarItemAFicha(item),
+                                      icon: Icon(
+                                        item.statusRegra ==
+                                                StatusRegraItem.restrito
+                                            ? Icons.lock_open_rounded
+                                            : Icons.add_circle_outline_rounded,
+                                        size: 16,
+                                      ),
+                                      label: Text(
+                                        item.statusRegra ==
+                                                StatusRegraItem.restrito
+                                            ? 'Adicionar (Livre)'
+                                            : 'Adicionar à Ficha',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
                         );
                       },

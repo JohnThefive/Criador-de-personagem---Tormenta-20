@@ -299,8 +299,83 @@ void main() {
       // (0, 1) é terreno difícil ortogonal -> custo = 1.5 * 2 = 3.0m
       expect(res.custosMetros[const Posicao2D(0, 1)], 3.0);
 
-      // (1, 1) é diagonal em terreno normal -> custo = 3.0m
-      expect(res.custosMetros[const Posicao2D(1, 1)], 3.0);
+      // (1, 1) NÃO pode cortar quina por (1, 0) (obstáculo); precisa passar
+      // por (0, 1) (difícil = 3.0m) + ortogonal até (1, 1) (+1.5m) = 4.5m
+      expect(res.custosMetros[const Posicao2D(1, 1)], 4.5);
+
+      // Em área livre (sem obstáculo na quina), diagonal normal custa 3.0m
+      final resLivre = MovimentoEngine.calcularAlcancaveis(
+        mapa: const GridMapa(largura: 8, altura: 8),
+        inicio: const Posicao2D(2, 2),
+        deslocamentoMaximoMetros: 9.0,
+        posicoesCombatentes: {'h1': const Posicao2D(2, 2)},
+        combatentesPorId: {'h1': heroi},
+        combatenteAtivoId: 'h1',
+      );
+      expect(resLivre.custosMetros[const Posicao2D(3, 3)], 3.0);
+    });
+
+    test('Obstáculos intransponíveis impedem corte de quina e parede diagonal', () {
+      // Parede diagonal de obstáculos em (2, 1) e (1, 2) bloqueia (1, 1) -> (2, 2)
+      final mapaParedeDiagonal = GridMapa(
+        largura: 5,
+        altura: 5,
+        terrenos: {
+          const Posicao2D(2, 1): TipoTerreno.obstaculo,
+          const Posicao2D(1, 2): TipoTerreno.obstaculo,
+        },
+      );
+
+      final resParede = MovimentoEngine.calcularAlcancaveis(
+        mapa: mapaParedeDiagonal,
+        inicio: const Posicao2D(1, 1),
+        deslocamentoMaximoMetros: 3.0,
+        posicoesCombatentes: {'h1': const Posicao2D(1, 1)},
+        combatentesPorId: {'h1': heroi},
+        combatenteAtivoId: 'h1',
+      );
+
+      // Com 3.0m não é possível atravessar a parede diagonal até (2, 2)
+      expect(resParede.destinosValidos.contains(const Posicao2D(2, 2)), isFalse);
+
+      // Com 9.0m, precisa contornar a parede (caminho não vai direto de (1,1) para (2,2))
+      final resContorno = MovimentoEngine.calcularAlcancaveis(
+        mapa: mapaParedeDiagonal,
+        inicio: const Posicao2D(1, 1),
+        deslocamentoMaximoMetros: 9.0,
+        posicoesCombatentes: {'h1': const Posicao2D(1, 1)},
+        combatentesPorId: {'h1': heroi},
+        combatenteAtivoId: 'h1',
+      );
+      expect(resContorno.destinosValidos.contains(const Posicao2D(2, 2)), isTrue);
+      expect(resContorno.custosMetros[const Posicao2D(2, 2)], greaterThan(3.0));
+
+      // Cenário da Arena: obstáculo em (4,2) e (4,3), herói em (2,2)
+      // Caminho até (4,4) não pode cortar a quina de (4,3) vindo de (3,3)
+      final mapaArena = GridMapa(
+        largura: 10,
+        altura: 10,
+        terrenos: {
+          const Posicao2D(4, 2): TipoTerreno.obstaculo,
+          const Posicao2D(4, 3): TipoTerreno.obstaculo,
+        },
+      );
+      final resArena = MovimentoEngine.calcularAlcancaveis(
+        mapa: mapaArena,
+        inicio: const Posicao2D(3, 3),
+        deslocamentoMaximoMetros: 3.0,
+        posicoesCombatentes: {'h1': const Posicao2D(3, 3)},
+        combatentesPorId: {'h1': heroi},
+        combatenteAtivoId: 'h1',
+      );
+      final caminho = resArena.obterCaminhoAte(const Posicao2D(4, 4));
+      // Precisa passar por (3, 4) ao invés de pular direto (3, 3) -> (4, 4)
+      expect(caminho, [
+        const Posicao2D(3, 3),
+        const Posicao2D(3, 4),
+        const Posicao2D(4, 4),
+      ]);
+      expect(resArena.custosMetros[const Posicao2D(4, 4)], 3.0);
     });
 
     test('Bloqueio por Inimigo Ativo vs Travessia por Aliado', () {

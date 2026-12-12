@@ -1361,6 +1361,20 @@ class TaticoPlanner implements TaticoPort {
 
       for (final d in direcoes) {
         final prox = Posicao2D(atual.x + d.dx, atual.y + d.dy);
+        if (d.diag) {
+          final passoX = Posicao2D(atual.x + d.dx, atual.y);
+          final passoY = Posicao2D(atual.x, atual.y + d.dy);
+          final quinaBloqueada =
+              !mapa.areaDentroDosLimites(passoX, span) ||
+              !mapa.areaDentroDosLimites(passoY, span) ||
+              passoX
+                  .celulasOcupadas(span)
+                  .any((c) => mapa.obterTerreno(c) == TipoTerreno.obstaculo) ||
+              passoY
+                  .celulasOcupadas(span)
+                  .any((c) => mapa.obterTerreno(c) == TipoTerreno.obstaculo);
+          if (quinaBloqueada) continue;
+        }
         if (!cabeNaPosicao(prox, destinoFinal: false)) continue;
 
         final ehDificil = prox

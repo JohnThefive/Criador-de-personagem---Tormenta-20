@@ -55,50 +55,75 @@ class ArenaPainelAcoes extends StatelessWidget {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         color: const Color(0xFF1E293B),
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Icon(Icons.smart_toy_outlined, color: Colors.redAccent),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Vez de ${atual?.nome ?? "Inimigo"} (IA)',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
+            Row(
+              children: [
+                const Icon(Icons.smart_toy_outlined, color: Colors.redAccent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Vez de ${atual?.nome ?? "Inimigo"} (IA)',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-            if (monstroAtual != null && habilidadesAtivas.isNotEmpty) ...[
-              OutlinedButton.icon(
-                icon: const Icon(Icons.bolt, size: 16, color: Colors.amberAccent),
-                label: Text(
-                  'Habilidades (${habilidadesAtivas.length})',
-                  style: const TextStyle(color: Colors.amberAccent, fontSize: 12),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.end,
+              children: [
+                if (monstroAtual != null && habilidadesAtivas.isNotEmpty)
+                  OutlinedButton.icon(
+                    icon: const Icon(
+                      Icons.bolt,
+                      size: 16,
+                      color: Colors.amberAccent,
+                    ),
+                    label: Text(
+                      'Habilidades (${habilidadesAtivas.length})',
+                      style: const TextStyle(
+                        color: Colors.amberAccent,
+                        fontSize: 12,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: Colors.amberAccent),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                    ),
+                    onPressed: () => _abrirHabilidadesAmeaca(
+                      context,
+                      monstroAtual,
+                      habilidadesAtivas,
+                    ),
+                  ),
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.play_arrow, size: 18),
+                  label: const Text('Executar Ação da IA'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFE53935),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                  ),
+                  onPressed: () => cubit.executarTurnoBot(),
                 ),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: Colors.amberAccent),
-                ),
-                onPressed: () => _abrirHabilidadesAmeaca(
-                  context,
-                  monstroAtual,
-                  habilidadesAtivas,
-                ),
-              ),
-              const SizedBox(width: 8),
-            ],
-            ElevatedButton.icon(
-              icon: const Icon(Icons.play_arrow, size: 18),
-              label: const Text('Executar Ação da IA'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFE53935),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 10,
-                ),
-              ),
-              onPressed: () => cubit.executarTurnoBot(),
+              ],
             ),
           ],
         ),

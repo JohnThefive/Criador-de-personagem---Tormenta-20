@@ -2,6 +2,7 @@ import '../../../domain/entities/combate/grid_tatico.dart';
 import '../../../domain/entities/entidade_sessao_lan/sessao_lan_modelos.dart';
 import '../../../domain/entities/habilidades/modelos_habilidade_duracao.dart';
 import '../../../domain/entities/mestre/modelos_mestre.dart';
+import '../../../domain/services/combate_services/calculadora_tatica_t20.dart';
 
 /// Ferramenta ativa no Editor / Controlador de Mapa de Batalha do Mestre.
 enum FerramentaMapaMestre {
@@ -36,6 +37,7 @@ class MestreState {
   final String? heroiSelecionadoParaPosicionarId;
   final Set<Posicao2D> celulasAlcancaveisToken;
   final Map<Posicao2D, double> custosMovimentoToken;
+  final Map<Posicao2D, AvaliacaoPosicaoGrid> avaliacoesTaticasToken;
   final bool movimentoLivreMestre;
   final PapelView papelVisualizacao;
 
@@ -77,6 +79,7 @@ class MestreState {
     this.heroiSelecionadoParaPosicionarId,
     this.celulasAlcancaveisToken = const {},
     this.custosMovimentoToken = const {},
+    this.avaliacoesTaticasToken = const {},
     this.movimentoLivreMestre = false,
     this.papelVisualizacao = const VisaoMestre(),
     this.perigos = const [],
@@ -172,6 +175,7 @@ class MestreState {
     String? heroiSelecionadoParaPosicionarId,
     Set<Posicao2D>? celulasAlcancaveisToken,
     Map<Posicao2D, double>? custosMovimentoToken,
+    Map<Posicao2D, AvaliacaoPosicaoGrid>? avaliacoesTaticasToken,
     bool? movimentoLivreMestre,
     PapelView? papelVisualizacao,
     List<PerigoMestre>? perigos,
@@ -228,6 +232,11 @@ class MestreState {
       celulasAlcancaveisToken:
           celulasAlcancaveisToken ?? this.celulasAlcancaveisToken,
       custosMovimentoToken: custosMovimentoToken ?? this.custosMovimentoToken,
+      avaliacoesTaticasToken:
+          avaliacoesTaticasToken ??
+          (celulasAlcancaveisToken != null && celulasAlcancaveisToken.isEmpty
+              ? const {}
+              : this.avaliacoesTaticasToken),
       movimentoLivreMestre: movimentoLivreMestre ?? this.movimentoLivreMestre,
       papelVisualizacao: papelVisualizacao ?? this.papelVisualizacao,
       perigos: perigos ?? this.perigos,

@@ -270,26 +270,26 @@ class _VttBoardWidgetState extends State<VttBoardWidget> {
       larguraBorda = 1.0;
     } else if (alcancavel) {
       larguraBorda = 1.5;
-      if (avaliacao?.temCobertura == true) {
+      if (avaliacao?.temFlanco == true) {
+        corFundo = const Color(0xFFD97706).withValues(alpha: 0.38);
+        corBorda = const Color(0xFFFBBF24);
+        iconeTatico = Icons.gps_fixed;
+        corIcone = const Color(0xFFFBBF24);
+      } else if (avaliacao?.temCobertura == true) {
         corFundo = const Color(0xFF0284C7).withValues(alpha: 0.35);
         corBorda = const Color(0xFF38BDF8);
         iconeTatico = Icons.shield_outlined;
         corIcone = const Color(0xFF38BDF8);
-      } else if (avaliacao?.temFlanco == true) {
-        corFundo = const Color(0xFFD97706).withValues(alpha: 0.35);
-        corBorda = const Color(0xFFFBBF24);
-        iconeTatico = Icons.gps_fixed;
-        corIcone = const Color(0xFFFBBF24);
+      } else if (avaliacao?.ehAdjacenteInimigo == true) {
+        corFundo = const Color(0xFFB91C1C).withValues(alpha: 0.34);
+        corBorda = const Color(0xFFF87171);
+        iconeTatico = Icons.sports_kabaddi;
+        corIcone = const Color(0xFFF87171);
       } else if (avaliacao?.ehPosicaoSegura == true) {
         corFundo = const Color(0xFF059669).withValues(alpha: 0.35);
         corBorda = const Color(0xFF34D399);
         iconeTatico = Icons.directions_run;
         corIcone = const Color(0xFF34D399);
-      } else if (avaliacao?.ehAdjacenteInimigo == true) {
-        corFundo = const Color(0xFFB91C1C).withValues(alpha: 0.30);
-        corBorda = const Color(0xFFF87171);
-        iconeTatico = Icons.sports_kabaddi;
-        corIcone = const Color(0xFFF87171);
       } else {
         corFundo = Colors.blue.withValues(alpha: 0.35);
         corBorda = Colors.lightBlueAccent;

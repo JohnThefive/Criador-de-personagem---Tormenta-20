@@ -984,5 +984,176 @@ void main() {
       );
       expect(goblinAtualizado.estaCaido, isTrue);
     });
+
+    test(
+      'Cego + Desprevenido não acumulam penalidade na Defesa (-5 total, não -10)',
+      () {
+        final engine = CombateEngine(rng: SequenciaRng([10]));
+        const atacante = Combatente(
+          id: 'h1',
+          nome: 'Guerreiro',
+          pvMax: 20,
+          pvAtual: 20,
+          pmMax: 0,
+          pmAtual: 0,
+          defesa: 15,
+          modIniciativa: 0,
+          modLuta: 5,
+          modPontaria: 0,
+          modPercepcao: 0,
+          modForca: 3,
+          modDestreza: 0,
+          modConstituicao: 2,
+        );
+        const defensorCegoEDesprevenido = Combatente(
+          id: 'i1',
+          nome: 'Orc',
+          time: TimeCombatente.inimigo,
+          pvMax: 20,
+          pvAtual: 20,
+          pmMax: 0,
+          pmAtual: 0,
+          defesa: 20,
+          modIniciativa: 0,
+          modLuta: 3,
+          modPontaria: 0,
+          modPercepcao: 0,
+          modForca: 2,
+          modDestreza: 0,
+          modConstituicao: 2,
+          condicoesAtivas: [
+            CondicaoCombatente.cego,
+            CondicaoCombatente.desprevenido,
+          ],
+        );
+
+        final res = engine.executarAtaque(
+          atacante: atacante,
+          defensor: defensorCegoEDesprevenido,
+          arma: espadaLonga,
+          d20Teste: 10,
+        );
+
+        // Defesa base 20 - 5 (Cego/Desprevenido sem acumular) = 15 (não 10)
+        expect(res.defesaAlvo, 15);
+      },
+    );
+
+    test(
+      'CombateCubit.executarAtaque encaminha cobertura (explícita/grid) e camuflagem',
+      () {
+        const arqueiro = Combatente(
+          id: 'h1',
+          nome: 'Arqueiro',
+          pvMax: 20,
+          pvAtual: 20,
+          pmMax: 0,
+          pmAtual: 0,
+          defesa: 14,
+          modIniciativa: 2,
+          modLuta: 2,
+          modPontaria: 5,
+          modPercepcao: 2,
+          modForca: 1,
+          modDestreza: 4,
+          modConstituicao: 1,
+        );
+        const goblin = Combatente(
+          id: 'i1',
+          nome: 'Goblin',
+          time: TimeCombatente.inimigo,
+          pvMax: 20,
+          pvAtual: 20,
+          pmMax: 0,
+          pmAtual: 0,
+          defesa: 14,
+          modIniciativa: 1,
+          modLuta: 1,
+          modPontaria: 1,
+          modPercepcao: 0,
+          modForca: 0,
+          modDestreza: 2,
+          modConstituicao: 0,
+        );
+        const arcoCurto = Arma(
+          key: 'arco_curto',
+          nome: 'Arco Curto',
+          descricao: '',
+          proficiencia: ProficienciaArma.simples,
+          empunhadura: EmpunhaduraArma.duasMaos,
+          proposito: PropositoArma.disparo,
+          dano: '1d6',
+          margemAmeaca: 20,
+          multiplicadorCritico: 3,
+          alcance: 'Médio',
+          tipoDano: TipoDanoArma.perfuracao,
+        );
+
+        // 1) Cobertura Total bloqueia ataque via CombateCubit
+        final cubitCobTotal = CombateCubit(
+          engine: CombateEngine(rng: SequenciaRng([20])),
+        );
+        cubitCobTotal.iniciarCombate(
+          [arqueiro, goblin],
+          posicoesIniciais: {
+            'h1': const Posicao2D(1, 2),
+            'i1': const Posicao2D(3, 2),
+          },
+          iniciativas: {'h1': 20, 'i1': 10},
+        );
+        cubitCobTotal.executarAtaque(
+          defensor: goblin,
+          arma: arcoCurto,
+          coberturaTotal: true,
+        );
+        expect(cubitCobTotal.state.ultimoResultadoAtaque?.acerto, isFalse);
+        expect(
+          cubitCobTotal.state.ultimoResultadoAtaque?.detalheDano,
+          contains('Cobertura Total'),
+        );
+
+        // 2) Cobertura Leve automática pelo obstáculo padrão em (4,2)
+        // Arqueiro em (2,2), Goblin em (5,2) -> obstáculo (4,2) adjacente ao defensor na direção do atacante
+        final cubitCobLeve = CombateCubit(
+          engine: CombateEngine(rng: SequenciaRng([10])),
+        );
+        cubitCobLeve.iniciarCombate(
+          [arqueiro, goblin],
+          posicoesIniciais: {
+            'h1': const Posicao2D(2, 2),
+            'i1': const Posicao2D(5, 2),
+          },
+          iniciativas: {'h1': 20, 'i1': 10},
+        );
+        cubitCobLeve.executarAtaque(defensor: goblin, arma: arcoCurto);
+        // Defesa 14 + 5 (cobertura leve) = 19
+        expect(cubitCobLeve.state.ultimoResultadoAtaque?.defesaAlvo, 19);
+
+        // 3) Camuflagem Total (explícita ou por invisibilidade) dispara chance de falha (50%)
+        final cubitCamuflagem = CombateCubit(
+          engine: CombateEngine(rng: SequenciaRng([20], valoresD100: [30])),
+        );
+        final goblinInvisivel = goblin.copyWith(
+          condicoesAtivas: const [CondicaoCombatente.invisivel],
+        );
+        cubitCamuflagem.iniciarCombate(
+          [arqueiro, goblinInvisivel],
+          posicoesIniciais: {
+            'h1': const Posicao2D(1, 1),
+            'i1': const Posicao2D(2, 1),
+          },
+          iniciativas: {'h1': 20, 'i1': 10},
+        );
+        cubitCamuflagem.executarAtaque(
+          defensor: goblinInvisivel,
+          arma: arcoCurto,
+        );
+        expect(cubitCamuflagem.state.ultimoResultadoAtaque?.acerto, isFalse);
+        expect(
+          cubitCamuflagem.state.ultimoResultadoAtaque?.detalheDano,
+          contains('Chance de Falha (50%'),
+        );
+      },
+    );
   });
 }
